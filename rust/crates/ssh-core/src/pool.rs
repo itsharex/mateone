@@ -1,0 +1,321 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use russh::client::Handle;
+use russh::ChannelMsg;
+use tokio::net::TcpListener;
+use tokio::sync::{watch, Mutex, RwLock};
+use tokio::task::JoinHandle;
+
+use crate::client::{dial_chain, MateOneSshHandler};
+use crate::error::SshError;
+use crate::jump::{resolve_dial_order, ReconnectPolicy};
+use crate::model::{HostConnectionStatus, PortForwardKind, SshHostAsset};
+use crate::vault::{HostAssetStore, HostKeyStore};
+
+pub struct PooledConnection {
+    pub host_id: String,
+    /// Ordered chain from outermost jump host to target (last element is target).
+    chain: Mutex<Vec<Handle<MateOneSshHandler>>>,
+    forward_tasks: Mutex<Vec<(watch::Sender<bool>, JoinHandle<()>)>>,
+}
+
+impl PooledConnection {
+    pub async fn target_handle_channel_exec(
+        &self,
+        command: &str,
+        timeout_secs: u64,
+        max_output_bytes: usize,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>, bool), SshError> {
+        let mut channel = {
+            let guard = self.chain.lock().await;
+            let handle = guard
+                .last()
+                .ok_or_else(|| SshError::ConnectionFailed("connection closed".to_string()))?;
+            handle
+                .channel_open_session()
+                .await
+                .map_err(|e| SshError::ExecFailed(e.to_string()))?
+        };
+        channel
+            .exec(true, command)
+            .await
+            .map_err(|e| SshError::ExecFailed(e.to_string()))?;
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut exit_code = 0i32;
+        let mut truncated = false;
+        let deadline = tokio::time::sleep(Duration::from_secs(timeout_secs.clamp(1, 300)));
+        tokio::pin!(deadline);
+
+        loop {
+            tokio::select! {
+                msg = channel.wait() => {
+                    match msg {
+                        Some(ChannelMsg::Data { data }) => {
+                            append_bounded(&mut stdout, data.as_ref(), max_output_bytes, &mut truncated);
+                        }
+                        Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
+                            append_bounded(&mut stderr, data.as_ref(), max_output_bytes, &mut truncated);
+                        }
+                        Some(ChannelMsg::ExitStatus { exit_status }) => {
+                            exit_code = exit_status as i32;
+                        }
+                        Some(ChannelMsg::Eof) | None => break,
+                        _ => {}
+                    }
+                }
+                _ = &mut deadline => {
+                    let _ = channel.close().await;
+                    return Err(SshError::Timeout(timeout_secs));
+                }
+            }
+        }
+        let _ = channel.close().await;
+        Ok((exit_code, stdout, stderr, truncated))
+    }
+
+    pub async fn open_session_channel(&self) -> Result<russh::Channel<russh::client::Msg>, SshError> {
+        let guard = self.chain.lock().await;
+        let handle = guard
+            .last()
+            .ok_or_else(|| SshError::ConnectionFailed("connection closed".to_string()))?;
+        handle
+            .channel_open_session()
+            .await
+            .map_err(|e| SshError::ConnectionFailed(e.to_string()))
+    }
+
+    pub async fn open_sftp_channel(&self) -> Result<russh::Channel<russh::client::Msg>, SshError> {
+        let channel = self.open_session_channel().await?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|e| SshError::Sftp(format!("request sftp subsystem failed: {e}")))?;
+        Ok(channel)
+    }
+
+    pub async fn close(&self) {
+        let tasks: Vec<(watch::Sender<bool>, JoinHandle<()>)> = {
+            let mut fg = self.forward_tasks.lock().await;
+            std::mem::take(&mut *fg)
+        };
+        for (tx, handle) in tasks {
+            let _ = tx.send(true);
+            handle.abort();
+        }
+        let handles: Vec<Handle<MateOneSshHandler>> = {
+            let mut cg = self.chain.lock().await;
+            std::mem::take(&mut *cg)
+        };
+        for h in handles.into_iter().rev() {
+            let _ = h.disconnect(russh::Disconnect::ByApplication, "closed", "en").await;
+        }
+    }
+}
+
+fn append_bounded(buf: &mut Vec<u8>, chunk: &[u8], max_bytes: usize, truncated: &mut bool) {
+    if buf.len() >= max_bytes {
+        *truncated = true;
+        return;
+    }
+    let remaining = max_bytes - buf.len();
+    if chunk.len() > remaining {
+        buf.extend_from_slice(&chunk[..remaining]);
+        *truncated = true;
+    } else {
+        buf.extend_from_slice(chunk);
+    }
+}
+
+pub struct SshConnectionPool {
+    assets: Arc<HostAssetStore>,
+    host_keys: Arc<HostKeyStore>,
+    connections: RwLock<HashMap<String, Arc<PooledConnection>>>,
+    reconnect_policy: ReconnectPolicy,
+}
+
+impl SshConnectionPool {
+    pub fn new(assets: Arc<HostAssetStore>, host_keys: Arc<HostKeyStore>) -> Self {
+        Self {
+            assets,
+            host_keys,
+            connections: RwLock::new(HashMap::new()),
+            reconnect_policy: ReconnectPolicy::default(),
+        }
+    }
+
+    pub fn assets(&self) -> &Arc<HostAssetStore> {
+        &self.assets
+    }
+
+    pub fn host_keys(&self) -> &Arc<HostKeyStore> {
+        &self.host_keys
+    }
+
+    pub async fn get(&self, host_id: &str) -> Option<Arc<PooledConnection>> {
+        self.connections.read().await.get(host_id).cloned()
+    }
+
+    pub async fn is_connected(&self, host_id: &str) -> bool {
+        self.connections.read().await.contains_key(host_id)
+    }
+
+    pub async fn connect(&self, host_id: &str) -> Result<SshHostAsset, SshError> {
+        if self.connections.read().await.contains_key(host_id) {
+            return self
+                .assets
+                .get(host_id)?
+                .ok_or_else(|| SshError::HostNotFound(host_id.to_string()));
+        }
+
+        let all_hosts = self.assets.list()?;
+        let dial_order = resolve_dial_order(&all_hosts, host_id)?;
+        let _ = self
+            .assets
+            .set_status(host_id, HostConnectionStatus::Connecting, None);
+
+        match dial_chain(&dial_order, &self.assets, &self.host_keys).await {
+            Ok(handles) => {
+                let conn = Arc::new(PooledConnection {
+                    host_id: host_id.to_string(),
+                    chain: Mutex::new(handles),
+                    forward_tasks: Mutex::new(Vec::new()),
+                });
+                if let Some(host) = dial_order.last() {
+                    self.start_auto_forwards(&conn, host).await;
+                }
+                self.connections
+                    .write()
+                    .await
+                    .insert(host_id.to_string(), conn);
+                let _ = self
+                    .assets
+                    .set_status(host_id, HostConnectionStatus::Connected, None);
+                self.assets
+                    .get(host_id)?
+                    .ok_or_else(|| SshError::HostNotFound(host_id.to_string()))
+            }
+            Err(err) => {
+                let _ = self.assets.set_status(
+                    host_id,
+                    HostConnectionStatus::Error,
+                    Some(err.to_string()),
+                );
+                Err(err)
+            }
+        }
+    }
+
+    pub async fn reconnect(&self, host_id: &str) -> Result<SshHostAsset, SshError> {
+        self.disconnect(host_id).await;
+        let _ = self
+            .assets
+            .set_status(host_id, HostConnectionStatus::Reconnecting, None);
+        let mut last_err = SshError::ConnectionFailed("reconnect failed".to_string());
+        for attempt in 1..=self.reconnect_policy.max_attempts {
+            match self.connect(host_id).await {
+                Ok(host) => return Ok(host),
+                Err(err) => {
+                    last_err = err;
+                    if attempt < self.reconnect_policy.max_attempts {
+                        tokio::time::sleep(self.reconnect_policy.delay_for_attempt(attempt)).await;
+                    }
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    pub async fn disconnect(&self, host_id: &str) {
+        let removed = self.connections.write().await.remove(host_id);
+        if let Some(conn) = removed {
+            conn.close().await;
+        }
+        let _ = self
+            .assets
+            .set_status(host_id, HostConnectionStatus::Disconnected, None);
+    }
+
+    pub async fn disconnect_all(&self) {
+        let all: Vec<Arc<PooledConnection>> = {
+            let mut guard = self.connections.write().await;
+            guard.drain().map(|(_, v)| v).collect()
+        };
+        for conn in all {
+            conn.close().await;
+            let _ = self
+                .assets
+                .set_status(&conn.host_id, HostConnectionStatus::Disconnected, None);
+        }
+    }
+
+    pub async fn exec_raw(
+        &self,
+        host_id: &str,
+        command: &str,
+        timeout_secs: u64,
+        max_output_bytes: usize,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>, bool), SshError> {
+        let conn = self
+            .get(host_id)
+            .await
+            .ok_or_else(|| SshError::ConnectionFailed(format!("host {host_id} is not connected")))?;
+        conn.target_handle_channel_exec(command, timeout_secs, max_output_bytes)
+            .await
+    }
+
+    async fn start_auto_forwards(&self, conn: &Arc<PooledConnection>, host: &SshHostAsset) {
+        for pf in host
+            .port_forwards
+            .iter()
+            .filter(|p| p.auto_start && p.kind == PortForwardKind::Local)
+        {
+            let bind_addr = format!("{}:{}", pf.bind_host, pf.bind_port);
+            let Ok(listener) = TcpListener::bind(&bind_addr).await else {
+                continue;
+            };
+            let target_host = pf.target_host.clone();
+            let target_port = pf.target_port;
+            let conn_clone = Arc::clone(conn);
+            let (stop_tx, mut stop_rx) = watch::channel(false);
+            let task = tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        res = listener.accept() => {
+                            let Ok((mut inbound, peer)) = res else {
+                                break;
+                            };
+                            let th = target_host.clone();
+                            let cc = Arc::clone(&conn_clone);
+                            tokio::spawn(async move {
+                                let ch_res = {
+                                    let cg = cc.chain.lock().await;
+                                    let Some(handle) = cg.last() else {
+                                        return;
+                                    };
+                                    handle
+                                        .channel_open_direct_tcpip(
+                                            &th,
+                                            target_port as u32,
+                                            &peer.ip().to_string(),
+                                            peer.port() as u32,
+                                        )
+                                        .await
+                                };
+                                if let Ok(ch) = ch_res {
+                                    let mut remote = ch.into_stream();
+                                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut remote).await;
+                                }
+                            });
+                        }
+                        _ = stop_rx.changed() => break,
+                    }
+                }
+            });
+            conn.forward_tasks.lock().await.push((stop_tx, task));
+        }
+    }
+}
