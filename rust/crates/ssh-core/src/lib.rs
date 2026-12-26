@@ -6,6 +6,8 @@ pub mod jump;
 pub mod model;
 pub mod pool;
 pub mod pty;
+pub mod script;
+pub mod sftp;
 pub mod vault;
 
 pub use client::{dial_chain, expand_tilde, MateOneSshHandler};
@@ -19,6 +21,14 @@ pub use pool::{PooledConnection, SshConnectionPool};
 pub use pty::{
     MicroBatcher, PtyInput, PtySessionManager, PtySessionMeta, PtyStreamBatch,
     DEFAULT_MICRO_BATCH_MS, MAX_BATCH_BYTES,
+};
+pub use script::{
+    build_inline_script_exec_command, build_script_exec_command, posix_single_quote,
+    push_and_exec_script, ScriptExecResult,
+};
+pub use sftp::{
+    decode_remote_text, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_rename,
+    sftp_write_text, RemoteFileContent, RemoteFileEntry, MAX_INLINE_EDITOR_BYTES,
 };
 pub use vault::{
     compute_host_key_fingerprint, format_host_key_id, parse_openssh_config, HostAssetStore,
