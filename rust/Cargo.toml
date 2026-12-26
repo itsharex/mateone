@@ -14,6 +14,10 @@ members = [
     "crates/relay",
     "crates/mcp-gateway",
     "crates/cli",
+    "crates/ops-platform",
+    "crates/ssh-core",
+    "crates/ssh-audit",
+    "crates/ssh-agent-tools",
 ]
 
 [workspace.package]
@@ -47,9 +51,23 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 futures = "0.3"
 tokio-stream = "0.1"
 rusqlite = { version = "0.44", features = ["bundled"] }
+async-trait = "0.1"
+aes-gcm = "0.10"
+argon2 = "0.6"
+sha2 = "0.10"
+hex = "0.4"
+subtle = "2.6"
+zeroize = { version = "1.9", features = ["derive"] }
+rand = "0.9"
+russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
+russh-sftp = "4.0"
 
 mateone-collections = { path = "crates/collections" }
 mateone-core = { path = "crates/core" }
+mateone-ops-platform = { path = "crates/ops-platform" }
+mateone-ssh-core = { path = "crates/ssh-core" }
+mateone-ssh-audit = { path = "crates/ssh-audit" }
+mateone-ssh-agent-tools = { path = "crates/ssh-agent-tools" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
