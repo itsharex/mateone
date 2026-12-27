@@ -19,6 +19,8 @@ import { SshBatchOpsPanel } from './SshBatchOpsPanel';
 import { SshHostModal } from './SshHostModal';
 import { SshHostMonitorPanel } from './SshHostMonitorPanel';
 import { SshHostSidebar } from './SshHostSidebar';
+import { SshKeyManagerModal } from './SshKeyManagerModal';
+import { SshRemoteHostsPanel } from './SshRemoteHostsPanel';
 import { SshSftpWorkspace } from './SshSftpWorkspace';
 import { SshTerminalPane } from './SshTerminalPane';
 import { sshTransport } from './sshTransport';
@@ -30,7 +32,7 @@ import {
   type UpsertHostRequest,
 } from './sshTypes';
 
-type SshTab = 'terminal' | 'monitor' | 'review' | 'audit' | 'batch';
+type SshTab = 'hosts' | 'terminal' | 'files' | 'monitor' | 'review' | 'audit' | 'batch';
 
 interface TerminalTabItem {
   id: string;
@@ -46,7 +48,9 @@ function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
   const rawTab = qs.get('tab');
   const reviewId = qs.get('reviewId')?.trim() || null;
   const validTab: SshTab | null =
+    rawTab === 'hosts' ||
     rawTab === 'terminal' ||
+    rawTab === 'files' ||
     rawTab === 'monitor' ||
     rawTab === 'review' ||
     rawTab === 'audit' ||
@@ -58,7 +62,7 @@ function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
 
 export function SshOpsWorkbenchView() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<SshTab>(() => readSshRouteParams().tab ?? 'terminal');
+  const [tab, setTab] = useState<SshTab>(() => readSshRouteParams().tab ?? 'hosts');
   const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
     () => readSshRouteParams().reviewId,
   );
@@ -75,6 +79,10 @@ export function SshOpsWorkbenchView() {
   const [editingHost, setEditingHost] = useState<SshHostAsset | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
+  const [keyManagerOpen, setKeyManagerOpen] = useState(false);
+  const [configWarnings, setConfigWarnings] = useState<string[]>([]);
+  const [syncingConfig, setSyncingConfig] = useState(false);
+  const [sftpHostId, setSftpHostId] = useState<string>('');
   const [notice, setNotice] = useState<string | null>(null);
   const [quickReviewId, setQuickReviewId] = useState<string | null>(null);
   const [dismissedReviewIds, setDismissedReviewIds] = useState<Set<string>>(() => new Set());
@@ -92,8 +100,27 @@ export function SshOpsWorkbenchView() {
     }
   }, []);
 
+  const handleSyncLocalConfig = useCallback(async (silent = false) => {
+    setSyncingConfig(true);
+    try {
+      const res = await sshTransport.syncLocalSshConfig();
+      setHosts(Array.isArray(res.hosts) ? res.hosts : []);
+      setConfigWarnings(Array.isArray(res.warnings) ? res.warnings : []);
+      if (!silent) {
+        setNotice(t('ssh.remote.syncedNotice', { count: res.hosts.length }));
+      }
+    } catch (e) {
+      if (!silent) {
+        setNotice(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setSyncingConfig(false);
+    }
+  }, [t]);
+
   useEffect(() => {
     void refreshAll();
+    void handleSyncLocalConfig(true);
     const syncRoute = () => {
       const next = readSshRouteParams();
       if (next.tab) setTab(next.tab);
@@ -115,7 +142,7 @@ export function SshOpsWorkbenchView() {
       window.removeEventListener('mateone:ssh-route', syncRoute);
       unsub();
     };
-  }, [refreshAll]);
+  }, [refreshAll, handleSyncLocalConfig]);
 
   useEffect(() => {
     if (!quickReviewId) return;
@@ -283,7 +310,9 @@ export function SshOpsWorkbenchView() {
           value={tab}
           onChange={setTab}
           options={[
-            { id: 'terminal', label: t('ssh.tabTerminal'), count: hosts.length, testId: 'ssh-tab-terminal' },
+            { id: 'hosts', label: t('ssh.tabHosts'), count: hosts.length, testId: 'ssh-tab-hosts' },
+            { id: 'terminal', label: t('ssh.tabTerminal'), testId: 'ssh-tab-terminal' },
+            { id: 'files', label: t('ssh.tabFiles'), testId: 'ssh-tab-files' },
             { id: 'monitor', label: t('ssh.tabMonitor'), testId: 'ssh-tab-monitor' },
             { id: 'review', label: t('ssh.tabReview'), count: pendingReviewCount, testId: 'ssh-tab-review' },
             { id: 'audit', label: t('ssh.tabAudit'), testId: 'ssh-tab-audit' },
@@ -308,6 +337,67 @@ export function SshOpsWorkbenchView() {
           boxShadow: 'var(--mo-composer-shadow)',
         }}
       >
+        {tab === 'hosts' && (
+          <div className="min-h-0 flex-1">
+            <SshRemoteHostsPanel
+              hosts={hosts}
+              configWarnings={configWarnings}
+              syncing={syncingConfig}
+              onSyncLocal={() => handleSyncLocalConfig(false)}
+              onOpenKeys={() => setKeyManagerOpen(true)}
+              onAddHost={() => {
+                setEditingHost(null);
+                setHostModalOpen(true);
+              }}
+              onEditHost={(h) => {
+                setEditingHost(h);
+                setHostModalOpen(true);
+              }}
+              onDeleteHost={(id) => {
+                void sshTransport.deleteHost(id).then(() => refreshAll());
+              }}
+              onConnect={async (h) => {
+                try {
+                  await sshTransport.connectHost(h.id);
+                  await refreshAll();
+                } catch (e) {
+                  setNotice(e instanceof Error ? e.message : String(e));
+                  await refreshAll();
+                }
+              }}
+              onDisconnect={async (id) => {
+                setDisconnectSignals((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+                await sshTransport.disconnectHost(id);
+                await refreshAll();
+              }}
+              onToggleAutoConnect={async (h, next) => {
+                await sshTransport.upsertHost({
+                  id: h.id,
+                  name: h.name,
+                  group: h.group,
+                  hostname: h.hostname,
+                  port: h.port,
+                  username: h.username,
+                  authMethod: h.authMethod,
+                  identityFile: h.identityFile ?? undefined,
+                  jumpHostId: h.jumpHostId ?? '',
+                  portForwards: h.portForwards,
+                  strictHostKey: h.strictHostKey,
+                  autoConnect: next,
+                  source: h.source,
+                  notes: h.notes,
+                });
+                await refreshAll();
+              }}
+              onOpenTerminal={(h) => void handleSelectConnect(h, false)}
+              onOpenSftp={(h) => {
+                setSftpHostId(h.id);
+                setTab('files');
+              }}
+              onOpenMonitor={() => setTab('monitor')}
+            />
+          </div>
+        )}
         <div
           className={
             tab === 'terminal'
@@ -590,6 +680,53 @@ export function SshOpsWorkbenchView() {
             )}
           </div>
         </div>
+        {tab === 'files' && (() => {
+          const targetHost =
+            hosts.find((h) => h.id === sftpHostId) ??
+            hosts.find((h) => h.status === 'connected') ??
+            hosts[0] ??
+            null;
+          return (
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
+                  {t('ssh.sftp.targetHost')}:
+                </span>
+                <div className="w-[240px]">
+                  <UiSelect
+                    variant="field"
+                    ariaLabel={t('ssh.sftp.targetHost')}
+                    value={targetHost?.id ?? ''}
+                    onChange={(val) => setSftpHostId(val)}
+                    options={
+                      hosts.length > 0
+                        ? hosts.map((h) => ({ value: h.id, label: `${h.name} (${h.status})` }))
+                        : [{ value: '', label: t('ssh.hosts.empty') }]
+                    }
+                  />
+                </div>
+              </div>
+              <div className="min-h-0 flex-1">
+                <SshSftpWorkspace
+                  hostId={targetHost?.id ?? 'local-preview'}
+                  mode="full"
+                  hostConnected={targetHost ? targetHost.status === 'connected' : false}
+                  onConnectHost={
+                    targetHost
+                      ? async () => {
+                          await sshTransport.connectHost(targetHost.id);
+                          await refreshAll();
+                        }
+                      : undefined
+                  }
+                  onProposeReview={(title, script) =>
+                    handleProposeReview(targetHost ? [targetHost.id] : ['local-preview'], title, script)
+                  }
+                />
+              </div>
+            </div>
+          );
+        })()}
         {tab === 'monitor' && (
           <div className="min-h-0 flex-1">
             <SshHostMonitorPanel
@@ -629,6 +766,11 @@ export function SshOpsWorkbenchView() {
         allHosts={hosts}
         onClose={() => setHostModalOpen(false)}
         onSave={handleSaveHost}
+      />
+
+      <SshKeyManagerModal
+        open={keyManagerOpen}
+        onClose={() => setKeyManagerOpen(false)}
       />
 
       <UiModal

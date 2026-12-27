@@ -34,6 +34,8 @@ export interface SshHostAsset {
   connectTimeoutSecs: number;
   strictHostKey: boolean;
   envVars: Record<string, string>;
+  autoConnect?: boolean;
+  source?: string;
   notes: string;
   status: HostConnectionStatus;
   lastError?: string | null;
@@ -61,7 +63,34 @@ export interface UpsertHostRequest {
   keepaliveSecs?: number;
   connectTimeoutSecs?: number;
   strictHostKey?: boolean;
+  autoConnect?: boolean;
+  source?: string;
   notes?: string;
+}
+
+export interface SshConfigSyncResult {
+  hosts: SshHostAsset[];
+  warningCount: number;
+  warnings: string[];
+  configPath: string;
+}
+
+export interface LocalSshKeyInfo {
+  name: string;
+  privateKeyPath: string;
+  pubkeyPath?: string | null;
+  algorithm: string;
+  fingerprintSha256: string;
+  encrypted: boolean;
+  inAgent: boolean;
+  pubkeyContent?: string | null;
+}
+
+export interface LocalSshKeysSnapshot {
+  sshDir: string;
+  agentAvailable: boolean;
+  agentKeyCount: number;
+  keys: LocalSshKeyInfo[];
 }
 
 export interface PtyStreamBatch {

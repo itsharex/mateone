@@ -3,6 +3,7 @@ import { KeyRound, Plus, Trash2 } from 'lucide-react';
 import { UiInput, UiModal, UiSelect, UiTextarea } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { sshTransport } from './sshTransport';
+import { SshKeyManagerModal } from './SshKeyManagerModal';
 import type { AuthMethod, HostKeyRecord, PortForwardSpec, SshHostAsset, UpsertHostRequest } from './sshTypes';
 
 export interface SshHostModalProps {
@@ -26,6 +27,8 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
   const [passphraseSecret, setPassphraseSecret] = useState('');
   const [jumpHostId, setJumpHostId] = useState('');
   const [strictHostKey, setStrictHostKey] = useState(true);
+  const [autoConnect, setAutoConnect] = useState(false);
+  const [keyPickerOpen, setKeyPickerOpen] = useState(false);
   const [notes, setNotes] = useState('');
   const [portForwards, setPortForwards] = useState<PortForwardSpec[]>([]);
   const [knownKey, setKnownKey] = useState<HostKeyRecord | null>(null);
@@ -46,6 +49,8 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
     setPassphraseSecret('');
     setJumpHostId(editing?.jumpHostId ?? '');
     setStrictHostKey(editing?.strictHostKey ?? true);
+    setAutoConnect(Boolean(editing?.autoConnect));
+    setKeyPickerOpen(false);
     setNotes(editing?.notes ?? '');
     setPortForwards(editing?.portForwards ?? []);
     setResetMsg(null);
@@ -117,6 +122,7 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
         jumpHostId: jumpHostId || '',
         portForwards,
         strictHostKey,
+        autoConnect,
         notes: notes.trim(),
       });
       onClose();
@@ -224,7 +230,16 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1">
-              <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.identityFile')}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.identityFile')}</span>
+                <button
+                  type="button"
+                  onClick={() => setKeyPickerOpen(true)}
+                  className="cursor-pointer text-[10.5px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                >
+                  {t('ssh.keys.pickLocal')}
+                </button>
+              </div>
               <UiInput value={identityFile} onChange={(e) => setIdentityFile(e.target.value)} placeholder="~/.ssh/id_ed25519" className="font-mono" />
             </label>
             <label className="block space-y-1">
@@ -233,10 +248,16 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
             </label>
           </div>
         )}
-        <label className="flex cursor-pointer items-center gap-2">
-          <input type="checkbox" checked={strictHostKey} onChange={(e) => setStrictHostKey(e.target.checked)} />
-          <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.strictHostKey')}</span>
-        </label>
+        <div className="flex flex-wrap items-center gap-5">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={strictHostKey} onChange={(e) => setStrictHostKey(e.target.checked)} />
+            <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.strictHostKey')}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={autoConnect} onChange={(e) => setAutoConnect(e.target.checked)} />
+            <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.remote.autoConnect')}</span>
+          </label>
+        </div>
 
         {/* Local Port Forwards */}
         <div className="space-y-2 rounded-xl border p-3" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)' }}>
@@ -327,6 +348,19 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
           <UiTextarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
       </div>
+      <SshKeyManagerModal
+        open={keyPickerOpen}
+        onClose={() => setKeyPickerOpen(false)}
+        targetHost={
+          hostname.trim()
+            ? { username: username.trim() || 'root', hostname: hostname.trim(), port: Number(port) || 22 }
+            : null
+        }
+        onPickKey={(k) => {
+          setIdentityFile(k.privateKeyPath);
+          setAuthMethod('private-key');
+        }}
+      />
     </UiModal>
   );
 }

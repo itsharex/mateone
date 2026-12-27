@@ -69,8 +69,22 @@ pub async fn sftp_list_dir(
     host_id: &str,
     dir_path: &str,
 ) -> Result<Vec<RemoteFileEntry>, SshError> {
-    let norm_dir = normalize_remote_posix_path(dir_path)?;
     let sftp = open_sftp(pool, host_id).await?;
+    let trimmed = dir_path.trim();
+    let norm_dir = if trimmed.is_empty() || trimmed == "~" || trimmed == "." {
+        match with_sftp_timeout("canonicalize", async {
+            sftp.canonicalize(".")
+                .await
+                .map_err(|e| SshError::Sftp(format!("canonicalize .: {e}")))
+        })
+        .await
+        {
+            Ok(home) => normalize_remote_posix_path(&home).unwrap_or_else(|_| "/".to_string()),
+            Err(_) => "/".to_string(),
+        }
+    } else {
+        normalize_remote_posix_path(trimmed)?
+    };
     let entries = with_sftp_timeout("read_dir", async {
         sftp.read_dir(&norm_dir)
             .await
@@ -345,5 +359,10 @@ mod tests {
     fn rejects_oversized_text_payload() {
         let big = vec![b'x'; (MAX_INLINE_EDITOR_BYTES + 1) as usize];
         assert!(matches!(decode_remote_text(&big), Err(SshError::FileTooLarge { .. })));
+    }
+
+    #[test]
+    fn binary_transfer_limit_is_25_mib() {
+        assert_eq!(MAX_BINARY_TRANSFER_BYTES, 25 * 1024 * 1024);
     }
 }

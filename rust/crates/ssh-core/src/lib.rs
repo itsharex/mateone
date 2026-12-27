@@ -3,6 +3,7 @@
 pub mod client;
 pub mod error;
 pub mod jump;
+pub mod local_keys;
 pub mod model;
 pub mod pool;
 pub mod pty;
@@ -13,9 +14,13 @@ pub mod vault;
 pub use client::{dial_chain, expand_tilde, MateOneSshHandler};
 pub use error::SshError;
 pub use jump::{resolve_dial_order, ReconnectPolicy};
+pub use local_keys::{
+    default_ssh_dir, generate_local_ssh_key, generate_ssh_key_in_dir, list_local_ssh_keys,
+    scan_ssh_keys_in_dir, LocalSshKeyInfo, LocalSshKeysSnapshot,
+};
 pub use model::{
     AuthMethod, HostConnectionStatus, HostKeyDecision, HostKeyRecord, PortForwardKind,
-    PortForwardSpec, SshHostAsset, UpsertHostRequest,
+    PortForwardSpec, SshConfigSyncResult, SshHostAsset, UpsertHostRequest,
 };
 pub use pool::{PooledConnection, SshConnectionPool};
 pub use pty::{
@@ -33,6 +38,6 @@ pub use sftp::{
     SFTP_OP_TIMEOUT,
 };
 pub use vault::{
-    compute_host_key_fingerprint, format_host_key_id, parse_openssh_config, HostAssetStore,
-    HostKeyStore,
+    compute_host_key_fingerprint, format_host_key_id, parse_openssh_config,
+    parse_openssh_config_with_warnings, HostAssetStore, HostKeyStore,
 };

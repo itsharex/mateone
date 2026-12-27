@@ -7,6 +7,8 @@ import type {
   ExecOutput,
   HostKeyRecord,
   HostMetrics,
+  LocalSshKeyInfo,
+  LocalSshKeysSnapshot,
   PtyStreamBatch,
   RecordingPlayback,
   RemoteFileContent,
@@ -16,6 +18,7 @@ import type {
   ScriptExecResult,
   ServiceAction,
   SessionRecordingMeta,
+  SshConfigSyncResult,
   SshHostAsset,
   UpsertHostRequest,
 } from './sshTypes';
@@ -135,6 +138,38 @@ export const sshTransport = {
     return httpJson<SshHostAsset[]>('/v1/ssh/hosts/import', {
       method: 'POST',
       body: JSON.stringify({ configText }),
+    });
+  },
+
+  async syncLocalSshConfig(): Promise<SshConfigSyncResult> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<SshConfigSyncResult>('ssh_sync_local_config');
+    }
+    return httpJson<SshConfigSyncResult>('/v1/ssh/hosts/sync-local', {
+      method: 'POST',
+    });
+  },
+
+  async listLocalKeys(): Promise<LocalSshKeysSnapshot> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<LocalSshKeysSnapshot>('ssh_list_local_keys');
+    }
+    return httpJson<LocalSshKeysSnapshot>('/v1/ssh/keys');
+  },
+
+  async generateLocalKey(name?: string, passphrase?: string): Promise<LocalSshKeyInfo> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<LocalSshKeyInfo>('ssh_generate_local_key', {
+        name: name ?? null,
+        passphrase: passphrase ?? null,
+      });
+    }
+    return httpJson<LocalSshKeyInfo>('/v1/ssh/keys/generate', {
+      method: 'POST',
+      body: JSON.stringify({ name: name || undefined, passphrase: passphrase || undefined }),
     });
   },
 

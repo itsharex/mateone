@@ -31,9 +31,10 @@ use mateone_ssh_audit::{
     AuditQueryFilter, CommandAuditEntry, InteractiveCommandDetector,
 };
 use mateone_ssh_core::{
-    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_bytes, sftp_read_text, sftp_remove,
-    sftp_rename, sftp_write_bytes, sftp_write_text, HostAssetStore, HostKeyStore,
-    PtySessionManager, SshConnectionPool, UpsertHostRequest, DEFAULT_MICRO_BATCH_MS,
+    generate_local_ssh_key, list_local_ssh_keys, push_and_exec_script, sftp_list_dir, sftp_mkdir,
+    sftp_read_bytes, sftp_read_text, sftp_remove, sftp_rename, sftp_write_bytes, sftp_write_text,
+    HostAssetStore, HostKeyStore, PtySessionManager, SshConnectionPool, UpsertHostRequest,
+    DEFAULT_MICRO_BATCH_MS,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -82,6 +83,30 @@ impl SshOpsRuntime {
         let recordings_dir = base_dir.join("recordings");
         let _ = std::fs::create_dir_all(&recordings_dir);
         let (events_tx, _) = broadcast::channel(128);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            if let Ok(hosts) = assets.list() {
+                let pool_ref = Arc::clone(&pool);
+                let tx_ref = events_tx.clone();
+                let auto_ids: Vec<String> = hosts
+                    .into_iter()
+                    .filter(|h| h.auto_connect)
+                    .map(|h| h.id)
+                    .collect();
+                if !auto_ids.is_empty() {
+                    handle.spawn(async move {
+                        for hid in auto_ids {
+                            if let Ok(host) = pool_ref.connect(&hid).await {
+                                let _ = tx_ref.send(SshRuntimeEvent {
+                                    event: "ssh:host-status".to_string(),
+                                    payload: serde_json::to_value(&host).unwrap_or_default(),
+                                    timestamp_ms: Utc::now().timestamp_millis(),
+                                });
+                            }
+                        }
+                    });
+                }
+            }
+        }
         Self {
             assets,
             pool,
@@ -115,9 +140,12 @@ pub fn ssh_routes() -> Router<RuntimeAppState> {
         .route("/v1/ssh/events", get(ssh_events_sse))
         .route("/v1/ssh/hosts", get(list_hosts).post(upsert_host))
         .route("/v1/ssh/hosts/import", post(import_ssh_config))
+        .route("/v1/ssh/hosts/sync-local", post(sync_local_ssh_config_handler))
         .route("/v1/ssh/hosts/{id}", delete(delete_host))
         .route("/v1/ssh/hosts/{id}/connect", post(connect_host))
         .route("/v1/ssh/hosts/{id}/disconnect", post(disconnect_host))
+        .route("/v1/ssh/keys", get(list_local_keys_handler))
+        .route("/v1/ssh/keys/generate", post(generate_local_key_handler))
         .route("/v1/ssh/host-keys", get(list_host_keys_handler).delete(remove_host_key_handler))
         .route("/v1/ssh/pty/open", post(pty_open_http))
         .route("/v1/ssh/pty/{session_id}/ws", get(pty_ws))
@@ -205,6 +233,33 @@ async fn import_ssh_config(
 ) -> impl IntoResponse {
     match state.ssh_ops.assets.import_ssh_config(&req.config_text) {
         Ok(items) => Json(items).into_response(),
+        Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+async fn sync_local_ssh_config_handler(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    match state.ssh_ops.assets.sync_local_ssh_config() {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GenerateKeyReq {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    passphrase: Option<String>,
+}
+
+async fn list_local_keys_handler() -> impl IntoResponse {
+    Json(list_local_ssh_keys().await)
+}
+
+async fn generate_local_key_handler(Json(req): Json<GenerateKeyReq>) -> impl IntoResponse {
+    match generate_local_ssh_key(req.name.as_deref(), req.passphrase.as_deref()) {
+        Ok(info) => (StatusCode::CREATED, Json(info)).into_response(),
         Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }

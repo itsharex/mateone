@@ -106,6 +106,8 @@ mod tests {
             connect_timeout_secs: 15,
             strict_host_key: true,
             env_vars: BTreeMap::new(),
+            auto_connect: false,
+            source: "manual".into(),
             notes: String::new(),
             status: HostConnectionStatus::Disconnected,
             last_error: None,

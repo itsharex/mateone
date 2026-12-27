@@ -11,7 +11,8 @@ use zeroize::Zeroizing;
 use crate::error::SshError;
 use crate::model::{
     secret_key_passphrase, secret_key_password, secret_key_private_key, AuthMethod,
-    HostConnectionStatus, HostKeyDecision, HostKeyRecord, SshHostAsset, UpsertHostRequest,
+    HostConnectionStatus, HostKeyDecision, HostKeyRecord, SshConfigSyncResult, SshHostAsset,
+    UpsertHostRequest,
 };
 
 pub fn compute_host_key_fingerprint(key_bytes: &[u8]) -> String {
@@ -368,6 +369,12 @@ impl HostAssetStore {
             if let Some(env) = req.env_vars {
                 existing.env_vars = env;
             }
+            if let Some(ac) = req.auto_connect {
+                existing.auto_connect = ac;
+            }
+            if let Some(src) = req.source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                existing.source = src.to_string();
+            }
             if let Some(notes) = req.notes {
                 existing.notes = notes;
             }
@@ -419,6 +426,14 @@ impl HostAssetStore {
                 connect_timeout_secs: req.connect_timeout_secs.unwrap_or(15).clamp(3, 120),
                 strict_host_key: req.strict_host_key.unwrap_or(true),
                 env_vars: req.env_vars.unwrap_or_default(),
+                auto_connect: req.auto_connect.unwrap_or(false),
+                source: req
+                    .source
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("manual")
+                    .to_string(),
                 notes: req.notes.unwrap_or_default(),
                 status: HostConnectionStatus::Disconnected,
                 last_error: None,
@@ -490,7 +505,10 @@ impl HostAssetStore {
         let mut jump_aliases: Vec<(usize, Option<String>)> = Vec::with_capacity(parsed.len());
 
         // Pass 1: upsert all parsed hosts first so ProxyJump aliases can resolve across the batch.
-        for (req, proxy_jump_alias) in parsed {
+        for (mut req, proxy_jump_alias) in parsed {
+            if req.source.is_none() {
+                req.source = Some("ssh_config".to_string());
+            }
             let idx = imported.len();
             imported.push(self.upsert(req)?);
             jump_aliases.push((idx, proxy_jump_alias));
@@ -570,6 +588,146 @@ impl HostAssetStore {
         }
         Ok(imported)
     }
+
+    /// Reads local `~/.ssh/config` (if present), merges discovered hosts idempotently
+    /// without duplicating entries or overwriting user's `auto_connect` / `notes` / `port_forwards`,
+    /// and reports unparsed rule warnings (e.g. `Match`, `ProxyCommand`).
+    pub fn sync_local_ssh_config(&self) -> Result<SshConfigSyncResult, SshError> {
+        let cfg_path = crate::local_keys::default_ssh_dir().join("config");
+        if !cfg_path.exists() {
+            return Ok(SshConfigSyncResult {
+                hosts: self.list()?,
+                warning_count: 0,
+                warnings: Vec::new(),
+                config_path: cfg_path.display().to_string(),
+            });
+        }
+        let raw = std::fs::read_to_string(&cfg_path)?;
+        self.sync_ssh_config_text(&raw, &cfg_path.display().to_string())
+    }
+
+    pub fn sync_ssh_config_text(
+        &self,
+        config_text: &str,
+        config_path: &str,
+    ) -> Result<SshConfigSyncResult, SshError> {
+        let (parsed, warnings) = parse_openssh_config_with_warnings(config_text);
+        let existing_hosts = self.list()?;
+        let mut by_name: std::collections::HashMap<String, SshHostAsset> = existing_hosts
+            .into_iter()
+            .map(|h| (h.name.to_ascii_lowercase(), h))
+            .collect();
+
+        let mut synced = Vec::with_capacity(parsed.len());
+        let mut jump_aliases: Vec<(usize, Option<String>)> = Vec::with_capacity(parsed.len());
+
+        for (mut req, pj) in parsed {
+            let key = req.name.to_ascii_lowercase();
+            req.source = Some("ssh_config".to_string());
+            if let Some(prev) = by_name.get(&key) {
+                req.id = Some(prev.id.clone());
+                req.group = Some(prev.group.clone());
+                req.auto_connect = Some(prev.auto_connect);
+                req.notes = Some(prev.notes.clone());
+                req.port_forwards = Some(prev.port_forwards.clone());
+                req.strict_host_key = Some(prev.strict_host_key);
+                if req.identity_file.is_none() {
+                    req.identity_file = prev.identity_file.clone();
+                }
+            } else {
+                req.group = Some("SSH Config".to_string());
+            }
+            let saved = self.upsert(req)?;
+            by_name.insert(key, saved.clone());
+            let idx = synced.len();
+            synced.push(saved);
+            jump_aliases.push((idx, pj));
+        }
+
+        // Resolve ProxyJump aliases safely across existing + synced hosts.
+        let alias_to_id: std::collections::HashMap<String, String> = self
+            .list()?
+            .into_iter()
+            .map(|h| (h.name.to_ascii_lowercase(), h.id))
+            .collect();
+        for (idx, maybe_pj) in jump_aliases {
+            let Some(raw_pj) = maybe_pj else {
+                continue;
+            };
+            let first_hop = raw_pj.split(',').next().unwrap_or("").trim();
+            if first_hop.is_empty() || first_hop.eq_ignore_ascii_case("none") {
+                continue;
+            }
+            let without_user = first_hop
+                .rsplit_once('@')
+                .map(|(_, host_part)| host_part)
+                .unwrap_or(first_hop);
+            let target_alias = without_user
+                .split_once(':')
+                .map(|(h, _)| h)
+                .unwrap_or(without_user)
+                .trim()
+                .to_ascii_lowercase();
+            let Some(target_id) = alias_to_id.get(&target_alias).cloned() else {
+                continue;
+            };
+            let host = &synced[idx];
+            if target_id == host.id {
+                continue;
+            }
+            let _ = self.upsert(UpsertHostRequest {
+                id: Some(host.id.clone()),
+                name: host.name.clone(),
+                group: Some(host.group.clone()),
+                tags: host.tags.clone(),
+                hostname: host.hostname.clone(),
+                port: Some(host.port),
+                username: Some(host.username.clone()),
+                auth_method: Some(host.auth_method),
+                identity_file: host.identity_file.clone(),
+                jump_host_id: Some(target_id),
+                port_forwards: Some(host.port_forwards.clone()),
+                keepalive_secs: Some(host.keepalive_secs),
+                connect_timeout_secs: Some(host.connect_timeout_secs),
+                strict_host_key: Some(host.strict_host_key),
+                auto_connect: Some(host.auto_connect),
+                source: Some(host.source.clone()),
+                notes: Some(host.notes.clone()),
+                ..Default::default()
+            });
+        }
+
+        let hosts = self.list()?;
+        Ok(SshConfigSyncResult {
+            hosts,
+            warning_count: warnings.len(),
+            warnings,
+            config_path: config_path.to_string(),
+        })
+    }
+}
+
+pub fn parse_openssh_config_with_warnings(
+    text: &str,
+) -> (Vec<(UpsertHostRequest, Option<String>)>, Vec<String>) {
+    let mut warnings = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("match ") {
+            warnings.push(format!("Line {}: Match directive is skipped", idx + 1));
+        } else if lower.starts_with("proxycommand ") || lower.starts_with("proxycommand=") {
+            warnings.push(format!("Line {}: ProxyCommand is not emulated", idx + 1));
+        } else if lower.starts_with("localcommand ") || lower.starts_with("remotecommand ") {
+            warnings.push(format!("Line {}: Local/RemoteCommand is skipped", idx + 1));
+        } else if lower.starts_with("include ") {
+            warnings.push(format!("Line {}: Include directive may define additional hosts", idx + 1));
+        }
+    }
+    (parse_openssh_config(text), warnings)
 }
 
 pub fn parse_openssh_config(text: &str) -> Vec<(UpsertHostRequest, Option<String>)> {
@@ -782,6 +940,48 @@ Host cyc-b
         let b = cyc.iter().find(|h| h.name == "cyc-b").unwrap();
         assert_eq!(a.jump_host_id.as_deref(), Some(b.id.as_str()));
         assert_eq!(b.jump_host_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_ssh_config_deduplicates_preserves_auto_connect_and_warns() {
+        let dir = std::env::temp_dir().join(format!("mateone_ssh_sync_{}", Uuid::new_v4().simple()));
+        let _ = std::fs::create_dir_all(&dir);
+        let store = HostAssetStore::open_at(dir.join("hosts.json"), Arc::new(MemorySecretStore::new()));
+
+        let cfg = "\
+Match host *.internal
+  User special
+Host prod-a
+  HostName 10.1.0.5
+  User admin
+  ProxyCommand ssh -W %h:%p gateway
+";
+        let res1 = store.sync_ssh_config_text(cfg, "/tmp/cfg").unwrap();
+        assert_eq!(res1.hosts.len(), 1);
+        assert_eq!(res1.hosts[0].source, "ssh_config");
+        assert!(res1.warning_count >= 2);
+
+        // User enables auto_connect on synced host.
+        let hid = res1.hosts[0].id.clone();
+        store
+            .upsert(UpsertHostRequest {
+                id: Some(hid.clone()),
+                name: "prod-a".into(),
+                hostname: "10.1.0.5".into(),
+                auto_connect: Some(true),
+                notes: Some("primary db".into()),
+                ..Default::default()
+            })
+            .unwrap();
+
+        // Re-syncing must NOT duplicate and MUST preserve auto_connect + notes.
+        let res2 = store.sync_ssh_config_text(cfg, "/tmp/cfg").unwrap();
+        assert_eq!(res2.hosts.len(), 1);
+        assert_eq!(res2.hosts[0].id, hid);
+        assert!(res2.hosts[0].auto_connect);
+        assert_eq!(res2.hosts[0].notes, "primary db");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

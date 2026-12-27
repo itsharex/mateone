@@ -19,10 +19,12 @@ use mateone_ssh_audit::{
     SessionRecordingMeta,
 };
 use mateone_ssh_core::{
-    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_bytes, sftp_read_text, sftp_remove,
-    sftp_rename, sftp_write_bytes, sftp_write_text, HostAssetStore, HostKeyRecord, HostKeyStore,
+    generate_local_ssh_key, list_local_ssh_keys, push_and_exec_script, sftp_list_dir, sftp_mkdir,
+    sftp_read_bytes, sftp_read_text, sftp_remove, sftp_rename, sftp_write_bytes, sftp_write_text,
+    HostAssetStore, HostKeyRecord, HostKeyStore, LocalSshKeyInfo, LocalSshKeysSnapshot,
     PtySessionManager, PtySessionMeta, PtyStreamBatch, RemoteFileContent, RemoteFileEntry,
-    ScriptExecResult, SshConnectionPool, SshHostAsset, UpsertHostRequest, DEFAULT_MICRO_BATCH_MS,
+    ScriptExecResult, SshConfigSyncResult, SshConnectionPool, SshHostAsset, UpsertHostRequest,
+    DEFAULT_MICRO_BATCH_MS,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State};
@@ -156,6 +158,29 @@ pub fn ssh_import_ssh_config(
         .assets
         .import_ssh_config(&config_text)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ssh_sync_local_config(
+    state: State<'_, SshDesktopState>,
+) -> Result<SshConfigSyncResult, String> {
+    state
+        .assets
+        .sync_local_ssh_config()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ssh_list_local_keys() -> Result<LocalSshKeysSnapshot, String> {
+    Ok(list_local_ssh_keys().await)
+}
+
+#[tauri::command]
+pub fn ssh_generate_local_key(
+    name: Option<String>,
+    passphrase: Option<String>,
+) -> Result<LocalSshKeyInfo, String> {
+    generate_local_ssh_key(name.as_deref(), passphrase.as_deref()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

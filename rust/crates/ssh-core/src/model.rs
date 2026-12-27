@@ -83,6 +83,10 @@ pub struct SshHostAsset {
     #[serde(default)]
     pub env_vars: BTreeMap<String, String>,
     #[serde(default)]
+    pub auto_connect: bool,
+    #[serde(default = "default_source")]
+    pub source: String,
+    #[serde(default)]
     pub notes: String,
     #[serde(default)]
     pub status: HostConnectionStatus,
@@ -134,7 +138,20 @@ pub struct UpsertHostRequest {
     #[serde(default)]
     pub env_vars: Option<BTreeMap<String, String>>,
     #[serde(default)]
+    pub auto_connect: Option<bool>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
     pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfigSyncResult {
+    pub hosts: Vec<SshHostAsset>,
+    pub warning_count: usize,
+    pub warnings: Vec<String>,
+    pub config_path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +193,10 @@ fn default_timeout() -> u64 {
 
 fn default_strict_host_key() -> bool {
     true
+}
+
+fn default_source() -> String {
+    "manual".to_string()
 }
 
 pub fn secret_key_password(host_id: &str) -> String {
