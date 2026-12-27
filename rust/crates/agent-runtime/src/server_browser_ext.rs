@@ -20,13 +20,16 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::browser_ext::{
-    BrowserExtConfigPatch, DispatchError, LiveExtensionConn, PairError,
+    BrowserAutomationTarget, BrowserExtConfigPatch, DispatchError, LiveExtensionConn, PairError,
 };
 use crate::server::RuntimeAppState;
 
 pub fn browser_ext_routes() -> Router<RuntimeAppState> {
     Router::new()
         .route("/api/local/browser-ext/status", get(get_status))
+        .route("/api/local/browser-ext/isolated/status", get(get_isolated_status))
+        .route("/api/local/browser-ext/isolated/start", post(start_isolated))
+        .route("/api/local/browser-ext/isolated/stop", post(stop_isolated))
         .route("/api/local/browser-ext/config", put(update_config))
         .route("/api/local/browser-ext/pair-code", post(rotate_pair_code))
         .route("/api/local/browser-ext/pair", post(pair_client))
@@ -93,7 +96,41 @@ async fn get_status(State(state): State<RuntimeAppState>) -> impl IntoResponse {
     let dir = resolve_chrome_extension_dir();
     let exists = dir.as_ref().is_some_and(|p| p.is_dir());
     let dir_str = dir.map(|p| p.to_string_lossy().to_string());
-    Json(state.browser_ext.get_status(dir_str, exists).await)
+    let ext_status = state.browser_ext.get_status(dir_str, exists).await;
+    let isolated = state.browser_isolated.status().await;
+    let mut val = serde_json::to_value(ext_status).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("isolated".to_string(), serde_json::to_value(isolated).unwrap_or(Value::Null));
+    }
+    Json(val)
+}
+
+async fn get_isolated_status(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    Json(state.browser_isolated.status().await)
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct StartIsolatedRequest {
+    #[serde(default)]
+    headless: bool,
+}
+
+async fn start_isolated(
+    State(state): State<RuntimeAppState>,
+    Json(req): Json<StartIsolatedRequest>,
+) -> impl IntoResponse {
+    match state.browser_isolated.start(req.headless).await {
+        Ok(st) => (StatusCode::OK, Json(json!({ "ok": true, "isolated": st }))),
+        Err(err) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "ok": false, "error": "ISOLATED_START_FAILED", "message": err })),
+        ),
+    }
+}
+
+async fn stop_isolated(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    let st = state.browser_isolated.stop().await;
+    Json(json!({ "ok": true, "isolated": st }))
 }
 
 async fn update_config(
@@ -443,6 +480,8 @@ struct ActionRequest {
     client_id: Option<String>,
     #[serde(default)]
     timeout_ms: Option<u64>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 async fn dispatch_action(
@@ -455,6 +494,155 @@ async fn dispatch_action(
         req.payload
     };
     let timeout_ms = req.timeout_ms.unwrap_or(20_000);
+    let ext_status = state.browser_ext.get_status(None, false).await;
+    if !ext_status.enabled {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "ok": false,
+                "error": "BROWSER_AUTOMATION_DISABLED",
+                "message": "Browser automation is disabled in MateOne Settings."
+            })),
+        );
+    }
+
+    let selected_target = match req.backend.as_deref().map(str::trim) {
+        Some("isolated") => BrowserAutomationTarget::Isolated,
+        Some("my_browser") => BrowserAutomationTarget::MyBrowser,
+        Some("sidebar") => BrowserAutomationTarget::Sidebar,
+        _ => ext_status.target,
+    };
+
+    if matches!(req.action.as_str(), "start" | "stop" | "pdf")
+        || selected_target == BrowserAutomationTarget::Isolated
+    {
+        return match state
+            .browser_isolated
+            .dispatch_action(&req.action, payload, &ext_status.policy, timeout_ms)
+            .await
+        {
+            Ok(res) => (StatusCode::OK, Json(res)),
+            Err(err) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "error": "ISOLATED_BROWSER_ERROR", "message": err })),
+            ),
+        };
+    }
+
+    if selected_target == BrowserAutomationTarget::Sidebar {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({
+                "ok": false,
+                "error": "SIDEBAR_WEBVIEW_UI_ONLY",
+                "message": "Sidebar browser operates inside the desktop workspace side panel. Switch target to 'isolated' or 'my_browser' for headless/agent automation."
+            })),
+        );
+    }
+
+    // Batch & Read support on My Browser (extension) target
+    if req.action == "batch" {
+        let Some(steps) = payload.get("steps").and_then(|v| v.as_array()) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "INVALID_REQUEST", "message": "batch requires steps array." })),
+            );
+        };
+        if steps.is_empty() || steps.len() > 12 {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "INVALID_REQUEST", "message": "batch supports 1..=12 steps." })),
+            );
+        }
+        let mut results = Vec::with_capacity(steps.len());
+        let mut last_tab_id: Option<Value> = payload.get("tabId").cloned();
+        for (idx, step) in steps.iter().enumerate() {
+            let Some(act) = step.get("action").and_then(|v| v.as_str()) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": "INVALID_REQUEST", "message": format!("step {idx} missing action") })),
+                );
+            };
+            if act == "batch" || act == "read" {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": "INVALID_REQUEST", "message": "nested batch/read forbidden" })),
+                );
+            }
+            let mut sp = step.get("payload").cloned().unwrap_or_else(|| json!({}));
+            if let Some(obj) = sp.as_object_mut() {
+                if !obj.contains_key("tabId") {
+                    if let Some(ref tid) = last_tab_id {
+                        obj.insert("tabId".to_string(), tid.clone());
+                    }
+                }
+            }
+            match state
+                .browser_ext
+                .dispatch_action(req.client_id.as_deref(), act, sp, timeout_ms)
+                .await
+            {
+                Ok(res) => {
+                    if let Some(tid) = res.get("tabId") {
+                        last_tab_id = Some(tid.clone());
+                    }
+                    let failed = res.get("ok").and_then(|v| v.as_bool()) == Some(false);
+                    results.push(json!({ "step": idx, "action": act, "result": res }));
+                    if failed {
+                        return (
+                            StatusCode::OK,
+                            Json(json!({ "ok": false, "backend": "my_browser", "stoppedAt": idx, "results": results })),
+                        );
+                    }
+                }
+                Err(err) => {
+                    return (
+                        StatusCode::BAD_GATEWAY,
+                        Json(json!({ "ok": false, "error": err.code(), "message": err.message(), "stoppedAt": idx, "results": results })),
+                    );
+                }
+            }
+        }
+        return (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "backend": "my_browser", "results": results })),
+        );
+    }
+
+    if req.action == "read" {
+        let urls: Vec<String> = if let Some(arr) = payload.get("urls").and_then(|v| v.as_array()) {
+            arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
+        } else if let Some(u) = payload.get("url").and_then(|v| v.as_str()) {
+            vec![u.to_string()]
+        } else {
+            Vec::new()
+        };
+        if urls.is_empty() || urls.len() > 4 {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "INVALID_REQUEST", "message": "read supports 1..=4 URLs." })),
+            );
+        }
+        let max_chars = payload.get("maxChars").and_then(|v| v.as_u64()).unwrap_or(8_000).clamp(500, 20_000);
+        let mut pages = Vec::with_capacity(urls.len());
+        for u in urls {
+            let opened = match state.browser_ext.dispatch_action(req.client_id.as_deref(), "open", json!({ "url": u, "background": true }), timeout_ms).await {
+                Ok(v) => v,
+                Err(err) => return (StatusCode::BAD_GATEWAY, Json(json!({ "ok": false, "error": err.code(), "message": err.message() }))),
+            };
+            let tab_id = opened.get("tabId").cloned();
+            let snap = match state.browser_ext.dispatch_action(req.client_id.as_deref(), "snapshot", json!({ "tabId": tab_id, "maxChars": max_chars }), timeout_ms).await {
+                Ok(v) => v,
+                Err(err) => return (StatusCode::BAD_GATEWAY, Json(json!({ "ok": false, "error": err.code(), "message": err.message() }))),
+            };
+            if let Some(tid) = tab_id {
+                let _ = state.browser_ext.dispatch_action(req.client_id.as_deref(), "close", json!({ "tabId": tid }), timeout_ms).await;
+            }
+            pages.push(snap);
+        }
+        return (StatusCode::OK, Json(json!({ "ok": true, "backend": "my_browser", "pages": pages, "untrustedContent": true })));
+    }
+
     match state
         .browser_ext
         .dispatch_action(req.client_id.as_deref(), &req.action, payload, timeout_ms)

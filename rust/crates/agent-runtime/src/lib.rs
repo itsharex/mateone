@@ -2,6 +2,7 @@ pub mod acp_client;
 pub mod apps_store;
 pub mod audit_trace;
 pub mod browser_ext;
+pub mod browser_isolated;
 pub mod change_set;
 pub mod cli_adapter;
 pub mod cli_updater;

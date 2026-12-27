@@ -12,13 +12,18 @@ const BROWSER_SERVER_ID: &str = "mateone-browser";
 
 pub const BROWSER_MCP_TOOL_NAMES: &[&str] = &[
     "browser_status",
+    "browser_start",
+    "browser_stop",
     "browser_tabs",
     "browser_open",
     "browser_navigate",
     "browser_snapshot",
+    "browser_read",
+    "browser_batch",
     "browser_act",
     "browser_extract",
     "browser_screenshot",
+    "browser_pdf",
     "browser_evaluate",
     "browser_upload",
     "browser_console",
@@ -276,6 +281,66 @@ impl BrowserMcpBridge {
                         "clientId": { "type": "string" }
                     }
                 }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_start".to_string(),
+                description: "Start the isolated MateOne Chrome/Edge CDP browser (optionally headless).".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "headless": { "type": "boolean" },
+                        "backend": { "type": "string", "enum": ["isolated", "my_browser"] }
+                    }
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_stop".to_string(),
+                description: "Stop the isolated MateOne Chrome/Edge browser cleanly.".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {}
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_read".to_string(),
+                description: "Open and read clean text + login-wall status from 1 to 4 allowlisted http/https URLs.".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "url": { "type": "string" },
+                        "urls": { "type": "array", "items": { "type": "string" } },
+                        "maxChars": { "type": "integer" },
+                        "backend": { "type": "string", "enum": ["isolated", "my_browser"] }
+                    }
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_batch".to_string(),
+                description: "Execute 1 to 12 sequential browser steps in one call, stopping at the first error.".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "steps": { "type": "array", "items": { "type": "object" } },
+                        "tabId": {},
+                        "backend": { "type": "string", "enum": ["isolated", "my_browser"] }
+                    },
+                    "required": ["steps"]
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_pdf".to_string(),
+                description: "Export the active isolated browser tab as a PDF (base64 encoded).".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "tabId": { "type": "string" }
+                    }
+                }),
                 server_id: sid,
             },
         ]
@@ -320,6 +385,7 @@ impl BrowserMcpBridge {
             return None;
         }
         let client_id = args.get("clientId").and_then(|v| v.as_str()).map(str::to_string);
+        let backend = args.get("backend").and_then(|v| v.as_str()).map(str::to_string);
         let res = if name == "browser_status" {
             self.request_runtime(Method::GET, "/api/local/browser-ext/status", None)
                 .await
@@ -331,6 +397,9 @@ impl BrowserMcpBridge {
             });
             if let Some(cid) = client_id {
                 body["clientId"] = Value::String(cid);
+            }
+            if let Some(b) = backend {
+                body["backend"] = Value::String(b);
             }
             self.request_runtime(Method::POST, "/api/local/browser-ext/actions", Some(body))
                 .await
@@ -351,10 +420,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exposes_all_thirteen_browser_mcp_tools() {
+    fn exposes_all_eighteen_browser_mcp_tools() {
         let bridge = BrowserMcpBridge::with_base_url("http://127.0.0.1:8082");
         let tools = bridge.list_tools();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 18);
         for name in BROWSER_MCP_TOOL_NAMES {
             assert!(BrowserMcpBridge::handles_tool(name));
             assert!(tools.iter().any(|t| t.name == *name));

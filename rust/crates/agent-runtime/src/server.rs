@@ -65,6 +65,7 @@ pub struct RuntimeAppState {
     pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub remote_access: Arc<crate::server_remote::RemoteAccessRuntime>,
     pub browser_ext: Arc<crate::browser_ext::BrowserExtManager>,
+    pub browser_isolated: Arc<crate::browser_isolated::IsolatedBrowserManager>,
     pub harness_capabilities: Arc<crate::harness_sync::HarnessCapabilityStore>,
     pub http: reqwest::Client,
 }
@@ -83,6 +84,7 @@ impl RuntimeAppState {
         let ssh_ops = Arc::new(crate::server_ssh::SshOpsRuntime::open_beside(local_store.db_path()));
         let remote_access = Arc::new(crate::server_remote::RemoteAccessRuntime::open_beside(local_store.db_path()));
         let browser_ext = Arc::new(crate::browser_ext::BrowserExtManager::open_beside(local_store.db_path()));
+        let browser_isolated = Arc::new(crate::browser_isolated::IsolatedBrowserManager::open_beside(local_store.db_path()));
         let (harness_capabilities, initial_policy) =
             crate::harness_sync::init_store_and_policy(local_store.db_path());
         let memory_store = crate::memory_sqlite::SqliteMemoryStore::open_at(&mem_db_path)
@@ -109,6 +111,7 @@ impl RuntimeAppState {
             ssh_ops,
             remote_access,
             browser_ext,
+            browser_isolated,
             harness_capabilities,
             http,
         }
