@@ -3,8 +3,10 @@ import {
   computeReconnectDelayMs,
   detectBrowserFamily,
   isAllowedHttpUrl,
+  isPageChanged,
   normalizeRuntimeUrl,
   redactSensitiveUrl,
+  stripUrlHash,
 } from './lib/protocol.js';
 import {
   collectDomSnapshot,
@@ -19,6 +21,7 @@ const DEFAULT_RUNTIME_URL = 'http://127.0.0.1:8082';
 
 const bootId = crypto.randomUUID();
 const agentTabIds = new Set();
+const tabSnapshots = new Map();
 let agentWindowId = null;
 
 let state = {
@@ -160,12 +163,7 @@ function connectWs() {
 
   let url;
   try {
-    url = buildWsUrl(state.runtimeUrl, {
-      clientId: state.clientId,
-      token: state.sessionToken,
-      bootId,
-      version: getExtensionVersion(),
-    });
+    url = buildWsUrl(state.runtimeUrl);
   } catch (err) {
     state.lastError = err.message;
     state.connected = false;
@@ -187,14 +185,11 @@ function connectWs() {
 
   socket.onopen = () => {
     if (ws !== socket) return;
-    reconnectAttempt = 0;
-    state.connected = true;
-    state.lastError = null;
-    state.lastConnectedAt = Date.now();
-    updateBadge();
-
+    // First-frame authentication: sessionToken is never passed in URL query strings.
     sendWsJson({
-      type: 'hello',
+      type: 'auth',
+      clientId: state.clientId,
+      token: state.sessionToken,
       bootId,
       version: getExtensionVersion(),
       browser: detectBrowserFamily(navigator.userAgent),
@@ -202,14 +197,6 @@ function connectWs() {
       paused: state.paused,
       agentTabCount: agentTabIds.size,
     });
-
-    pingTimer = setInterval(() => {
-      sendWsJson({
-        type: 'ping',
-        paused: state.paused,
-        agentTabCount: agentTabIds.size,
-      });
-    }, PING_INTERVAL_MS);
   };
 
   socket.onmessage = async (event) => {
@@ -218,6 +205,33 @@ function connectWs() {
     try {
       msg = JSON.parse(String(event.data || '{}'));
     } catch {
+      return;
+    }
+    if (msg.type === 'auth_ok') {
+      reconnectAttempt = 0;
+      state.connected = true;
+      state.lastError = null;
+      state.lastConnectedAt = Date.now();
+      updateBadge();
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(() => {
+        sendWsJson({
+          type: 'ping',
+          paused: state.paused,
+          agentTabCount: agentTabIds.size,
+        });
+      }, PING_INTERVAL_MS);
+      return;
+    }
+    if (msg.type === 'auth_error') {
+      state.connected = false;
+      state.lastError = msg.message || msg.error || 'Authentication rejected by MateOne runtime';
+      updateBadge();
+      try {
+        socket.close();
+      } catch {
+        // Ignore close error
+      }
       return;
     }
     if (msg.type === 'job' && msg.id) {
@@ -351,14 +365,26 @@ async function executeJob(action, payload) {
       const tabs = await chrome.tabs.query({});
       return {
         ok: true,
-        tabs: tabs.slice(0, 100).map((t) => ({
-          id: t.id,
-          windowId: t.windowId,
-          active: Boolean(t.active),
-          title: (t.title || '').slice(0, 200),
-          url: redactSensitiveUrl(t.url || ''),
-          owner: agentTabIds.has(t.id) ? 'mateone' : 'user',
-        })),
+        tabs: tabs.slice(0, 100).map((t) => {
+          const owner = agentTabIds.has(t.id) ? 'mateone' : 'user';
+          if (!isAllowedHttpUrl(t.url || '')) {
+            return {
+              id: t.id,
+              windowId: t.windowId,
+              active: Boolean(t.active),
+              owner,
+              redacted: true,
+            };
+          }
+          return {
+            id: t.id,
+            windowId: t.windowId,
+            active: Boolean(t.active),
+            title: (t.title || '').slice(0, 200),
+            url: redactSensitiveUrl(t.url || ''),
+            owner,
+          };
+        }),
       };
     }
 
@@ -386,6 +412,7 @@ async function executeJob(action, payload) {
         return { ok: false, error: 'URL_NOT_ALLOWED', message: 'Only http:// and https:// URLs without credentials are allowed.' };
       }
       const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      tabSnapshots.delete(tab.id);
       await chrome.tabs.update(tab.id, { url });
       await waitForTabComplete(tab.id, 15_000);
       const latest = await chrome.tabs.get(tab.id).catch(() => tab);
@@ -404,7 +431,17 @@ async function executeJob(action, payload) {
         func: collectDomSnapshot,
         args: [{ maxChars: payload.maxChars, maxElements: payload.maxElements }],
       });
-      return res?.result || { ok: false, error: 'EMPTY_SNAPSHOT' };
+      const out = res?.result || { ok: false, error: 'EMPTY_SNAPSHOT' };
+      if (out.ok) {
+        const snapshotId = crypto.randomUUID();
+        tabSnapshots.set(tab.id, {
+          urlNoHash: stripUrlHash(out.url || tab.url || ''),
+          snapshotId,
+          capturedAt: Date.now(),
+        });
+        return { ...out, tabId: tab.id, snapshotId };
+      }
+      return out;
     }
 
     if (action === 'extract') {
@@ -441,6 +478,7 @@ async function executeJob(action, payload) {
       const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
       await chrome.tabs.remove(tab.id);
       agentTabIds.delete(tab.id);
+      tabSnapshots.delete(tab.id);
       pushLiveState();
       return { ok: true, closedTabId: tab.id };
     }
@@ -500,6 +538,16 @@ async function executeJob(action, payload) {
         return { ok: true, kind, closedTabId: tab.id };
       }
       const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      if (payload.ref && ['click', 'type', 'press', 'select', 'hover'].includes(kind)) {
+        const snap = tabSnapshots.get(tab.id);
+        if (isPageChanged(snap, tab.url || '', payload.snapshotId)) {
+          return {
+            ok: false,
+            error: 'PAGE_CHANGED',
+            message: 'Tab navigated since last snapshot. Capture a fresh browser_snapshot before reusing refs.',
+          };
+        }
+      }
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: performDomAction,
@@ -618,6 +666,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  tabSnapshots.delete(tabId);
   if (agentTabIds.delete(tabId)) {
     pushLiveState();
   }

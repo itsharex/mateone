@@ -955,17 +955,35 @@ impl BrowserExtManager {
     }
 
     pub async fn register_live_conn(&self, client_id: String, conn: LiveExtensionConn) {
-        if let Some(mut prev) = self.live_conns.write().await.insert(client_id.clone(), conn) {
-            if let Some(tx) = prev.shutdown_tx.take() {
-                let _ = tx.send(());
+        let new_boot = conn.boot_id.clone();
+        let (boot_changed, prev_shutdown) = {
+            let mut guard = self.live_conns.write().await;
+            if let Some(mut prev) = guard.insert(client_id.clone(), conn) {
+                let changed = match (prev.boot_id.as_deref(), new_boot.as_deref()) {
+                    (Some(a), Some(b)) => a != b,
+                    _ => false,
+                };
+                (changed, prev.shutdown_tx.take())
+            } else {
+                (false, None)
             }
+        };
+        if let Some(tx) = prev_shutdown {
+            let _ = tx.send(());
         }
-        self.fail_pending_for_client(
-            &client_id,
-            "EXTENSION_RECONNECTED",
-            "Browser extension reconnected before the previous job completed.",
-        )
-        .await;
+        let (err_code, err_msg) = if boot_changed {
+            (
+                "BROWSER_RESTARTED",
+                "Browser restarted before the previous job completed. Refresh tabs before retrying.",
+            )
+        } else {
+            (
+                "EXTENSION_RECONNECTED",
+                "Browser extension reconnected before the previous job completed.",
+            )
+        };
+        self.fail_pending_for_client(&client_id, err_code, err_msg)
+            .await;
     }
 
     pub async fn unregister_live_conn(&self, client_id: &str, conn_id: &str) {
@@ -1158,7 +1176,7 @@ impl BrowserExtManager {
 
         let clamped_timeout = timeout_ms.clamp(1_000, 60_000);
         match tokio::time::timeout(Duration::from_millis(clamped_timeout), rx).await {
-            Ok(Ok(raw_result)) => Ok(sanitize_job_result(action, raw_result)),
+            Ok(Ok(raw_result)) => Ok(enforce_post_exec_policy(action, raw_result, &config.policy)),
             Ok(Err(_)) => Err(DispatchError::Disconnected(
                 "Browser extension disconnected before responding.".to_string(),
             )),
@@ -1168,6 +1186,63 @@ impl BrowserExtManager {
             }
         }
     }
+}
+
+/// Validates returned URLs against policy AFTER execution (blocks redirects into
+/// disallowed schemes/hosts) and redacts non-HTTP or policy-blocked tab entries.
+pub fn enforce_post_exec_policy(
+    action: &str,
+    mut raw_result: Value,
+    policy: &BrowserExtPolicy,
+) -> Value {
+    if action == "tabs" {
+        if let Some(tabs) = raw_result.get_mut("tabs").and_then(|v| v.as_array_mut()) {
+            for tab in tabs.iter_mut() {
+                let url_opt = tab.get("url").and_then(|v| v.as_str()).map(str::to_string);
+                let allowed = match url_opt.as_deref() {
+                    Some(u) if !u.trim().is_empty() => {
+                        validate_action_and_url("tabs", Some(u), policy).is_ok()
+                    }
+                    _ => false,
+                };
+                if !allowed {
+                    let id = tab.get("id").cloned().unwrap_or(Value::Null);
+                    let window_id = tab.get("windowId").cloned().unwrap_or(Value::Null);
+                    let active = tab.get("active").cloned().unwrap_or(Value::Bool(false));
+                    let owner = tab
+                        .get("owner")
+                        .cloned()
+                        .unwrap_or_else(|| Value::String("user".to_string()));
+                    *tab = json!({
+                        "id": id,
+                        "windowId": window_id,
+                        "active": active,
+                        "owner": owner,
+                        "redacted": true,
+                    });
+                }
+            }
+        }
+        return sanitize_job_result(action, raw_result);
+    }
+
+    if raw_result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        if let Some(final_url) = raw_result
+            .get("url")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            if let Err(reason) = validate_action_and_url(action, Some(final_url), policy) {
+                return json!({
+                    "ok": false,
+                    "error": "REDIRECT_BLOCKED",
+                    "message": format!("Destination URL is blocked by MateOne domain/scheme policy ({reason})."),
+                });
+            }
+        }
+    }
+
+    sanitize_job_result(action, raw_result)
 }
 
 pub fn make_browser_ext_manager_for_test() -> (Arc<BrowserExtManager>, PathBuf) {
@@ -1364,5 +1439,53 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enforces_redirect_blocked_and_redacts_disallowed_tabs() {
+        let policy = BrowserExtPolicy {
+            read_block: vec!["secret.internal".to_string()],
+            interact_allow: vec!["*".to_string()],
+            interact_block: vec!["admin.example.com".to_string()],
+        };
+
+        let blocked = enforce_post_exec_policy(
+            "snapshot",
+            json!({
+                "ok": true,
+                "url": "https://secret.internal/vault",
+                "text": "TOP SECRET"
+            }),
+            &policy,
+        );
+        assert_eq!(blocked["ok"], false);
+        assert_eq!(blocked["error"], "REDIRECT_BLOCKED");
+        assert!(blocked.get("text").is_none());
+
+        let chrome_blocked = enforce_post_exec_policy(
+            "open",
+            json!({ "ok": true, "url": "chrome://settings/passwords" }),
+            &policy,
+        );
+        assert_eq!(chrome_blocked["error"], "REDIRECT_BLOCKED");
+
+        let tabs = enforce_post_exec_policy(
+            "tabs",
+            json!({
+                "ok": true,
+                "tabs": [
+                    { "id": 1, "windowId": 10, "active": true, "owner": "user", "title": "Passwords", "url": "chrome://settings" },
+                    { "id": 2, "windowId": 10, "active": false, "owner": "user", "title": "Secret", "url": "https://sub.secret.internal/app" },
+                    { "id": 3, "windowId": 11, "active": false, "owner": "mateone", "title": "Docs", "url": "https://docs.example.com?token=abc" }
+                ]
+            }),
+            &policy,
+        );
+        assert_eq!(tabs["tabs"][0]["redacted"], true);
+        assert!(tabs["tabs"][0].get("url").is_none());
+        assert!(tabs["tabs"][0].get("title").is_none());
+        assert_eq!(tabs["tabs"][1]["redacted"], true);
+        assert!(tabs["tabs"][1].get("url").is_none());
+        assert_eq!(tabs["tabs"][2]["url"], "https://docs.example.com?token=[REDACTED]");
     }
 }

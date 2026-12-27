@@ -6,7 +6,7 @@ use std::process::Command;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path as AxumPath, Query, State,
+        Path as AxumPath, State,
     },
     http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
@@ -179,64 +179,157 @@ async fn revoke_client(
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WsQuery {
-    client_id: String,
-    token: String,
-    #[serde(default)]
-    boot_id: Option<String>,
-    #[serde(default)]
-    version: Option<String>,
-}
-
 async fn ws_upgrade(
     State(state): State<RuntimeAppState>,
-    Query(q): Query<WsQuery>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
-    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
-    let paired = match state
-        .browser_ext
-        .authenticate_ws(&q.client_id, &q.token, origin)
-        .await
-    {
-        Ok(c) => c,
-        Err(msg) => {
+    // Reject unexpected non-extension origins before upgrading; client identity & session
+    // token are authenticated inside the first WebSocket frame so tokens never appear in URLs.
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if let Some(ref o) = origin {
+        if !crate::browser_ext::is_valid_extension_origin(o)
+            && !mateone_core::http_security::is_allowed_local_origin_env(o)
+        {
             return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "ok": false, "error": "UNAUTHORIZED", "message": msg })),
+                StatusCode::FORBIDDEN,
+                Json(json!({ "ok": false, "error": "INVALID_ORIGIN", "message": "Forbidden WebSocket origin." })),
             )
                 .into_response();
         }
-    };
-    let conn_id = Uuid::new_v4().to_string();
-    let boot_id = q.boot_id;
-    let version = q.version.unwrap_or_else(|| paired.version.clone());
-    ws.on_upgrade(move |socket| {
-        handle_extension_ws(socket, state, paired.client_id, paired.browser, paired.profile_label, conn_id, boot_id, version)
-    })
+    }
+    ws.on_upgrade(move |socket| handle_extension_ws(socket, state, origin))
 }
 
 async fn handle_extension_ws(
     socket: WebSocket,
     state: RuntimeAppState,
-    client_id: String,
-    browser: String,
-    profile_label: String,
-    conn_id: String,
-    boot_id: Option<String>,
-    version: String,
+    origin: Option<String>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
+
+    // Enforce 5-second first-frame authentication timeout before registering a live connection.
+    let auth_frame = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(Ok(msg)) = ws_rx.next().await {
+            if let Message::Text(text) = msg {
+                return Some(text.to_string());
+            }
+            if matches!(msg, Message::Close(_)) {
+                return None;
+            }
+        }
+        None
+    })
+    .await;
+
+    let Some(raw_auth) = auth_frame.ok().flatten() else {
+        let _ = ws_tx
+            .send(Message::Text(
+                json!({ "type": "auth_error", "error": "AUTH_TIMEOUT" })
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+        let _ = ws_tx.close().await;
+        return;
+    };
+
+    let Ok(auth_val) = serde_json::from_str::<Value>(&raw_auth) else {
+        let _ = ws_tx
+            .send(Message::Text(
+                json!({ "type": "auth_error", "error": "INVALID_AUTH_FRAME" })
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+        let _ = ws_tx.close().await;
+        return;
+    };
+
+    if auth_val.get("type").and_then(|v| v.as_str()) != Some("auth") {
+        let _ = ws_tx
+            .send(Message::Text(
+                json!({ "type": "auth_error", "error": "AUTH_REQUIRED" })
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+        let _ = ws_tx.close().await;
+        return;
+    }
+
+    let client_id = auth_val
+        .get("clientId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let token = auth_val
+        .get("token")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let paired = match state
+        .browser_ext
+        .authenticate_ws(&client_id, &token, origin.as_deref())
+        .await
+    {
+        Ok(c) => c,
+        Err(msg) => {
+            let _ = ws_tx
+                .send(Message::Text(
+                    json!({ "type": "auth_error", "error": "UNAUTHORIZED", "message": msg })
+                        .to_string()
+                        .into(),
+                ))
+                .await;
+            let _ = ws_tx.close().await;
+            return;
+        }
+    };
+
+    let conn_id = Uuid::new_v4().to_string();
+    let boot_id = auth_val
+        .get("bootId")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let version = auth_val
+        .get("version")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| paired.version.clone());
+    let browser = auth_val
+        .get("browser")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| paired.browser.clone());
+    let profile_label = auth_val
+        .get("profileLabel")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| paired.profile_label.clone());
+    let paused = auth_val
+        .get("paused")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let agent_tab_count = auth_val
+        .get("agentTabCount")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
 
     state
         .browser_ext
         .register_live_conn(
-            client_id.clone(),
+            paired.client_id.clone(),
             LiveExtensionConn {
                 conn_id: conn_id.clone(),
                 sender: out_tx.clone(),
@@ -245,14 +338,23 @@ async fn handle_extension_ws(
                 version,
                 browser,
                 profile_label,
-                paused: false,
-                agent_tab_count: 0,
+                paused,
+                agent_tab_count,
                 last_seen: std::time::Instant::now(),
                 last_seen_at: chrono::Utc::now(),
             },
         )
         .await;
 
+    let _ = out_tx.send(
+        json!({
+            "type": "auth_ok",
+            "ts": chrono::Utc::now().timestamp_millis(),
+        })
+        .to_string(),
+    );
+
+    let client_id = paired.client_id;
     let writer = tokio::spawn(async move {
         while let Some(msg) = out_rx.recv().await {
             if ws_tx.send(Message::Text(msg.into())).await.is_err() {
@@ -548,4 +650,27 @@ pub fn build_zip_from_dir(dir: &Path) -> Result<Vec<u8>, String> {
     archive.extend_from_slice(&0u16.to_le_bytes());
 
     Ok(archive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_zip_from_dir_produces_valid_archive_excluding_tests() {
+        let dir = std::env::temp_dir().join(format!("mateone-zip-test-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::write(dir.join("manifest.json"), b"{\"manifest_version\":3}").unwrap();
+        std::fs::write(dir.join("tests/ignore.mjs"), b"secret").unwrap();
+        std::fs::write(dir.join(".hidden"), b"hidden").unwrap();
+
+        let bytes = build_zip_from_dir(&dir).expect("zip ok");
+        assert!(bytes.starts_with(b"PK\x03\x04"));
+        let as_lossy = String::from_utf8_lossy(&bytes);
+        assert!(as_lossy.contains("mateone-chrome-extension/manifest.json"));
+        assert!(!as_lossy.contains("ignore.mjs"));
+        assert!(!as_lossy.contains(".hidden"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

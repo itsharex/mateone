@@ -9,8 +9,10 @@ import {
   computeReconnectDelayMs,
   detectBrowserFamily,
   isAllowedHttpUrl,
+  isPageChanged,
   normalizeRuntimeUrl,
   redactSensitiveUrl,
+  stripUrlHash,
 } from '../lib/protocol.js';
 
 const extRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,12 +64,16 @@ test('normalizeRuntimeUrl restricts bridge to loopback hosts', () => {
   assert.throws(() => normalizeRuntimeUrl('http://user:pw@127.0.0.1:8082'));
 });
 
-test('buildWsUrl, reconnect backoff, browser family, and URL redaction', () => {
-  const wsUrl = buildWsUrl('http://127.0.0.1:8082', {
-    clientId: 'cid-1',
-    token: 'tok-abc',
-  });
-  assert.equal(wsUrl, 'ws://127.0.0.1:8082/api/local/browser-ext/ws?clientId=cid-1&token=tok-abc');
+test('buildWsUrl omits query token, handles reconnect backoff, browser family, redaction, and stale-ref detection', () => {
+  const wsUrl = buildWsUrl('http://127.0.0.1:8082');
+  assert.equal(wsUrl, 'ws://127.0.0.1:8082/api/local/browser-ext/ws');
+  assert.ok(!wsUrl.includes('token='));
+
+  assert.equal(stripUrlHash('https://example.com/a?x=1#section'), 'https://example.com/a?x=1');
+  const snap = { urlNoHash: 'https://example.com/a', snapshotId: 'snap-1' };
+  assert.equal(isPageChanged(snap, 'https://example.com/a#hash2', 'snap-1'), false);
+  assert.equal(isPageChanged(snap, 'https://example.com/b', 'snap-1'), true);
+  assert.equal(isPageChanged(snap, 'https://example.com/a', 'snap-old'), true);
 
   assert.equal(computeReconnectDelayMs(0), 1000);
   assert.equal(computeReconnectDelayMs(1), 2000);

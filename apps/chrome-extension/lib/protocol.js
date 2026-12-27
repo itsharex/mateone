@@ -42,17 +42,25 @@ export function normalizeRuntimeUrl(rawInput) {
   return `${parsed.protocol}//${parsed.host}`;
 }
 
-export function buildWsUrl(runtimeUrl, params = {}) {
+export function buildWsUrl(runtimeUrl) {
   const base = normalizeRuntimeUrl(runtimeUrl);
   const wsBase = base.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && String(v) !== '') {
-      qs.set(k, String(v));
-    }
+  return `${wsBase}/api/local/browser-ext/ws`;
+}
+
+export function stripUrlHash(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const idx = rawUrl.indexOf('#');
+  return idx === -1 ? rawUrl : rawUrl.slice(0, idx);
+}
+
+export function isPageChanged(snapshotRecord, currentUrl, expectedSnapshotId) {
+  if (!snapshotRecord) return false;
+  if (expectedSnapshotId && snapshotRecord.snapshotId !== expectedSnapshotId) {
+    return true;
   }
-  const query = qs.toString();
-  return `${wsBase}/api/local/browser-ext/ws${query ? `?${query}` : ''}`;
+  if (!currentUrl || !snapshotRecord.urlNoHash) return false;
+  return stripUrlHash(currentUrl) !== snapshotRecord.urlNoHash;
 }
 
 export function computeReconnectDelayMs(attempt) {
