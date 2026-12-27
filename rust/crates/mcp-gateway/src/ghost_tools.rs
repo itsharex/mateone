@@ -258,6 +258,69 @@ impl GhostPluginRegistry {
                 },
                 "# MateOne Browser Automation\n\nPair the MateOne Browser Bridge Chrome/Edge extension under **Settings → 自动操作** to let agents operate tabs in a dedicated background window reusing your login state. Use `browser_status`, `browser_tabs`, `browser_open`, `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_extract`, `browser_screenshot`, and `browser_evaluate`.",
             ),
+            (
+                GhostManifest {
+                    id: "mateone-computer".to_string(),
+                    schema_version: GHOST_MANIFEST_SCHEMA_VERSION,
+                    name: "MateOne Computer Use".to_string(),
+                    version: "1.0.0".to_string(),
+                    summary: Some("Opt-in desktop automation with OS permission checks, host-window refusal, blocked-hotkey guard, and snapshot-bound element tokens.".to_string()),
+                    launch_mode: Some(GhostLaunchMode::OnDemand),
+                    locales: Some(GhostManifestLocales { en: "MateOne Computer Use".into(), zh_cn: Some("电脑自动操作".into()), ja: Some("PC 自動操作".into()), es: Some("Control de escritorio".into()), ko: Some("컴퓨터 자동 조작".into()) }),
+                    panel: None,
+                    main_view: None,
+                    task_view: None,
+                    tools: Some(vec![
+                        tool("computer_status", "Check Computer Use opt-in state and OS permissions"),
+                        tool("computer_check_permissions", "Probe OS Accessibility and Screen Recording permissions"),
+                        tool("computer_list_apps", "List running foreground desktop apps"),
+                        tool("computer_list_windows", "List visible top-level windows"),
+                        tool("computer_launch_app", "Launch an application by name or bundleId"),
+                        tool("computer_get_desktop_state", "Capture primary screen screenshot with captureId"),
+                        tool("computer_get_window_state", "Inspect window AX elements with snapshot tokens"),
+                        tool("computer_click", "Click a window coordinate/token or authorized desktop"),
+                        tool("computer_double_click", "Double-click a window target"),
+                        tool("computer_right_click", "Right-click a window target"),
+                        tool("computer_drag", "Drag between coordinates"),
+                        tool("computer_type_text", "Type text (refuses secure password fields)"),
+                        tool("computer_press_key", "Press a single named key"),
+                        tool("computer_hotkey", "Press a safe keyboard shortcut"),
+                        tool("computer_scroll", "Scroll inside the target window"),
+                        tool("computer_bring_to_front", "Raise a non-host application window"),
+                        tool("computer_set_window_frame", "Move or resize an application window"),
+                        tool("computer_run_steps", "Execute up to 16 guarded window actions"),
+                    ]),
+                    agent_settings: None,
+                    host_tools: None,
+                },
+                "# MateOne Computer Use\n\nOpt-in desktop control enabled under **Settings → 自动操作**. All actions enforce host-window refusal, blocked OS shortcuts, snapshot freshness, and password-field refusal.",
+            ),
+            (
+                GhostManifest {
+                    id: "mateone-android".to_string(),
+                    schema_version: GHOST_MANIFEST_SCHEMA_VERSION,
+                    name: "MateOne Android ADB".to_string(),
+                    version: "1.0.0".to_string(),
+                    summary: Some("Opt-in Android device automation over local ADB with strict serial, coordinate, and keyevent validation.".to_string()),
+                    launch_mode: Some(GhostLaunchMode::OnDemand),
+                    locales: Some(GhostManifestLocales { en: "MateOne Android ADB".into(), zh_cn: Some("Android 自动操作".into()), ja: Some("Android 自動操作".into()), es: Some("Automatización Android".into()), ko: Some("Android 자동 조작".into()) }),
+                    panel: None,
+                    main_view: None,
+                    task_view: None,
+                    tools: Some(vec![
+                        tool("android_status", "Get Android ADB status and connected devices"),
+                        tool("android_list_devices", "List connected Android devices"),
+                        tool("android_get_state", "Capture an Android device screenshot"),
+                        tool("android_tap", "Tap coordinates on an Android screen"),
+                        tool("android_swipe", "Swipe between two coordinates"),
+                        tool("android_type_text", "Type ASCII text via adb input text"),
+                        tool("android_keyevent", "Send a validated KEYCODE_* event"),
+                    ]),
+                    agent_settings: None,
+                    host_tools: None,
+                },
+                "# MateOne Android ADB\n\nOpt-in Android control enabled under **Settings → 自动操作**. Requires USB debugging and local `adb`.",
+            ),
         ];
 
         for (manifest, manual) in builtins {
@@ -489,7 +552,9 @@ mod tests {
         let registry = GhostPluginRegistry::new();
         registry.register_builtin_plugins();
         let enabled = registry.list_plugins(true);
-        assert_eq!(enabled.len(), 5);
+        assert_eq!(enabled.len(), 7);
+        assert!(registry.get_plugin("mateone-computer").is_some());
+        assert!(registry.get_plugin("mateone-android").is_some());
         let proj = registry
             .get_plugin("mateone-projects")
             .expect("mateone-projects registered");
