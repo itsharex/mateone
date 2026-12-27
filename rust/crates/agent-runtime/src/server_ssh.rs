@@ -31,9 +31,9 @@ use mateone_ssh_audit::{
     AuditQueryFilter, CommandAuditEntry, InteractiveCommandDetector,
 };
 use mateone_ssh_core::{
-    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
-    HostAssetStore, HostKeyStore, PtySessionManager, SshConnectionPool, UpsertHostRequest,
-    DEFAULT_MICRO_BATCH_MS,
+    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_bytes, sftp_read_text, sftp_remove,
+    sftp_rename, sftp_write_bytes, sftp_write_text, HostAssetStore, HostKeyStore,
+    PtySessionManager, SshConnectionPool, UpsertHostRequest, DEFAULT_MICRO_BATCH_MS,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -118,6 +118,7 @@ pub fn ssh_routes() -> Router<RuntimeAppState> {
         .route("/v1/ssh/hosts/{id}", delete(delete_host))
         .route("/v1/ssh/hosts/{id}/connect", post(connect_host))
         .route("/v1/ssh/hosts/{id}/disconnect", post(disconnect_host))
+        .route("/v1/ssh/host-keys", get(list_host_keys_handler).delete(remove_host_key_handler))
         .route("/v1/ssh/pty/open", post(pty_open_http))
         .route("/v1/ssh/pty/{session_id}/ws", get(pty_ws))
         .route("/v1/ssh/pty/{session_id}/close", post(pty_close_http))
@@ -126,6 +127,9 @@ pub fn ssh_routes() -> Router<RuntimeAppState> {
         .route("/v1/ssh/sftp/write", post(sftp_write_handler))
         .route("/v1/ssh/sftp/mkdir", post(sftp_mkdir_handler))
         .route("/v1/ssh/sftp/remove", post(sftp_remove_handler))
+        .route("/v1/ssh/sftp/rename", post(sftp_rename_handler))
+        .route("/v1/ssh/sftp/upload", post(sftp_upload_handler))
+        .route("/v1/ssh/sftp/download", post(sftp_download_handler))
         .route("/v1/ssh/scripts/exec", post(script_exec_handler))
         .route("/v1/ssh/ops/metrics", post(metrics_handler))
         .route("/v1/ssh/ops/logs", post(logs_handler))
@@ -460,9 +464,68 @@ async fn sftp_mkdir_handler(State(s): State<RuntimeAppState>, Json(req): Json<Sf
         Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoveHostKeyReq { hostname: String, port: u16 }
+
+async fn list_host_keys_handler(State(s): State<RuntimeAppState>) -> impl IntoResponse {
+    match s.ssh_ops.pool.host_keys().list() {
+        Ok(items) => Json(items).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn remove_host_key_handler(
+    State(s): State<RuntimeAppState>,
+    Json(req): Json<RemoveHostKeyReq>,
+) -> impl IntoResponse {
+    match s.ssh_ops.pool.host_keys().remove(&req.hostname, req.port) {
+        Ok(removed) => Json(serde_json::json!({ "removed": removed })).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 async fn sftp_remove_handler(State(s): State<RuntimeAppState>, Json(req): Json<SftpRemoveReq>) -> impl IntoResponse {
     match sftp_remove(&s.ssh_ops.pool, &req.host_id, &req.path, req.is_dir).await {
         Ok(()) => Json(serde_json::json!({ "removed": true })).into_response(),
+        Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SftpRenameReq { host_id: String, old_path: String, new_path: String }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SftpUploadReq { host_id: String, path: String, data_base64: String }
+
+async fn sftp_rename_handler(State(s): State<RuntimeAppState>, Json(req): Json<SftpRenameReq>) -> impl IntoResponse {
+    match sftp_rename(&s.ssh_ops.pool, &req.host_id, &req.old_path, &req.new_path).await {
+        Ok(()) => Json(serde_json::json!({ "renamed": true })).into_response(),
+        Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+async fn sftp_upload_handler(State(s): State<RuntimeAppState>, Json(req): Json<SftpUploadReq>) -> impl IntoResponse {
+    let bytes = match B64.decode(req.data_base64.as_bytes()) {
+        Ok(b) => b,
+        Err(e) => return json_err(StatusCode::BAD_REQUEST, format!("invalid base64: {e}")).into_response(),
+    };
+    match sftp_write_bytes(&s.ssh_ops.pool, &req.host_id, &req.path, &bytes).await {
+        Ok(n) => Json(serde_json::json!({ "bytesWritten": n })).into_response(),
+        Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+async fn sftp_download_handler(State(s): State<RuntimeAppState>, Json(req): Json<SftpPathReq>) -> impl IntoResponse {
+    match sftp_read_bytes(&s.ssh_ops.pool, &req.host_id, &req.path).await {
+        Ok(bytes) => Json(serde_json::json!({
+            "path": req.path,
+            "sizeBytes": bytes.len(),
+            "dataBase64": B64.encode(&bytes),
+        }))
+        .into_response(),
         Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }

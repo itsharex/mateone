@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { KeyRound, Plus, Trash2 } from 'lucide-react';
 import { UiInput, UiModal, UiSelect, UiTextarea } from '../../components/ui';
 import { useI18n } from '../../i18n';
-import type { AuthMethod, SshHostAsset, UpsertHostRequest } from './sshTypes';
+import { sshTransport } from './sshTransport';
+import type { AuthMethod, HostKeyRecord, PortForwardSpec, SshHostAsset, UpsertHostRequest } from './sshTypes';
 
 export interface SshHostModalProps {
   open: boolean;
@@ -25,6 +27,9 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
   const [jumpHostId, setJumpHostId] = useState('');
   const [strictHostKey, setStrictHostKey] = useState(true);
   const [notes, setNotes] = useState('');
+  const [portForwards, setPortForwards] = useState<PortForwardSpec[]>([]);
+  const [knownKey, setKnownKey] = useState<HostKeyRecord | null>(null);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
@@ -42,8 +47,49 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
     setJumpHostId(editing?.jumpHostId ?? '');
     setStrictHostKey(editing?.strictHostKey ?? true);
     setNotes(editing?.notes ?? '');
+    setPortForwards(editing?.portForwards ?? []);
+    setResetMsg(null);
     setErrMsg(null);
+    if (editing) {
+      const targetId = editing.port === 22
+        ? editing.hostname.trim().toLowerCase()
+        : `[${editing.hostname.trim().toLowerCase()}]:${editing.port}`;
+      void sshTransport
+        .listHostKeys()
+        .then((keys) => {
+          setKnownKey(keys.find((k) => k.hostId === targetId) ?? null);
+        })
+        .catch(() => setKnownKey(null));
+    } else {
+      setKnownKey(null);
+    }
   }, [open, editing]);
+
+  const handleAddForward = () => {
+    setPortForwards((prev) => [
+      ...prev,
+      {
+        id: `pf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'local',
+        bindHost: '127.0.0.1',
+        bindPort: 18080 + prev.length,
+        targetHost: '127.0.0.1',
+        targetPort: 80,
+        autoStart: true,
+      },
+    ]);
+  };
+
+  const handleResetFingerprint = async () => {
+    if (!editing) return;
+    try {
+      await sshTransport.removeHostKey(editing.hostname, editing.port);
+      setKnownKey(null);
+      setResetMsg(t('ssh.hosts.fingerprintReset'));
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const jumpOptions = [
     { value: '', label: t('ssh.hosts.jumpNone') },
@@ -69,6 +115,7 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
         passwordSecret: passwordSecret || undefined,
         passphraseSecret: passphraseSecret || undefined,
         jumpHostId: jumpHostId || '',
+        portForwards,
         strictHostKey,
         notes: notes.trim(),
       });
@@ -190,6 +237,91 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
           <input type="checkbox" checked={strictHostKey} onChange={(e) => setStrictHostKey(e.target.checked)} />
           <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.strictHostKey')}</span>
         </label>
+
+        {/* Local Port Forwards */}
+        <div className="space-y-2 rounded-xl border p-3" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
+              {t('ssh.hosts.portForwards')} ({portForwards.length})
+            </span>
+            <button
+              type="button"
+              data-testid="ssh-add-forward-btn"
+              onClick={handleAddForward}
+              className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[10.5px]"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+            >
+              <Plus className="h-3 w-3" />
+              <span>{t('ssh.hosts.addForward')}</span>
+            </button>
+          </div>
+          {portForwards.map((pf, idx) => (
+            <div key={pf.id} className="grid grid-cols-[1fr_76px_1fr_76px_auto] items-center gap-1.5">
+              <UiInput
+                value={pf.bindHost}
+                onChange={(e) =>
+                  setPortForwards((prev) => prev.map((it, i) => (i === idx ? { ...it, bindHost: e.target.value } : it)))
+                }
+                placeholder="127.0.0.1"
+                className="h-7 font-mono text-[11px]"
+              />
+              <UiInput
+                value={String(pf.bindPort)}
+                onChange={(e) =>
+                  setPortForwards((prev) => prev.map((it, i) => (i === idx ? { ...it, bindPort: Number(e.target.value) || 0 } : it)))
+                }
+                placeholder="8080"
+                className="h-7 font-mono text-[11px]"
+              />
+              <UiInput
+                value={pf.targetHost}
+                onChange={(e) =>
+                  setPortForwards((prev) => prev.map((it, i) => (i === idx ? { ...it, targetHost: e.target.value } : it)))
+                }
+                placeholder="127.0.0.1"
+                className="h-7 font-mono text-[11px]"
+              />
+              <UiInput
+                value={String(pf.targetPort)}
+                onChange={(e) =>
+                  setPortForwards((prev) => prev.map((it, i) => (i === idx ? { ...it, targetPort: Number(e.target.value) || 0 } : it)))
+                }
+                placeholder="80"
+                className="h-7 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => setPortForwards((prev) => prev.filter((_, i) => i !== idx))}
+                aria-label={t('ssh.hosts.delete')}
+                className="cursor-pointer rounded p-1 text-red-500/80 hover:bg-red-500/10"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* TOFU Host Key Fingerprint */}
+        {editing && (knownKey || resetMsg) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)' }}>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <span className="truncate font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-secondary)' }}>
+                {resetMsg || `${knownKey?.algorithm} · ${knownKey?.fingerprintSha256}`}
+              </span>
+            </div>
+            {knownKey && (
+              <button
+                type="button"
+                data-testid="ssh-reset-hostkey-btn"
+                onClick={() => void handleResetFingerprint()}
+                className="cursor-pointer rounded-full border border-red-500/40 bg-red-500/10 px-2.5 py-0.5 text-[10.5px] font-medium text-red-500 hover:bg-red-500/20"
+              >
+                {t('ssh.hosts.resetFingerprint')}
+              </button>
+            )}
+          </div>
+        )}
         <label className="block space-y-1">
           <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.notes')}</span>
           <UiTextarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />

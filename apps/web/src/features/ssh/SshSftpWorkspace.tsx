@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
+  Download,
   FileCode2,
   Folder,
   FolderPlus,
+  Pencil,
   RefreshCw,
   Save,
   ShieldAlert,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { UiInput } from '../../components/ui';
 import { useI18n } from '../../i18n';
@@ -68,6 +71,48 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [largeFileBytes, setLargeFileBytes] = useState<number | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadFile = async (file: File) => {
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const target = `${dirPath.replace(/\/+$/, '')}/${file.name}`;
+      await sshTransport.sftpUploadBytes(hostId, target, buf);
+      setStatusMsg(`${file.name} (${buf.byteLength} B)`);
+      await loadDir(dirPath);
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleDownload = async (entry: RemoteFileEntry) => {
+    try {
+      const bytes = await sshTransport.sftpDownloadBytes(hostId, entry.path);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = entry.name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleRename = async (entry: RemoteFileEntry) => {
+    const nextName = window.prompt(t('ssh.sftp.rename'), entry.name);
+    if (!nextName?.trim() || nextName.trim() === entry.name) return;
+    try {
+      const nextPath = `${parentPosix(entry.path).replace(/\/+$/, '')}/${nextName.trim()}`;
+      await sshTransport.sftpRename(hostId, entry.path, nextPath);
+      await loadDir(dirPath);
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const loadDir = useCallback(
     async (target: string) => {
@@ -191,6 +236,26 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
           >
             <ArrowUp className="h-3 w-3" />
           </button>
+          <input
+            ref={uploadInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleUploadFile(f);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => uploadInputRef.current?.click()}
+            className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border"
+            style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            title={t('ssh.sftp.upload')}
+            aria-label={t('ssh.sftp.upload')}
+          >
+            <Upload className="h-3 w-3" />
+          </button>
           <button
             type="button"
             onClick={() => void handleMkdir()}
@@ -254,6 +319,28 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
               <span className="shrink-0 font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
                 {entry.permissions}
               </span>
+              {!entry.isDir && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownload(entry)}
+                  title={t('ssh.sftp.download')}
+                  aria-label={`${t('ssh.sftp.download')} ${entry.name}`}
+                  className="mo-hover cursor-pointer rounded p-0.5"
+                  style={{ color: 'var(--mo-fg-secondary)' }}
+                >
+                  <Download className="h-3 w-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleRename(entry)}
+                title={t('ssh.sftp.rename')}
+                aria-label={`${t('ssh.sftp.rename')} ${entry.name}`}
+                className="mo-hover cursor-pointer rounded p-0.5"
+                style={{ color: 'var(--mo-fg-secondary)' }}
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
               <button
                 type="button"
                 onClick={() => void handleRemove(entry)}

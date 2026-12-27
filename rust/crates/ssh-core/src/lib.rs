@@ -27,9 +27,10 @@ pub use script::{
     push_and_exec_script, ScriptExecResult,
 };
 pub use sftp::{
-    decode_remote_text, decode_remote_text_owned, sftp_list_dir, sftp_mkdir, sftp_read_text,
-    sftp_remove, sftp_rename, sftp_write_text, RemoteFileContent, RemoteFileEntry,
-    MAX_INLINE_EDITOR_BYTES, SFTP_OP_TIMEOUT,
+    decode_remote_text, decode_remote_text_owned, sftp_list_dir, sftp_mkdir, sftp_read_bytes,
+    sftp_read_text, sftp_remove, sftp_rename, sftp_write_bytes, sftp_write_text,
+    RemoteFileContent, RemoteFileEntry, MAX_BINARY_TRANSFER_BYTES, MAX_INLINE_EDITOR_BYTES,
+    SFTP_OP_TIMEOUT,
 };
 pub use vault::{
     compute_host_key_fingerprint, format_host_key_id, parse_openssh_config, HostAssetStore,

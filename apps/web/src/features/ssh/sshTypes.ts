@@ -227,6 +227,40 @@ export interface HostMetrics {
   }>;
 }
 
+export interface HostKeyRecord {
+  hostId: string;
+  algorithm: string;
+  fingerprintSha256: string;
+  firstSeenMs: number;
+  lastSeenMs: number;
+}
+
+export interface ContainerSummary {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  ports: string;
+}
+
+export interface DeploymentProbeResult {
+  dockerAvailable: boolean;
+  kubectlAvailable: boolean;
+  containers: ContainerSummary[];
+  rawK8sPods: string;
+}
+
+export interface ExecOutput {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  totalBytes: number;
+  durationMs: number;
+}
+
+export type ServiceAction = 'status' | 'start' | 'stop' | 'restart' | 'reload';
+
 export interface PlatformShortcutHints {
   isMac: boolean;
   copy: string;

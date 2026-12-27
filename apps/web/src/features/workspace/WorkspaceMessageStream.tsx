@@ -370,6 +370,13 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
     window.addEventListener(CONTEXT_COMPACTION_UPDATED_EVENT, bumpCompaction);
     window.addEventListener('mateone:trigger-context-clear', onClearEvent);
     window.addEventListener(TRIGGER_CONTEXT_COMPACT_EVENT, onCompactEvent);
+    const onQuickSend = (ev: Event) => {
+      const text = (ev as CustomEvent<{ text?: string }>).detail?.text?.trim();
+      if (!text || streaming) return;
+      if (onQuickSendPrompt) onQuickSendPrompt(text);
+      else onEditMessage(text);
+    };
+    window.addEventListener('mateone:chat-quick-send', onQuickSend);
     window.addEventListener('storage', bump);
     return () => {
       window.removeEventListener(CONTEXT_RESET_UPDATED_EVENT, bump);
@@ -377,9 +384,10 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
       window.removeEventListener(CONTEXT_COMPACTION_UPDATED_EVENT, bumpCompaction);
       window.removeEventListener('mateone:trigger-context-clear', onClearEvent);
       window.removeEventListener(TRIGGER_CONTEXT_COMPACT_EVENT, onCompactEvent);
+      window.removeEventListener('mateone:chat-quick-send', onQuickSend);
       window.removeEventListener('storage', bump);
     };
-  }, [selectedId, persistedMessages, t]);
+  }, [selectedId, persistedMessages, streaming, onQuickSendPrompt, onEditMessage, t]);
 
   useEffect(() => {
     const lastModelHint = [...persistedMessages]

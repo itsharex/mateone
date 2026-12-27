@@ -17,6 +17,7 @@ import { AdversarialReviewPanel } from './AdversarialReviewPanel';
 import { SshAuditReplayPanel } from './SshAuditReplayPanel';
 import { SshBatchOpsPanel } from './SshBatchOpsPanel';
 import { SshHostModal } from './SshHostModal';
+import { SshHostMonitorPanel } from './SshHostMonitorPanel';
 import { SshHostSidebar } from './SshHostSidebar';
 import { SshSftpWorkspace } from './SshSftpWorkspace';
 import { SshTerminalPane } from './SshTerminalPane';
@@ -29,7 +30,7 @@ import {
   type UpsertHostRequest,
 } from './sshTypes';
 
-type SshTab = 'terminal' | 'review' | 'audit' | 'batch';
+type SshTab = 'terminal' | 'monitor' | 'review' | 'audit' | 'batch';
 
 interface TerminalTabItem {
   id: string;
@@ -45,7 +46,11 @@ function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
   const rawTab = qs.get('tab');
   const reviewId = qs.get('reviewId')?.trim() || null;
   const validTab: SshTab | null =
-    rawTab === 'terminal' || rawTab === 'review' || rawTab === 'audit' || rawTab === 'batch'
+    rawTab === 'terminal' ||
+    rawTab === 'monitor' ||
+    rawTab === 'review' ||
+    rawTab === 'audit' ||
+    rawTab === 'batch'
       ? rawTab
       : null;
   return { tab: reviewId ? 'review' : validTab, reviewId };
@@ -278,6 +283,7 @@ export function SshOpsWorkbenchView() {
           onChange={setTab}
           options={[
             { id: 'terminal', label: t('ssh.tabTerminal'), count: hosts.length, testId: 'ssh-tab-terminal' },
+            { id: 'monitor', label: t('ssh.tabMonitor'), testId: 'ssh-tab-monitor' },
             { id: 'review', label: t('ssh.tabReview'), count: pendingReviewCount, testId: 'ssh-tab-review' },
             { id: 'audit', label: t('ssh.tabAudit'), testId: 'ssh-tab-audit' },
             { id: 'batch', label: t('ssh.tabBatch'), testId: 'ssh-tab-batch' },
@@ -581,6 +587,15 @@ export function SshOpsWorkbenchView() {
             )}
           </div>
         </div>
+        {tab === 'monitor' && (
+          <div className="min-h-0 flex-1">
+            <SshHostMonitorPanel
+              hosts={hosts}
+              initialHostId={activeTab?.hostId ?? null}
+              onProposeReview={handleProposeReview}
+            />
+          </div>
+        )}
         {tab === 'review' && (
           <div className="min-h-0 flex-1">
             <AdversarialReviewPanel

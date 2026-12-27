@@ -232,7 +232,7 @@ export function SshInlineChatReviewCard({ tickets }: { tickets: InlineSshReviewT
 
   if (tickets.length === 0) return null;
 
-  const handleDecide = async (reviewId: string, action: 'approve' | 'reject') => {
+  const handleDecide = async (reviewId: string, action: 'approve' | 'reject', continueChat = false) => {
     setBusyId(reviewId);
     setErrorMsg(null);
     try {
@@ -241,6 +241,15 @@ export function SshInlineChatReviewCard({ tickets }: { tickets: InlineSshReviewT
         note: action === 'approve' ? 'Approved inline from chat' : 'Rejected inline from chat',
       });
       setLiveMap((prev) => ({ ...prev, [updated.id]: updated }));
+      if (action === 'approve' && continueChat) {
+        window.dispatchEvent(
+          new CustomEvent('mateone:chat-quick-send', {
+            detail: {
+              text: t('ssh.review.continuePrompt', { id: updated.id }),
+            },
+          }),
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -363,11 +372,22 @@ export function SshInlineChatReviewCard({ tickets }: { tickets: InlineSshReviewT
                       disabled={isBusy || blocked}
                       title={blocked ? t('ssh.review.blockedPolicy') : undefined}
                       data-testid="ssh-inline-review-approve-btn"
-                      onClick={() => void handleDecide(tk.reviewId, 'approve')}
-                      className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-emerald-600 px-2.5 text-[10.5px] font-medium text-white hover:bg-emerald-500 disabled:opacity-45"
+                      onClick={() => void handleDecide(tk.reviewId, 'approve', false)}
+                      className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-emerald-600/85 px-2.5 text-[10.5px] font-medium text-white hover:bg-emerald-500 disabled:opacity-45"
                     >
                       <CheckCircle2 className="h-3 w-3" />
                       <span>{t('ssh.review.approve')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy || blocked}
+                      title={blocked ? t('ssh.review.blockedPolicy') : undefined}
+                      data-testid="ssh-inline-review-continue-btn"
+                      onClick={() => void handleDecide(tk.reviewId, 'approve', true)}
+                      className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full bg-emerald-600 px-2.5 text-[10.5px] font-medium text-white hover:bg-emerald-500 disabled:opacity-45"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      <span>{t('ssh.review.approveAndContinue')}</span>
                     </button>
                   </>
                 )}

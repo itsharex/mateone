@@ -19,10 +19,10 @@ use mateone_ssh_audit::{
     SessionRecordingMeta,
 };
 use mateone_ssh_core::{
-    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
-    HostAssetStore, HostKeyStore, PtySessionManager, PtySessionMeta, PtyStreamBatch,
-    RemoteFileContent, RemoteFileEntry, ScriptExecResult, SshConnectionPool, SshHostAsset,
-    UpsertHostRequest, DEFAULT_MICRO_BATCH_MS,
+    push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_bytes, sftp_read_text, sftp_remove,
+    sftp_rename, sftp_write_bytes, sftp_write_text, HostAssetStore, HostKeyRecord, HostKeyStore,
+    PtySessionManager, PtySessionMeta, PtyStreamBatch, RemoteFileContent, RemoteFileEntry,
+    ScriptExecResult, SshConnectionPool, SshHostAsset, UpsertHostRequest, DEFAULT_MICRO_BATCH_MS,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State};
@@ -387,6 +387,63 @@ pub async fn ssh_sftp_mkdir(
     sftp_mkdir(&state.pool, &host_id, &path)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ssh_list_host_keys(state: State<'_, SshDesktopState>) -> Result<Vec<HostKeyRecord>, String> {
+    state.pool.host_keys().list().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ssh_remove_host_key(
+    state: State<'_, SshDesktopState>,
+    hostname: String,
+    port: u16,
+) -> Result<bool, String> {
+    state
+        .pool
+        .host_keys()
+        .remove(&hostname, port)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ssh_sftp_rename(
+    state: State<'_, SshDesktopState>,
+    host_id: String,
+    old_path: String,
+    new_path: String,
+) -> Result<(), String> {
+    sftp_rename(&state.pool, &host_id, &old_path, &new_path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ssh_sftp_upload(
+    state: State<'_, SshDesktopState>,
+    host_id: String,
+    path: String,
+    data_base64: String,
+) -> Result<u64, String> {
+    let bytes = B64
+        .decode(data_base64.as_bytes())
+        .map_err(|e| format!("invalid base64: {e}"))?;
+    sftp_write_bytes(&state.pool, &host_id, &path, &bytes)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ssh_sftp_download(
+    state: State<'_, SshDesktopState>,
+    host_id: String,
+    path: String,
+) -> Result<String, String> {
+    let bytes = sftp_read_bytes(&state.pool, &host_id, &path)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(B64.encode(&bytes))
 }
 
 #[tauri::command]

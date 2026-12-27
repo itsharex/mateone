@@ -11,6 +11,7 @@ use crate::error::SshError;
 use crate::pool::SshConnectionPool;
 
 pub const MAX_INLINE_EDITOR_BYTES: u64 = 10 * 1024 * 1024;
+pub const MAX_BINARY_TRANSFER_BYTES: u64 = 25 * 1024 * 1024;
 pub const SFTP_OP_TIMEOUT: Duration = Duration::from_secs(30);
 
 async fn with_sftp_timeout<T, F>(label: &str, fut: F) -> Result<T, SshError>
@@ -268,6 +269,63 @@ pub async fn sftp_rename(
     .await;
     let _ = sftp.close().await;
     res
+}
+
+pub async fn sftp_read_bytes(
+    pool: &SshConnectionPool,
+    host_id: &str,
+    file_path: &str,
+) -> Result<Vec<u8>, SshError> {
+    let norm = normalize_remote_posix_path(file_path)?;
+    let sftp = open_sftp(pool, host_id).await?;
+    let meta = with_sftp_timeout("metadata", async {
+        sftp.metadata(&norm)
+            .await
+            .map_err(|e| SshError::Sftp(format!("stat {norm}: {e}")))
+    })
+    .await?;
+    let size = meta.size.unwrap_or(0);
+    if size > MAX_BINARY_TRANSFER_BYTES {
+        let _ = sftp.close().await;
+        return Err(SshError::FileTooLarge {
+            size,
+            max: MAX_BINARY_TRANSFER_BYTES,
+        });
+    }
+    let bytes = with_sftp_timeout("read_bytes", async {
+        sftp.read(&norm)
+            .await
+            .map_err(|e| SshError::Sftp(format!("read {norm}: {e}")))
+    })
+    .await;
+    let _ = sftp.close().await;
+    bytes
+}
+
+pub async fn sftp_write_bytes(
+    pool: &SshConnectionPool,
+    host_id: &str,
+    file_path: &str,
+    bytes: &[u8],
+) -> Result<u64, SshError> {
+    let size = bytes.len() as u64;
+    if size > MAX_BINARY_TRANSFER_BYTES {
+        return Err(SshError::FileTooLarge {
+            size,
+            max: MAX_BINARY_TRANSFER_BYTES,
+        });
+    }
+    let norm = normalize_remote_posix_path(file_path)?;
+    let sftp = open_sftp(pool, host_id).await?;
+    let res = with_sftp_timeout("write_bytes", async {
+        sftp.write(&norm, bytes)
+            .await
+            .map_err(|e| SshError::Sftp(format!("write {norm}: {e}")))
+    })
+    .await;
+    let _ = sftp.close().await;
+    res?;
+    Ok(size)
 }
 
 #[cfg(test)]

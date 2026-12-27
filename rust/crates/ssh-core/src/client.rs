@@ -111,6 +111,34 @@ async fn authenticate_handle(
             let passphrase = assets.get_passphrase(&host.id)?;
             let pass_ref = passphrase.as_deref().map(String::as_str);
 
+            // On Unix, try the live SSH agent (SSH_AUTH_SOCK) first for Agent auth hosts.
+            #[cfg(unix)]
+            if host.auth_method == AuthMethod::Agent
+                && assets.get_private_key(&host.id)?.is_none()
+                && host.identity_file.is_none()
+            {
+                if let Ok(mut agent) = russh::keys::agent::client::AgentClient::connect_env().await {
+                    if let Ok(identities) = agent.request_identities().await {
+                        let hash_alg = handle.best_supported_rsa_hash().await.ok().flatten().flatten();
+                        for ident in identities {
+                            if let russh::keys::agent::AgentIdentity::PublicKey { key, .. } = ident {
+                                if let Ok(AuthResult::Success) = handle
+                                    .authenticate_publickey_with(
+                                        &host.username,
+                                        key,
+                                        hash_alg,
+                                        &mut agent,
+                                    )
+                                    .await
+                                {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             let key_opt = if let Some(inline_pem) = assets.get_private_key(&host.id)? {
                 Some(
                     decode_secret_key(inline_pem.as_str(), pass_ref)

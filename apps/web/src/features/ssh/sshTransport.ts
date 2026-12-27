@@ -3,6 +3,9 @@ import { base64ToBytes, bytesToBase64 } from './sshPerfUtils';
 import type {
   BatchHostResult,
   CommandAuditEntry,
+  DeploymentProbeResult,
+  ExecOutput,
+  HostKeyRecord,
   HostMetrics,
   PtyStreamBatch,
   RecordingPlayback,
@@ -11,6 +14,7 @@ import type {
   ReviewDecision,
   ReviewProposal,
   ScriptExecResult,
+  ServiceAction,
   SessionRecordingMeta,
   SshHostAsset,
   UpsertHostRequest,
@@ -202,6 +206,114 @@ export const sshTransport = {
     await httpJson('/v1/ssh/sftp/remove', {
       method: 'POST',
       body: JSON.stringify({ hostId, path, isDir }),
+    });
+  },
+
+  async sftpRename(hostId: string, oldPath: string, newPath: string): Promise<void> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      await tauri.invoke('ssh_sftp_rename', { hostId, oldPath, newPath });
+      return;
+    }
+    await httpJson('/v1/ssh/sftp/rename', {
+      method: 'POST',
+      body: JSON.stringify({ hostId, oldPath, newPath }),
+    });
+  },
+
+  async sftpUploadBytes(hostId: string, path: string, bytes: Uint8Array): Promise<number> {
+    const dataBase64 = bytesToBase64(bytes);
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<number>('ssh_sftp_upload', { hostId, path, dataBase64 });
+    }
+    const res = await httpJson<{ bytesWritten: number }>('/v1/ssh/sftp/upload', {
+      method: 'POST',
+      body: JSON.stringify({ hostId, path, dataBase64 }),
+    });
+    return res.bytesWritten;
+  },
+
+  async sftpDownloadBytes(hostId: string, path: string): Promise<Uint8Array> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      const b64 = await tauri.invoke<string>('ssh_sftp_download', { hostId, path });
+      return base64ToBytes(b64);
+    }
+    const res = await httpJson<{ dataBase64: string }>('/v1/ssh/sftp/download', {
+      method: 'POST',
+      body: JSON.stringify({ hostId, path }),
+    });
+    return base64ToBytes(res.dataBase64);
+  },
+
+  async listHostKeys(): Promise<HostKeyRecord[]> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<HostKeyRecord[]>('ssh_list_host_keys');
+    }
+    return httpJson<HostKeyRecord[]>('/v1/ssh/host-keys');
+  },
+
+  async removeHostKey(hostname: string, port: number): Promise<boolean> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<boolean>('ssh_remove_host_key', { hostname, port });
+    }
+    const res = await httpJson<{ removed: boolean }>('/v1/ssh/host-keys', {
+      method: 'DELETE',
+      body: JSON.stringify({ hostname, port }),
+    });
+    return res.removed;
+  },
+
+  async tailLogs(req: {
+    hostId: string;
+    source: 'file' | 'systemd' | 'docker';
+    target: string;
+    lines?: number;
+    grep?: string;
+  }): Promise<string> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<string>('ssh_tail_logs', { req });
+    }
+    const res = await httpJson<{ logs: string }>('/v1/ssh/ops/logs', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+    return res.logs;
+  },
+
+  async probeContainers(hostId: string): Promise<DeploymentProbeResult> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<DeploymentProbeResult>('ssh_probe_containers', { hostId });
+    }
+    return httpJson<DeploymentProbeResult>('/v1/ssh/ops/containers', {
+      method: 'POST',
+      body: JSON.stringify({ hostId }),
+    });
+  },
+
+  async manageService(
+    hostId: string,
+    serviceName: string,
+    action: ServiceAction,
+    reviewId?: string,
+  ): Promise<ExecOutput> {
+    const tauri = getTauriInternals();
+    if (tauri && !(await shouldUseSharedRuntime())) {
+      return tauri.invoke<ExecOutput>('ssh_manage_service', {
+        hostId,
+        serviceName,
+        action,
+        reviewId: reviewId ?? null,
+      });
+    }
+    return httpJson<ExecOutput>('/v1/ssh/ops/service', {
+      method: 'POST',
+      body: JSON.stringify({ hostId, serviceName, action, reviewId }),
     });
   },
 
