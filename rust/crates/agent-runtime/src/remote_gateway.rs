@@ -27,6 +27,25 @@ const SESSION_COOKIE_NAME: &str = "mateone_remote_session";
 const MAX_PROXY_REQ_BYTES: u64 = 50 * 1024 * 1024;
 const REQ_STREAM_CHANNEL_CAP: usize = 8;
 
+#[derive(Debug, Clone, Copy)]
+pub struct GatewayUpstreamPorts {
+    pub bridge_port: u16,
+    pub runtime_port: u16,
+    pub relay_port: u16,
+    pub mcp_port: u16,
+}
+
+impl GatewayUpstreamPorts {
+    pub fn from_env() -> Self {
+        Self {
+            bridge_port: env_port("MATEONE_BRIDGE_PORT", 8081),
+            runtime_port: env_port("MATEONE_RUNTIME_PORT", 8082),
+            relay_port: env_port("MATEONE_RELAY_PORT", 8083),
+            mcp_port: env_port("MATEONE_MCP_PORT", 8084),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayStatus {
@@ -90,6 +109,26 @@ impl RemoteGatewayManager {
         bind_host: &str,
         port: u16,
     ) -> Result<GatewayStatus, String> {
+        self.start_with_options(
+            access,
+            runtime_state,
+            bind_host,
+            port,
+            resolve_web_dist_dir(),
+            GatewayUpstreamPorts::from_env(),
+        )
+        .await
+    }
+
+    pub async fn start_with_options(
+        &self,
+        access: Arc<RemoteAccessManager>,
+        runtime_state: RuntimeAppState,
+        bind_host: &str,
+        port: u16,
+        web_dir_override: Option<PathBuf>,
+        ports: GatewayUpstreamPorts,
+    ) -> Result<GatewayStatus, String> {
         self.stop().await;
 
         let ip: std::net::IpAddr = bind_host
@@ -104,7 +143,7 @@ impl RemoteGatewayManager {
             .local_addr()
             .map_err(|e| format!("local_addr failed: {e}"))?;
 
-        let web_dir = resolve_web_dist_dir();
+        let web_dir = web_dir_override.map(|p| std::fs::canonicalize(&p).unwrap_or(p));
         let http = build_tuned_proxy_client()?;
 
         let inner = GatewayInnerState {
@@ -112,10 +151,10 @@ impl RemoteGatewayManager {
             runtime_state,
             http,
             canonical_web_dir: web_dir.clone().map(Arc::new),
-            bridge_port: env_port("MATEONE_BRIDGE_PORT", 8081),
-            runtime_port: env_port("MATEONE_RUNTIME_PORT", 8082),
-            relay_port: env_port("MATEONE_RELAY_PORT", 8083),
-            mcp_port: env_port("MATEONE_MCP_PORT", 8084),
+            bridge_port: ports.bridge_port,
+            runtime_port: ports.runtime_port,
+            relay_port: ports.relay_port,
+            mcp_port: ports.mcp_port,
         };
 
         let router = build_gateway_router(inner);
