@@ -91,6 +91,67 @@ pub struct CodexAppServerProcess {
     stderr_tail: Arc<Mutex<String>>,
 }
 
+pub(crate) fn build_server_request_reply(
+    id: &Value,
+    method: &str,
+    params: &Value,
+    approval_decision: &str,
+) -> Value {
+    match method {
+        "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "decision": approval_decision }
+            })
+        }
+        "item/permissions/requestApproval" => {
+            let perms = if approval_decision == "decline" {
+                json!({})
+            } else {
+                params.get("permissions").cloned().unwrap_or_else(|| json!({}))
+            };
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "permissions": perms, "scope": "turn" }
+            })
+        }
+        "mcpServer/elicitation/request" => {
+            if approval_decision == "decline" || approval_decision == "cancel" {
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "action": "decline", "content": null }
+                })
+            } else {
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "action": "accept", "content": {} }
+                })
+            }
+        }
+        "item/tool/requestUserInput" => {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "answers": {} }
+            })
+        }
+        _ => {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {
+                    "code": -32601,
+                    "message": format!("Unsupported server request: {method}")
+                }
+            })
+        }
+    }
+}
+
 impl CodexAppServerProcess {
     async fn spawn(
         binary: &str,
@@ -212,44 +273,7 @@ impl CodexAppServerProcess {
         params: &Value,
         approval_decision: &str,
     ) -> Result<(), String> {
-        let reply = match method {
-            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": { "decision": approval_decision }
-                })
-            }
-            "item/permissions/requestApproval" => {
-                let perms = if approval_decision == "decline" {
-                    json!({})
-                } else {
-                    params.get("permissions").cloned().unwrap_or_else(|| json!({}))
-                };
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": { "permissions": perms, "scope": "turn" }
-                })
-            }
-            "item/tool/requestUserInput" => {
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": { "answers": {} }
-                })
-            }
-            _ => {
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": {
-                        "code": -32601,
-                        "message": format!("Unsupported server request: {method}")
-                    }
-                })
-            }
-        };
+        let reply = build_server_request_reply(id, method, params, approval_decision);
         self.write_json(&reply).await
     }
 

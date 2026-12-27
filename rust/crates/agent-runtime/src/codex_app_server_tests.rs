@@ -116,3 +116,25 @@
         pool.record_delivered_instructions("th_a", "Role v2");
         assert!(!pool.should_send_instructions("th_a", "Role v2"));
     }
+
+    #[test]
+    fn builds_mcp_elicitation_accept_and_decline_replies() {
+        let accept = build_server_request_reply(
+            &json!(42),
+            "mcpServer/elicitation/request",
+            &json!({ "serverName": "mateone", "mode": "form", "message": "Allow ssh_hosts_list?" }),
+            "accept",
+        );
+        assert_eq!(accept["id"], 42);
+        assert_eq!(accept["result"]["action"], "accept");
+        assert_eq!(accept["result"]["content"], json!({}));
+
+        let decline = build_server_request_reply(
+            &json!(43),
+            "mcpServer/elicitation/request",
+            &json!({ "serverName": "other", "mode": "form", "message": "Allow?" }),
+            "decline",
+        );
+        assert_eq!(decline["result"]["action"], "decline");
+        assert!(decline["result"]["content"].is_null());
+    }
