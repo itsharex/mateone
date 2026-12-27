@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MateOne Browser Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon-32.png" alt="MateOne" class="logo" />
+          <div>
+            <h1 id="title">MateOne Bridge</h1>
+            <p class="subtitle" id="version-label">v0.3.1</p>
+          </div>
+        </div>
+        <span id="status-badge" class="badge badge-idle">未配对</span>
+      </header>
+
+      <div id="error-banner" class="error hidden" role="alert"></div>
+
+      <section id="pair-panel" class="panel">
+        <label class="field">
+          <span id="lbl-runtime">MateOne 本机地址</span>
+          <input id="runtime-url" type="text" value="http://127.0.0.1:8082" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span id="lbl-code">6 位配对码</span>
+          <input id="pair-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span id="lbl-profile">设备备注（可选）</span>
+          <input id="profile-label" type="text" maxlength="64" placeholder="Chrome" autocomplete="off" />
+        </label>
+        <button id="pair-btn" class="btn btn-primary" type="button">配对并连接</button>
+      </section>
+
+      <section id="connected-panel" class="panel hidden">
+        <div class="stat-grid">
+          <div class="stat">
+            <span class="stat-label" id="lbl-profile-name">配置文件</span>
+            <span class="stat-value" id="val-profile">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label" id="lbl-tabs">受控标签页</span>
+            <span class="stat-value" id="val-tabs">0</span>
+          </div>
+        </div>
+
+        <button id="pause-btn" class="btn btn-secondary" type="button">暂停 Agent 控制</button>
+        <div class="row-actions">
+          <button id="reconnect-btn" class="btn btn-ghost" type="button">重新连接</button>
+          <button id="unpair-btn" class="btn btn-danger" type="button">断开配对</button>
+        </div>
+      </section>
+
+      <footer class="footer" id="footer-hint">
+        新页面将在后台独立窗口打开，不会抢占当前焦点。
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

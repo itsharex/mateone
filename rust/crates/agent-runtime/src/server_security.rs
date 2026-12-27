@@ -10,13 +10,24 @@ use mateone_core::http_security::{
 };
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
+fn is_browser_ext_client_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/local/browser-ext/pair" | "/api/local/browser-ext/ws"
+    )
+}
+
 pub fn local_cors_layer() -> CorsLayer {
     CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, _| {
-            origin
-                .to_str()
-                .map(is_allowed_local_origin_env)
-                .unwrap_or(false)
+        .allow_origin(AllowOrigin::predicate(|origin: &HeaderValue, parts| {
+            let Ok(o) = origin.to_str() else {
+                return false;
+            };
+            if is_allowed_local_origin_env(o) {
+                return true;
+            }
+            is_browser_ext_client_path(parts.uri.path())
+                && crate::browser_ext::is_valid_extension_origin(o)
         }))
         .allow_methods(Any)
         .allow_headers(Any)
@@ -24,7 +35,24 @@ pub fn local_cors_layer() -> CorsLayer {
 
 pub async fn enforce_local_http_security(req: Request<Body>, next: Next) -> Response {
     let headers = req.headers();
+    let path = req.uri().path();
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+
+    // Only the pairing and authenticated WS endpoints accept valid chrome-extension:// origins.
+    // They enforce their own per-client pairing code / paired session token auth.
+    if is_browser_ext_client_path(path) {
+        if let Some(o) = origin {
+            if crate::browser_ext::is_valid_extension_origin(o) {
+                return next.run(req).await;
+            }
+            let extra = extra_allowed_origins_from_env();
+            if !is_allowed_local_origin_env(o) && !extra.iter().any(|a| a == "*" || a == o) {
+                return (StatusCode::FORBIDDEN, "Forbidden origin").into_response();
+            }
+        }
+        return next.run(req).await;
+    }
+
     let auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
@@ -35,7 +63,7 @@ pub async fn enforce_local_http_security(req: Request<Body>, next: Next) -> Resp
     let token = configured_local_token();
     let verdict = check_local_request_headers(
         req.method().as_str(),
-        req.uri().path(),
+        path,
         origin,
         auth,
         x_token,
@@ -119,5 +147,63 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(no_origin.status(), axum::http::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn allows_extension_origin_only_on_browser_ext_pair_and_ws() {
+        let app = test_router();
+        let ext_origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+        let blocked_health = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::GET)
+                    .uri("/health")
+                    .header("origin", ext_origin)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_health.status(), axum::http::StatusCode::FORBIDDEN);
+
+        let blocked_exec = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/local/exec")
+                    .header("origin", ext_origin)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_exec.status(), axum::http::StatusCode::FORBIDDEN);
+
+        let pair_bad_code = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/local/browser-ext/pair")
+                    .header("origin", ext_origin)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"code":"000000","extensionId":"abcdefghijklmnopabcdefghijklmnop","browser":"chrome","version":"0.3.1"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pair_bad_code.status(), axum::http::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            pair_bad_code
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some(ext_origin)
+        );
     }
 }

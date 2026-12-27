@@ -1,0 +1,650 @@
+import {
+  buildWsUrl,
+  computeReconnectDelayMs,
+  detectBrowserFamily,
+  isAllowedHttpUrl,
+  normalizeRuntimeUrl,
+  redactSensitiveUrl,
+} from './lib/protocol.js';
+import {
+  collectDomSnapshot,
+  extractStructuredData,
+  performDomAction,
+} from './lib/dom_snapshot.js';
+
+const STORAGE_KEY = 'mateone.browserBridge.v1';
+const KEEPALIVE_ALARM = 'mateone-keepalive';
+const PING_INTERVAL_MS = 20_000;
+const DEFAULT_RUNTIME_URL = 'http://127.0.0.1:8082';
+
+const bootId = crypto.randomUUID();
+const agentTabIds = new Set();
+let agentWindowId = null;
+
+let state = {
+  clientId: null,
+  runtimeUrl: DEFAULT_RUNTIME_URL,
+  sessionToken: null,
+  profileLabel: '',
+  paused: false,
+  paired: false,
+  connected: false,
+  lastError: null,
+  lastConnectedAt: null,
+};
+
+let ws = null;
+let reconnectTimer = null;
+let pingTimer = null;
+let reconnectAttempt = 0;
+
+async function loadState() {
+  const stored = await chrome.storage.local.get(STORAGE_KEY);
+  const saved = stored?.[STORAGE_KEY] || {};
+  let clientId = saved.clientId;
+  if (!clientId) {
+    clientId = crypto.randomUUID();
+    await chrome.storage.local.set({
+      [STORAGE_KEY]: { ...saved, clientId },
+    });
+  }
+  state = {
+    ...state,
+    clientId,
+    runtimeUrl: saved.runtimeUrl || DEFAULT_RUNTIME_URL,
+    sessionToken: saved.sessionToken || null,
+    profileLabel: saved.profileLabel || '',
+    paused: Boolean(saved.paused),
+    paired: Boolean(saved.sessionToken),
+  };
+}
+
+async function saveState() {
+  await chrome.storage.local.set({
+    [STORAGE_KEY]: {
+      clientId: state.clientId,
+      runtimeUrl: state.runtimeUrl,
+      sessionToken: state.sessionToken,
+      profileLabel: state.profileLabel,
+      paused: state.paused,
+    },
+  });
+}
+
+function getExtensionVersion() {
+  return chrome.runtime.getManifest?.()?.version || '0.3.1';
+}
+
+function updateBadge() {
+  if (state.paused && state.paired) {
+    chrome.action.setBadgeText({ text: 'II' });
+    chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+  } else if (state.connected) {
+    chrome.action.setBadgeText({ text: 'ON' });
+    chrome.action.setBadgeBackgroundColor({ color: '#10b981' });
+  } else if (state.paired) {
+    chrome.action.setBadgeText({ text: '!' });
+    chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
+  } else {
+    chrome.action.setBadgeText({ text: '' });
+  }
+}
+
+function sendWsJson(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(obj));
+    } catch {
+      // Ignore closed socket errors
+    }
+  }
+}
+
+function pushLiveState() {
+  sendWsJson({
+    type: 'state',
+    paused: state.paused,
+    agentTabCount: agentTabIds.size,
+  });
+}
+
+function clearTimers() {
+  if (pingTimer) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+
+function scheduleReconnect() {
+  if (!state.paired || !state.sessionToken) return;
+  if (reconnectTimer) return;
+  const delay = computeReconnectDelayMs(reconnectAttempt++);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectWs();
+  }, delay);
+}
+
+function disconnectWs() {
+  clearTimers();
+  if (ws) {
+    const old = ws;
+    ws = null;
+    try {
+      old.onopen = null;
+      old.onmessage = null;
+      old.onclose = null;
+      old.onerror = null;
+      old.close();
+    } catch {
+      // Ignore close error
+    }
+  }
+  state.connected = false;
+  updateBadge();
+}
+
+function connectWs() {
+  if (!state.paired || !state.sessionToken || !state.clientId) {
+    updateBadge();
+    return;
+  }
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+  clearTimers();
+
+  let url;
+  try {
+    url = buildWsUrl(state.runtimeUrl, {
+      clientId: state.clientId,
+      token: state.sessionToken,
+      bootId,
+      version: getExtensionVersion(),
+    });
+  } catch (err) {
+    state.lastError = err.message;
+    state.connected = false;
+    updateBadge();
+    return;
+  }
+
+  let socket;
+  try {
+    socket = new WebSocket(url);
+  } catch (err) {
+    state.lastError = err.message;
+    state.connected = false;
+    updateBadge();
+    scheduleReconnect();
+    return;
+  }
+  ws = socket;
+
+  socket.onopen = () => {
+    if (ws !== socket) return;
+    reconnectAttempt = 0;
+    state.connected = true;
+    state.lastError = null;
+    state.lastConnectedAt = Date.now();
+    updateBadge();
+
+    sendWsJson({
+      type: 'hello',
+      bootId,
+      version: getExtensionVersion(),
+      browser: detectBrowserFamily(navigator.userAgent),
+      profileLabel: state.profileLabel || undefined,
+      paused: state.paused,
+      agentTabCount: agentTabIds.size,
+    });
+
+    pingTimer = setInterval(() => {
+      sendWsJson({
+        type: 'ping',
+        paused: state.paused,
+        agentTabCount: agentTabIds.size,
+      });
+    }, PING_INTERVAL_MS);
+  };
+
+  socket.onmessage = async (event) => {
+    if (ws !== socket) return;
+    let msg;
+    try {
+      msg = JSON.parse(String(event.data || '{}'));
+    } catch {
+      return;
+    }
+    if (msg.type === 'job' && msg.id) {
+      const result = await executeJob(msg.action, msg.payload || {});
+      sendWsJson({
+        type: 'job_result',
+        id: msg.id,
+        result,
+      });
+    }
+  };
+
+  socket.onerror = () => {
+    if (ws !== socket) return;
+    state.lastError = 'Connection error to MateOne runtime';
+  };
+
+  socket.onclose = (event) => {
+    if (ws !== socket) return;
+    ws = null;
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    state.connected = false;
+    if (event.code === 4401 || event.code === 1008) {
+      state.lastError = 'Pairing revoked or expired';
+    }
+    updateBadge();
+    scheduleReconnect();
+  };
+}
+
+async function resolveTargetTab(tabId, { requireOwned = false } = {}) {
+  if (typeof tabId === 'number' && Number.isInteger(tabId)) {
+    const tab = await chrome.tabs.get(tabId);
+    if (requireOwned && !agentTabIds.has(tab.id)) {
+      throw new Error('TAB_NOT_OWNED: Refusing to mutate a user tab directly. Call browser_open to open a dedicated MateOne tab.');
+    }
+    return tab;
+  }
+  // Prefer the last MateOne-owned tab if present
+  const ownedIds = [...agentTabIds];
+  for (let i = ownedIds.length - 1; i >= 0; i--) {
+    try {
+      return await chrome.tabs.get(ownedIds[i]);
+    } catch {
+      agentTabIds.delete(ownedIds[i]);
+    }
+  }
+  if (requireOwned) {
+    throw new Error('NO_AGENT_TAB: Call browser_open first to open a MateOne-managed tab.');
+  }
+  const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (active[0]) return active[0];
+  const all = await chrome.tabs.query({});
+  if (all[0]) return all[0];
+  throw new Error('NO_TABS_AVAILABLE');
+}
+
+async function ensureAgentTab(url, background = true) {
+  if (agentWindowId !== null) {
+    try {
+      const win = await chrome.windows.get(agentWindowId);
+      if (win?.id) {
+        const tab = await chrome.tabs.create({
+          windowId: win.id,
+          url,
+          active: !background,
+        });
+        agentTabIds.add(tab.id);
+        pushLiveState();
+        return tab;
+      }
+    } catch {
+      agentWindowId = null;
+    }
+  }
+  const win = await chrome.windows.create({
+    url,
+    focused: !background,
+    type: 'normal',
+  });
+  agentWindowId = win.id ?? null;
+  const tab = win.tabs?.[0];
+  if (tab?.id) {
+    agentTabIds.add(tab.id);
+    pushLiveState();
+  }
+  return tab;
+}
+
+async function waitForTabComplete(tabId, timeoutMs = 15_000) {
+  try {
+    const current = await chrome.tabs.get(tabId);
+    if (current.status === 'complete') return current;
+  } catch {
+    return null;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    const onUpdated = (id, info, tab) => {
+      if (id === tabId && info.status === 'complete') finish(tab);
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+}
+
+async function executeJob(action, payload) {
+  const interactActions = new Set([
+    'act', 'click', 'type', 'press', 'select', 'hover', 'scroll', 'focus', 'close', 'evaluate',
+  ]);
+  if (state.paused && interactActions.has(action)) {
+    return {
+      ok: false,
+      error: 'AGENT_PAUSED',
+      message: 'Agent control is paused from the MateOne Browser Bridge popup.',
+    };
+  }
+
+  try {
+    if (action === 'tabs') {
+      const tabs = await chrome.tabs.query({});
+      return {
+        ok: true,
+        tabs: tabs.slice(0, 100).map((t) => ({
+          id: t.id,
+          windowId: t.windowId,
+          active: Boolean(t.active),
+          title: (t.title || '').slice(0, 200),
+          url: redactSensitiveUrl(t.url || ''),
+          owner: agentTabIds.has(t.id) ? 'mateone' : 'user',
+        })),
+      };
+    }
+
+    if (action === 'open') {
+      const url = String(payload.url || '').trim();
+      if (!isAllowedHttpUrl(url)) {
+        return { ok: false, error: 'URL_NOT_ALLOWED', message: 'Only http:// and https:// URLs without credentials are allowed.' };
+      }
+      const tab = await ensureAgentTab(url, payload.background !== false);
+      if (tab?.id) await waitForTabComplete(tab.id, 12_000);
+      const latest = tab?.id ? await chrome.tabs.get(tab.id).catch(() => tab) : tab;
+      return {
+        ok: true,
+        tabId: latest?.id,
+        windowId: latest?.windowId,
+        url: redactSensitiveUrl(latest?.url || url),
+        title: latest?.title || '',
+        owner: 'mateone',
+      };
+    }
+
+    if (action === 'navigate') {
+      const url = String(payload.url || '').trim();
+      if (!isAllowedHttpUrl(url)) {
+        return { ok: false, error: 'URL_NOT_ALLOWED', message: 'Only http:// and https:// URLs without credentials are allowed.' };
+      }
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      await chrome.tabs.update(tab.id, { url });
+      await waitForTabComplete(tab.id, 15_000);
+      const latest = await chrome.tabs.get(tab.id).catch(() => tab);
+      return {
+        ok: true,
+        tabId: latest.id,
+        url: redactSensitiveUrl(latest.url || url),
+        title: latest.title || '',
+      };
+    }
+
+    if (action === 'snapshot') {
+      const tab = await resolveTargetTab(payload.tabId);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: collectDomSnapshot,
+        args: [{ maxChars: payload.maxChars, maxElements: payload.maxElements }],
+      });
+      return res?.result || { ok: false, error: 'EMPTY_SNAPSHOT' };
+    }
+
+    if (action === 'extract') {
+      const tab = await resolveTargetTab(payload.tabId);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: extractStructuredData,
+        args: [payload],
+      });
+      return res?.result || { ok: false, error: 'EMPTY_EXTRACT' };
+    }
+
+    if (action === 'screenshot') {
+      const tab = await resolveTargetTab(payload.tabId);
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      return {
+        ok: true,
+        tabId: tab.id,
+        url: redactSensitiveUrl(tab.url || ''),
+        title: tab.title || '',
+        mimeType: 'image/png',
+        dataUrl,
+      };
+    }
+
+    if (action === 'focus') {
+      const tab = await resolveTargetTab(payload.tabId);
+      await chrome.windows.update(tab.windowId, { focused: true });
+      await chrome.tabs.update(tab.id, { active: true });
+      return { ok: true, tabId: tab.id };
+    }
+
+    if (action === 'close') {
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      await chrome.tabs.remove(tab.id);
+      agentTabIds.delete(tab.id);
+      pushLiveState();
+      return { ok: true, closedTabId: tab.id };
+    }
+
+    if (action === 'wait') {
+      const ms = Math.min(Math.max(Number(payload.waitMs) || 1000, 100), 15_000);
+      await new Promise((r) => setTimeout(r, ms));
+      return { ok: true, waitedMs: ms };
+    }
+
+    if (action === 'evaluate') {
+      const tab = await resolveTargetTab(payload.tabId);
+      const script = String(payload.script || '').trim();
+      if (!script) {
+        return { ok: false, error: 'INVALID_SCRIPT', message: 'script is required' };
+      }
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: (source) => {
+          try {
+            // eslint-disable-next-line no-new-func
+            const fn = new Function(`return (${source})`);
+            const out = fn();
+            const resolved = typeof out === 'function' ? out() : out;
+            return { ok: true, value: resolved === undefined ? null : resolved };
+          } catch (err) {
+            return { ok: false, error: 'EVAL_ERROR', message: String(err?.message || err) };
+          }
+        },
+        args: [script],
+      });
+      return res?.result || { ok: false, error: 'EMPTY_EVAL' };
+    }
+
+    if (
+      action === 'act' ||
+      ['click', 'type', 'press', 'select', 'hover', 'scroll'].includes(action)
+    ) {
+      const kind = action === 'act' ? String(payload.kind || 'click') : action;
+      if (kind === 'wait') {
+        const ms = Math.min(Math.max(Number(payload.waitMs) || 1000, 100), 15_000);
+        await new Promise((r) => setTimeout(r, ms));
+        return { ok: true, kind, waitedMs: ms };
+      }
+      if (kind === 'focus') {
+        const tab = await resolveTargetTab(payload.tabId);
+        await chrome.windows.update(tab.windowId, { focused: true });
+        await chrome.tabs.update(tab.id, { active: true });
+        return { ok: true, kind, tabId: tab.id };
+      }
+      if (kind === 'close') {
+        const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+        await chrome.tabs.remove(tab.id);
+        agentTabIds.delete(tab.id);
+        pushLiveState();
+        return { ok: true, kind, closedTabId: tab.id };
+      }
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: performDomAction,
+        args: [{ ...payload, kind }],
+      });
+      return res?.result || { ok: false, error: 'ACTION_FAILED' };
+    }
+
+    return { ok: false, error: 'UNSUPPORTED_ACTION', message: `Unsupported action: ${action}` };
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'EXECUTION_ERROR',
+      message: String(err?.message || err),
+    };
+  }
+}
+
+async function pairWithRuntime(runtimeUrlInput, codeInput, profileLabelInput) {
+  const runtimeUrl = normalizeRuntimeUrl(runtimeUrlInput);
+  const code = String(codeInput || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error('Please enter the 6-digit pairing code shown in MateOne Settings.');
+  }
+  const resp = await fetch(`${runtimeUrl}/api/local/browser-ext/pair`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      code,
+      extensionId: chrome.runtime.id,
+      browser: detectBrowserFamily(navigator.userAgent),
+      version: getExtensionVersion(),
+      profileLabel: profileLabelInput ? String(profileLabelInput).trim() : undefined,
+      clientId: state.clientId,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.message || `Pairing failed (${resp.status})`);
+  }
+  state.runtimeUrl = runtimeUrl;
+  state.clientId = data.clientId;
+  state.sessionToken = data.sessionToken;
+  state.profileLabel = data.profileLabel || '';
+  state.paired = true;
+  state.lastError = null;
+  await saveState();
+  disconnectWs();
+  connectWs();
+  return getPublicState();
+}
+
+async function unpair() {
+  disconnectWs();
+  state.sessionToken = null;
+  state.profileLabel = '';
+  state.paired = false;
+  state.lastError = null;
+  await saveState();
+  updateBadge();
+  return getPublicState();
+}
+
+function getPublicState() {
+  return {
+    clientId: state.clientId,
+    runtimeUrl: state.runtimeUrl,
+    profileLabel: state.profileLabel,
+    paused: state.paused,
+    paired: state.paired,
+    connected: state.connected,
+    agentTabCount: agentTabIds.size,
+    version: getExtensionVersion(),
+    browser: detectBrowserFamily(navigator.userAgent),
+    lastError: state.lastError,
+  };
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    try {
+      await initPromise;
+      switch (message?.type) {
+        case 'getState':
+          sendResponse({ ok: true, state: getPublicState() });
+          break;
+        case 'pair':
+          sendResponse({
+            ok: true,
+            state: await pairWithRuntime(message.runtimeUrl, message.code, message.profileLabel),
+          });
+          break;
+        case 'unpair':
+          sendResponse({ ok: true, state: await unpair() });
+          break;
+        case 'togglePause':
+          state.paused = typeof message.paused === 'boolean' ? message.paused : !state.paused;
+          await saveState();
+          updateBadge();
+          pushLiveState();
+          sendResponse({ ok: true, state: getPublicState() });
+          break;
+        case 'reconnect':
+          disconnectWs();
+          connectWs();
+          sendResponse({ ok: true, state: getPublicState() });
+          break;
+        default:
+          sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });
+      }
+    } catch (err) {
+      sendResponse({ ok: false, error: String(err?.message || err) });
+    }
+  })();
+  return true;
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (agentTabIds.delete(tabId)) {
+    pushLiveState();
+  }
+});
+
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId === agentWindowId) {
+    agentWindowId = null;
+  }
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== KEEPALIVE_ALARM) return;
+  await initPromise;
+  if (state.paired && !state.connected) {
+    connectWs();
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });
+});
+
+const initPromise = loadState().then(() => {
+  chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });
+  updateBadge();
+  if (state.paired) {
+    connectWs();
+  }
+});

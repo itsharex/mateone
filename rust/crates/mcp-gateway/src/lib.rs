@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod browser_tools;
 pub mod docs;
 pub mod external;
 pub mod external_helpers;

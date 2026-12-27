@@ -1,0 +1,551 @@
+//! HTTP & WebSocket endpoints for MateOne's Chrome/Edge MV3 browser extension bridge.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path as AxumPath, Query, State,
+    },
+    http::{header, HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{delete, get, post, put},
+    Json, Router,
+};
+use futures::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
+
+use crate::browser_ext::{
+    BrowserExtConfigPatch, DispatchError, LiveExtensionConn, PairError,
+};
+use crate::server::RuntimeAppState;
+
+pub fn browser_ext_routes() -> Router<RuntimeAppState> {
+    Router::new()
+        .route("/api/local/browser-ext/status", get(get_status))
+        .route("/api/local/browser-ext/config", put(update_config))
+        .route("/api/local/browser-ext/pair-code", post(rotate_pair_code))
+        .route("/api/local/browser-ext/pair", post(pair_client))
+        .route(
+            "/api/local/browser-ext/clients/{client_id}",
+            delete(revoke_client),
+        )
+        .route("/api/local/browser-ext/ws", get(ws_upgrade))
+        .route("/api/local/browser-ext/actions", post(dispatch_action))
+        .route("/api/local/browser-ext/open-dir", post(open_extension_dir))
+        .route(
+            "/api/local/browser-ext/download.zip",
+            get(download_extension_zip),
+        )
+}
+
+pub fn resolve_chrome_extension_dir() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(explicit) = std::env::var("MATEONE_CHROME_EXTENSION_DIR") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            candidates.push(PathBuf::from(trimmed));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("apps").join("chrome-extension"));
+        let mut cursor = cwd.as_path();
+        for _ in 0..4 {
+            if let Some(parent) = cursor.parent() {
+                candidates.push(parent.join("apps").join("chrome-extension"));
+                cursor = parent;
+            } else {
+                break;
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            candidates.push(exe_dir.join("chrome-extension"));
+            if let Some(contents) = exe_dir.parent() {
+                candidates.push(contents.join("Resources").join("chrome-extension"));
+            }
+        }
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        candidates.push(
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("mateone")
+                .join("chrome-extension"),
+        );
+    }
+
+    candidates
+        .into_iter()
+        .find(|p| p.join("manifest.json").is_file())
+}
+
+async fn get_status(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    let dir = resolve_chrome_extension_dir();
+    let exists = dir.as_ref().is_some_and(|p| p.is_dir());
+    let dir_str = dir.map(|p| p.to_string_lossy().to_string());
+    Json(state.browser_ext.get_status(dir_str, exists).await)
+}
+
+async fn update_config(
+    State(state): State<RuntimeAppState>,
+    Json(patch): Json<BrowserExtConfigPatch>,
+) -> impl IntoResponse {
+    let cfg = state.browser_ext.update_config(patch).await;
+    Json(cfg)
+}
+
+async fn rotate_pair_code(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    Json(state.browser_ext.rotate_pair_code().await)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PairClientRequest {
+    code: String,
+    extension_id: String,
+    #[serde(default)]
+    browser: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    profile_label: Option<String>,
+    #[serde(default)]
+    client_id: Option<String>,
+}
+
+async fn pair_client(
+    State(state): State<RuntimeAppState>,
+    headers: HeaderMap,
+    Json(req): Json<PairClientRequest>,
+) -> impl IntoResponse {
+    let origin_header = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("chrome-extension://{}", req.extension_id.trim()));
+
+    match state
+        .browser_ext
+        .pair_client(
+            &req.code,
+            &req.extension_id,
+            &origin_header,
+            &req.browser,
+            &req.version,
+            req.profile_label.as_deref(),
+            req.client_id.as_deref(),
+        )
+        .await
+    {
+        Ok(resp) => (StatusCode::OK, Json(serde_json::to_value(resp).unwrap_or_default())),
+        Err(PairError::InvalidOrigin(msg)) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "INVALID_ORIGIN", "message": msg })),
+        ),
+        Err(PairError::InvalidCode) => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "ok": false, "error": "INVALID_PAIR_CODE", "message": "Invalid or expired pairing code." })),
+        ),
+        Err(PairError::RateLimited) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "ok": false, "error": "RATE_LIMITED", "message": "Too many failed pairing attempts. Try again in 60 seconds." })),
+        ),
+        Err(PairError::TooManyClients) => (
+            StatusCode::CONFLICT,
+            Json(json!({ "ok": false, "error": "TOO_MANY_CLIENTS", "message": "Maximum paired browser profiles reached." })),
+        ),
+    }
+}
+
+async fn revoke_client(
+    State(state): State<RuntimeAppState>,
+    AxumPath(client_id): AxumPath<String>,
+) -> impl IntoResponse {
+    let removed = state.browser_ext.revoke_client(&client_id).await;
+    if removed {
+        (StatusCode::OK, Json(json!({ "ok": true, "clientId": client_id })))
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "CLIENT_NOT_FOUND", "message": "Paired browser client not found." })),
+        )
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WsQuery {
+    client_id: String,
+    token: String,
+    #[serde(default)]
+    boot_id: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+}
+
+async fn ws_upgrade(
+    State(state): State<RuntimeAppState>,
+    Query(q): Query<WsQuery>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    let paired = match state
+        .browser_ext
+        .authenticate_ws(&q.client_id, &q.token, origin)
+        .await
+    {
+        Ok(c) => c,
+        Err(msg) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "ok": false, "error": "UNAUTHORIZED", "message": msg })),
+            )
+                .into_response();
+        }
+    };
+    let conn_id = Uuid::new_v4().to_string();
+    let boot_id = q.boot_id;
+    let version = q.version.unwrap_or_else(|| paired.version.clone());
+    ws.on_upgrade(move |socket| {
+        handle_extension_ws(socket, state, paired.client_id, paired.browser, paired.profile_label, conn_id, boot_id, version)
+    })
+}
+
+async fn handle_extension_ws(
+    socket: WebSocket,
+    state: RuntimeAppState,
+    client_id: String,
+    browser: String,
+    profile_label: String,
+    conn_id: String,
+    boot_id: Option<String>,
+    version: String,
+) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+
+    state
+        .browser_ext
+        .register_live_conn(
+            client_id.clone(),
+            LiveExtensionConn {
+                conn_id: conn_id.clone(),
+                sender: out_tx.clone(),
+                shutdown_tx: Some(shutdown_tx),
+                boot_id,
+                version,
+                browser,
+                profile_label,
+                paused: false,
+                agent_tab_count: 0,
+                last_seen: std::time::Instant::now(),
+                last_seen_at: chrono::Utc::now(),
+            },
+        )
+        .await;
+
+    let writer = tokio::spawn(async move {
+        while let Some(msg) = out_rx.recv().await {
+            if ws_tx.send(Message::Text(msg.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown_rx => {
+                break;
+            }
+            maybe_msg = ws_rx.next() => {
+                let Some(Ok(msg)) = maybe_msg else {
+                    break;
+                };
+                match msg {
+                    Message::Text(text) => {
+                        let Ok(val) = serde_json::from_str::<Value>(&text) else {
+                            continue;
+                        };
+                        match val.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                            "hello" | "state" => {
+                                state.browser_ext.update_live_state(
+                                    &client_id,
+                                    &conn_id,
+                                    val.get("bootId").and_then(|v| v.as_str()).map(str::to_string),
+                                    val.get("version").and_then(|v| v.as_str()).map(str::to_string),
+                                    val.get("browser").and_then(|v| v.as_str()).map(str::to_string),
+                                    val.get("profileLabel").and_then(|v| v.as_str()).map(str::to_string),
+                                    val.get("paused").and_then(|v| v.as_bool()),
+                                    val.get("agentTabCount").and_then(|v| v.as_u64()).map(|n| n as usize),
+                                ).await;
+                            }
+                            "ping" => {
+                                state.browser_ext.update_live_state(
+                                    &client_id,
+                                    &conn_id,
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    val.get("paused").and_then(|v| v.as_bool()),
+                                    val.get("agentTabCount").and_then(|v| v.as_u64()).map(|n| n as usize),
+                                ).await;
+                                let pong = json!({
+                                    "type": "pong",
+                                    "ts": chrono::Utc::now().timestamp_millis(),
+                                }).to_string();
+                                let _ = out_tx.send(pong);
+                            }
+                            "job_result" => {
+                                if let Some(job_id) = val.get("id").and_then(|v| v.as_str()) {
+                                    let result = val.get("result").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "EMPTY_RESULT" }));
+                                    state.browser_ext.resolve_job_result(job_id, result).await;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    Message::Close(_) => break,
+                    Message::Ping(_) => {
+                        state.browser_ext.update_live_state(&client_id, &conn_id, None, None, None, None, None, None).await;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    writer.abort();
+    state.browser_ext.unregister_live_conn(&client_id, &conn_id).await;
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionRequest {
+    action: String,
+    #[serde(default)]
+    payload: Value,
+    #[serde(default)]
+    client_id: Option<String>,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+}
+
+async fn dispatch_action(
+    State(state): State<RuntimeAppState>,
+    Json(req): Json<ActionRequest>,
+) -> impl IntoResponse {
+    let payload = if req.payload.is_null() {
+        json!({})
+    } else {
+        req.payload
+    };
+    let timeout_ms = req.timeout_ms.unwrap_or(20_000);
+    match state
+        .browser_ext
+        .dispatch_action(req.client_id.as_deref(), &req.action, payload, timeout_ms)
+        .await
+    {
+        Ok(res) => (StatusCode::OK, Json(res)),
+        Err(err) => {
+            let status = match &err {
+                DispatchError::PolicyDenied(_) => StatusCode::FORBIDDEN,
+                DispatchError::Disabled | DispatchError::Disconnected(_) | DispatchError::Paused(_) => {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+                DispatchError::MultipleClients(_) => StatusCode::CONFLICT,
+                DispatchError::NotFound(_) => StatusCode::NOT_FOUND,
+                DispatchError::Timeout(_) => StatusCode::GATEWAY_TIMEOUT,
+                DispatchError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (
+                status,
+                Json(json!({
+                    "ok": false,
+                    "error": err.code(),
+                    "message": err.message(),
+                })),
+            )
+        }
+    }
+}
+
+async fn open_extension_dir() -> impl IntoResponse {
+    let Some(dir) = resolve_chrome_extension_dir() else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "ok": false,
+                "error": "EXTENSION_DIR_NOT_FOUND",
+                "message": "Could not locate apps/chrome-extension directory."
+            })),
+        );
+    };
+    let dir_str = dir.to_string_lossy().to_string();
+    let spawn_res = if cfg!(target_os = "macos") {
+        Command::new("open").arg(&dir).spawn()
+    } else if cfg!(target_os = "windows") {
+        Command::new("explorer").arg(&dir).spawn()
+    } else {
+        Command::new("xdg-open").arg(&dir).spawn()
+    };
+    match spawn_res {
+        Ok(_) => (StatusCode::OK, Json(json!({ "ok": true, "path": dir_str }))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": "OPEN_FAILED", "message": err.to_string(), "path": dir_str })),
+        ),
+    }
+}
+
+async fn download_extension_zip() -> impl IntoResponse {
+    let Some(dir) = resolve_chrome_extension_dir() else {
+        return (
+            StatusCode::NOT_FOUND,
+            [(header::CONTENT_TYPE, "application/json")],
+            b"{\"ok\":false,\"error\":\"EXTENSION_DIR_NOT_FOUND\"}".to_vec(),
+        )
+            .into_response();
+    };
+    match build_zip_from_dir(&dir) {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/zip"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"mateone-chrome-extension.zip\"",
+                ),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::CONTENT_TYPE, "application/json")],
+            json!({ "ok": false, "error": "ZIP_FAILED", "message": err }).to_string().into_bytes(),
+        )
+            .into_response(),
+    }
+}
+
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+fn collect_extension_files(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "tests" || name == "node_modules" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_extension_files(root, &path, out)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let data = std::fs::read(&path).map_err(|e| e.to_string())?;
+            out.push((rel, data));
+        }
+    }
+    Ok(())
+}
+
+/// Minimal pure-Rust ZIP builder (Store method 0 + IEEE CRC-32) with zero extra dependencies.
+pub fn build_zip_from_dir(dir: &Path) -> Result<Vec<u8>, String> {
+    let mut files = Vec::new();
+    collect_extension_files(dir, dir, &mut files)?;
+
+    let mut archive: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    let file_count = files.len() as u16;
+
+    for (rel_path, data) in &files {
+        let name_bytes = format!("mateone-chrome-extension/{rel_path}").into_bytes();
+        let name_len = name_bytes.len() as u16;
+        let crc = crc32_ieee(data);
+        let size = data.len() as u32;
+        let local_offset = archive.len() as u32;
+
+        // Local file header
+        archive.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
+        archive.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        archive.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 flag
+        archive.extend_from_slice(&0u16.to_le_bytes()); // compression: store
+        archive.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        archive.extend_from_slice(&0x0021u16.to_le_bytes()); // mod date
+        archive.extend_from_slice(&crc.to_le_bytes());
+        archive.extend_from_slice(&size.to_le_bytes());
+        archive.extend_from_slice(&size.to_le_bytes());
+        archive.extend_from_slice(&name_len.to_le_bytes());
+        archive.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        archive.extend_from_slice(&name_bytes);
+        archive.extend_from_slice(data);
+
+        // Central directory entry
+        central.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 flag
+        central.extend_from_slice(&0u16.to_le_bytes()); // compression: store
+        central.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        central.extend_from_slice(&0x0021u16.to_le_bytes()); // mod date
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&name_len.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        central.extend_from_slice(&0u16.to_le_bytes()); // disk start
+        central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        central.extend_from_slice(&local_offset.to_le_bytes());
+        central.extend_from_slice(&name_bytes);
+    }
+
+    let cd_offset = archive.len() as u32;
+    let cd_size = central.len() as u32;
+    archive.extend_from_slice(&central);
+
+    // End of central directory record
+    archive.extend_from_slice(&0x0605_4B50u32.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive.extend_from_slice(&file_count.to_le_bytes());
+    archive.extend_from_slice(&file_count.to_le_bytes());
+    archive.extend_from_slice(&cd_size.to_le_bytes());
+    archive.extend_from_slice(&cd_offset.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+
+    Ok(archive)
+}

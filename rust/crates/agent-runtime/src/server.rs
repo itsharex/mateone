@@ -64,6 +64,7 @@ pub struct RuntimeAppState {
     pub project_runtime: Arc<crate::project_runtime::ProjectRuntimeManager>,
     pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub remote_access: Arc<crate::server_remote::RemoteAccessRuntime>,
+    pub browser_ext: Arc<crate::browser_ext::BrowserExtManager>,
     pub harness_capabilities: Arc<crate::harness_sync::HarnessCapabilityStore>,
     pub http: reqwest::Client,
 }
@@ -81,6 +82,7 @@ impl RuntimeAppState {
         let apps_path = local_store.db_path().with_file_name("apps-state.json");
         let ssh_ops = Arc::new(crate::server_ssh::SshOpsRuntime::open_beside(local_store.db_path()));
         let remote_access = Arc::new(crate::server_remote::RemoteAccessRuntime::open_beside(local_store.db_path()));
+        let browser_ext = Arc::new(crate::browser_ext::BrowserExtManager::open_beside(local_store.db_path()));
         let (harness_capabilities, initial_policy) =
             crate::harness_sync::init_store_and_policy(local_store.db_path());
         let memory_store = crate::memory_sqlite::SqliteMemoryStore::open_at(&mem_db_path)
@@ -106,6 +108,7 @@ impl RuntimeAppState {
             project_runtime: Arc::new(crate::project_runtime::ProjectRuntimeManager::new()),
             ssh_ops,
             remote_access,
+            browser_ext,
             harness_capabilities,
             http,
         }
@@ -419,6 +422,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .route("/v1/local-store/im/bindings/{id}/messages", get(local_store_im_messages))
         .merge(crate::server_ssh::ssh_routes())
         .merge(crate::server_remote::remote_routes())
+        .merge(crate::server_browser_ext::browser_ext_routes())
         .merge(crate::server_engineering::engineering_router())
         .merge(crate::server_companions::companion_routes())
         .merge(crate::server_marketplace::marketplace_routes())

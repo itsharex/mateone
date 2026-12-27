@@ -1,6 +1,7 @@
 pub mod acp_client;
 pub mod apps_store;
 pub mod audit_trace;
+pub mod browser_ext;
 pub mod change_set;
 pub mod cli_adapter;
 pub mod cli_updater;
@@ -36,6 +37,7 @@ pub mod remote_gateway;
 pub mod remote_platform;
 pub mod rope;
 pub mod server;
+pub mod server_browser_ext;
 pub mod server_collab;
 pub mod server_companions;
 pub mod server_engineering;
