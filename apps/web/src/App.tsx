@@ -71,6 +71,9 @@ const PrTrackerView = lazy(() =>
 const SchedulerView = lazy(() =>
   import('./features/scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView })),
 );
+const SshOpsWorkbenchView = lazy(() =>
+  import('./features/ssh/SshOpsWorkbenchView').then((m) => ({ default: m.SshOpsWorkbenchView })),
+);
 const SettingsView = lazy(() =>
   import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
@@ -435,6 +438,8 @@ function WorkspaceRoot() {
       <PrTrackerView />
     ) : section === 'scheduler' ? (
       <SchedulerView onOpenSession={(sid) => navigateSection('chat', sid)} />
+    ) : section === 'ssh' ? (
+      <SshOpsWorkbenchView />
     ) : section === 'goals' ? (
       <GoalsView />
     ) : section === 'memory' ? (

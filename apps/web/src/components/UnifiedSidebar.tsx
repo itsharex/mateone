@@ -66,6 +66,7 @@ import {
   Shield,
   SlidersHorizontal,
   Target,
+  Terminal,
   Timer,
   Trash2,
   Users,
@@ -612,6 +613,7 @@ export function UnifiedSidebar({
       orca: Users,
       prs: GitPullRequest,
       workflows: GitFork,
+      ssh: Terminal,
     }),
     [],
   );
@@ -627,6 +629,7 @@ export function UnifiedSidebar({
       orca: t('nav.orca'),
       prs: t('nav.prs'),
       workflows: t('nav.workflows'),
+      ssh: t('nav.ssh'),
     }),
     [t],
   );

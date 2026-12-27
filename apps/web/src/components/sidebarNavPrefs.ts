@@ -4,6 +4,7 @@ export type CustomizableNavId =
   | 'apps'
   | 'projects'
   | 'scheduler'
+  | 'ssh'
   | 'skills'
   | 'inbox'
   | 'goals'
@@ -15,6 +16,7 @@ export const DEFAULT_NAV_ORDER: readonly CustomizableNavId[] = [
   'apps',
   'projects',
   'scheduler',
+  'ssh',
   'skills',
   'inbox',
   'goals',

@@ -9,6 +9,7 @@ export const NAV_SECTIONS = [
   'orca',
   'prs',
   'scheduler',
+  'ssh',
   'goals',
   'memory',
   'im',
@@ -52,6 +53,9 @@ export function parseSectionFromPath(pathname: string): NavSection {
   }
   if (firstSegment === 'automations') {
     return 'scheduler';
+  }
+  if (firstSegment === 'ops' || firstSegment === 'terminal') {
+    return 'ssh';
   }
   if (firstSegment === 'teams') {
     return 'orca';

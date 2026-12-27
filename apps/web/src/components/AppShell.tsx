@@ -18,6 +18,7 @@ import {
   Settings,
   Shield,
   Target,
+  Terminal,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -150,6 +151,7 @@ export function AppShell({
     { id: 'apps', label: t('nav.apps'), icon: LayoutGrid },
     { id: 'projects', label: t('nav.projects'), icon: FolderKanban },
     { id: 'scheduler', label: t('nav.automations'), icon: CalendarClock },
+    { id: 'ssh', label: t('nav.ssh'), icon: Terminal },
     { id: 'skills', label: t('nav.plugins'), icon: Puzzle },
     { id: 'bots', label: t('sidebar.companions'), icon: Bot },
     { id: 'inbox', label: t('nav.inbox'), icon: Inbox },
