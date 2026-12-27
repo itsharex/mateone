@@ -429,6 +429,7 @@ impl SshMcpBridge {
             "hostId": host_id,
             "serviceName": service_name,
             "action": action,
+            "reviewId": non_empty_str(args, "reviewId"),
         });
         self.handle_simple(Method::POST, "/v1/ssh/ops/service", Some(&payload))
             .await

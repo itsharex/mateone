@@ -75,6 +75,27 @@ async function httpJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+let runtimeHealthCache: { ok: boolean; checkedAtMs: number } = { ok: false, checkedAtMs: 0 };
+
+async function shouldUseSharedRuntime(): Promise<boolean> {
+  if (!getTauriInternals()) return true;
+  const now = Date.now();
+  if (now - runtimeHealthCache.checkedAtMs < 5000) {
+    return runtimeHealthCache.ok;
+  }
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 800);
+  try {
+    const res = await fetch(`${runtimeBaseUrl()}/health`, { signal: ctrl.signal });
+    runtimeHealthCache = { ok: res.ok, checkedAtMs: now };
+  } catch {
+    runtimeHealthCache = { ok: false, checkedAtMs: now };
+  } finally {
+    window.clearTimeout(timer);
+  }
+  return runtimeHealthCache.ok;
+}
+
 export const sshTransport = {
   isDesktopTauri(): boolean {
     return getTauriInternals() !== null;
@@ -82,13 +103,13 @@ export const sshTransport = {
 
   async listHosts(): Promise<SshHostAsset[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<SshHostAsset[]>('ssh_list_hosts');
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<SshHostAsset[]>('ssh_list_hosts');
     return httpJson<SshHostAsset[]>('/v1/ssh/hosts');
   },
 
   async upsertHost(req: UpsertHostRequest): Promise<SshHostAsset> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<SshHostAsset>('ssh_upsert_host', { req });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<SshHostAsset>('ssh_upsert_host', { req });
     return httpJson<SshHostAsset>('/v1/ssh/hosts', {
       method: 'POST',
       body: JSON.stringify(req),
@@ -97,7 +118,7 @@ export const sshTransport = {
 
   async deleteHost(hostId: string): Promise<boolean> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<boolean>('ssh_delete_host', { hostId });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<boolean>('ssh_delete_host', { hostId });
     const res = await httpJson<{ deleted: boolean }>(`/v1/ssh/hosts/${encodeURIComponent(hostId)}`, {
       method: 'DELETE',
     });
@@ -106,7 +127,7 @@ export const sshTransport = {
 
   async importSshConfig(configText: string): Promise<SshHostAsset[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<SshHostAsset[]>('ssh_import_ssh_config', { configText });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<SshHostAsset[]>('ssh_import_ssh_config', { configText });
     return httpJson<SshHostAsset[]>('/v1/ssh/hosts/import', {
       method: 'POST',
       body: JSON.stringify({ configText }),
@@ -115,7 +136,7 @@ export const sshTransport = {
 
   async connectHost(hostId: string): Promise<SshHostAsset> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<SshHostAsset>('ssh_connect_host', { hostId });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<SshHostAsset>('ssh_connect_host', { hostId });
     return httpJson<SshHostAsset>(`/v1/ssh/hosts/${encodeURIComponent(hostId)}/connect`, {
       method: 'POST',
     });
@@ -123,7 +144,7 @@ export const sshTransport = {
 
   async disconnectHost(hostId: string): Promise<void> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       await tauri.invoke('ssh_disconnect_host', { hostId });
       return;
     }
@@ -134,7 +155,7 @@ export const sshTransport = {
 
   async sftpList(hostId: string, path: string): Promise<RemoteFileEntry[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<RemoteFileEntry[]>('ssh_sftp_list', { hostId, path });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<RemoteFileEntry[]>('ssh_sftp_list', { hostId, path });
     return httpJson<RemoteFileEntry[]>('/v1/ssh/sftp/list', {
       method: 'POST',
       body: JSON.stringify({ hostId, path }),
@@ -143,7 +164,7 @@ export const sshTransport = {
 
   async sftpRead(hostId: string, path: string): Promise<RemoteFileContent> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<RemoteFileContent>('ssh_sftp_read', { hostId, path });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<RemoteFileContent>('ssh_sftp_read', { hostId, path });
     return httpJson<RemoteFileContent>('/v1/ssh/sftp/read', {
       method: 'POST',
       body: JSON.stringify({ hostId, path }),
@@ -152,7 +173,7 @@ export const sshTransport = {
 
   async sftpWrite(hostId: string, path: string, content: string, normalizeLf = true): Promise<void> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       await tauri.invoke('ssh_sftp_write', { hostId, path, content, normalizeLf });
       return;
     }
@@ -164,7 +185,7 @@ export const sshTransport = {
 
   async sftpMkdir(hostId: string, path: string): Promise<string> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<string>('ssh_sftp_mkdir', { hostId, path });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<string>('ssh_sftp_mkdir', { hostId, path });
     const res = await httpJson<{ path: string }>('/v1/ssh/sftp/mkdir', {
       method: 'POST',
       body: JSON.stringify({ hostId, path }),
@@ -174,7 +195,7 @@ export const sshTransport = {
 
   async sftpRemove(hostId: string, path: string, isDir: boolean): Promise<void> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       await tauri.invoke('ssh_sftp_remove', { hostId, path, isDir });
       return;
     }
@@ -191,7 +212,7 @@ export const sshTransport = {
     interpreter = '/bin/sh',
   ): Promise<ScriptExecResult> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       return tauri.invoke<ScriptExecResult>('ssh_push_exec_script', {
         hostId,
         scriptContent,
@@ -207,7 +228,7 @@ export const sshTransport = {
 
   async collectMetrics(hostId: string): Promise<HostMetrics> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<HostMetrics>('ssh_collect_metrics', { hostId });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<HostMetrics>('ssh_collect_metrics', { hostId });
     return httpJson<HostMetrics>('/v1/ssh/ops/metrics', {
       method: 'POST',
       body: JSON.stringify({ hostId }),
@@ -216,7 +237,7 @@ export const sshTransport = {
 
   async batchExec(hostIds: string[], command: string, reviewId?: string): Promise<BatchHostResult[]> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       return tauri.invoke<BatchHostResult[]>('ssh_batch_exec', {
         hostIds,
         command,
@@ -231,14 +252,14 @@ export const sshTransport = {
 
   async listReviews(): Promise<ReviewProposal[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<ReviewProposal[]>('ssh_review_list');
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<ReviewProposal[]>('ssh_review_list');
     return httpJson<ReviewProposal[]>('/v1/ssh/reviews');
   },
 
   async proposeReview(hostIds: string[], title: string, command: string): Promise<ReviewProposal> {
     const tauri = getTauriInternals();
     const req = { hostIds, actor: 'operator', title, command };
-    if (tauri) return tauri.invoke<ReviewProposal>('ssh_review_propose', { req });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<ReviewProposal>('ssh_review_propose', { req });
     return httpJson<ReviewProposal>('/v1/ssh/reviews', {
       method: 'POST',
       body: JSON.stringify(req),
@@ -247,7 +268,7 @@ export const sshTransport = {
 
   async decideReview(reviewId: string, decision: ReviewDecision): Promise<ReviewProposal> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<ReviewProposal>('ssh_review_decide', { reviewId, decision });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<ReviewProposal>('ssh_review_decide', { reviewId, decision });
     return httpJson<ReviewProposal>(`/v1/ssh/reviews/${encodeURIComponent(reviewId)}/decide`, {
       method: 'POST',
       body: JSON.stringify(decision),
@@ -256,7 +277,7 @@ export const sshTransport = {
 
   async queryAudit(params?: { hostId?: string; riskLevel?: string; search?: string }): Promise<CommandAuditEntry[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<CommandAuditEntry[]>('ssh_audit_query', { filter: params ?? {} });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<CommandAuditEntry[]>('ssh_audit_query', { filter: params ?? {} });
     const qs = new URLSearchParams();
     if (params?.hostId) qs.set('hostId', params.hostId);
     if (params?.riskLevel) qs.set('riskLevel', params.riskLevel);
@@ -277,19 +298,19 @@ export const sshTransport = {
 
   async listRecordings(): Promise<SessionRecordingMeta[]> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<SessionRecordingMeta[]>('ssh_recordings_list');
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<SessionRecordingMeta[]>('ssh_recordings_list');
     return httpJson<SessionRecordingMeta[]>('/v1/ssh/recordings');
   },
 
   async loadRecording(recordingId: string): Promise<RecordingPlayback> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<RecordingPlayback>('ssh_recording_load', { recordingId });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<RecordingPlayback>('ssh_recording_load', { recordingId });
     return httpJson<RecordingPlayback>(`/v1/ssh/recordings/${encodeURIComponent(recordingId)}`);
   },
 
   async exportRecordingCast(recordingId: string): Promise<string> {
     const tauri = getTauriInternals();
-    if (tauri) return tauri.invoke<string>('ssh_recording_export_cast', { recordingId });
+    if (tauri && !(await shouldUseSharedRuntime())) return tauri.invoke<string>('ssh_recording_export_cast', { recordingId });
     const res = await fetch(
       `${runtimeBaseUrl()}/v1/ssh/recordings/${encodeURIComponent(recordingId)}/cast`,
     );
@@ -297,7 +318,7 @@ export const sshTransport = {
     return res.text();
   },
 
-  /** Opens a streaming PTY over Tauri v2 Channel (desktop) or WebSocket (browser). */
+  /** Opens a streaming PTY over shared Runtime WebSocket (when healthy) or Tauri v2 Channel. */
   async openPtyStream(opts: {
     hostId: string;
     cols: number;
@@ -312,7 +333,7 @@ export const sshTransport = {
     close: () => void;
   }> {
     const tauri = getTauriInternals();
-    if (tauri) {
+    if (tauri && !(await shouldUseSharedRuntime())) {
       opts.onStateChange?.('connecting');
       const cbId = tauri.transformCallback((msg) => {
         if (msg && typeof msg === 'object') {
@@ -414,20 +435,32 @@ export const sshTransport = {
   },
 
   subscribeEvents(onEvent: (eventName: string, payload: unknown) => void): () => void {
+    let es: EventSource | null = null;
+    let disposed = false;
+    const attach = () => {
+      if (disposed) return;
+      es = new EventSource(`${runtimeBaseUrl()}/v1/ssh/events`);
+      const names = ['ssh:review-pending', 'ssh:review-resolved', 'ssh:host-status'];
+      for (const name of names) {
+        es.addEventListener(name, (ev) => {
+          try {
+            onEvent(name, JSON.parse((ev as MessageEvent).data));
+          } catch {
+            // ignore
+          }
+        });
+      }
+    };
     if (getTauriInternals()) {
-      return () => undefined;
-    }
-    const es = new EventSource(`${runtimeBaseUrl()}/v1/ssh/events`);
-    const names = ['ssh:review-pending', 'ssh:review-resolved', 'ssh:host-status'];
-    for (const name of names) {
-      es.addEventListener(name, (ev) => {
-        try {
-          onEvent(name, JSON.parse((ev as MessageEvent).data));
-        } catch {
-          // ignore
-        }
+      void shouldUseSharedRuntime().then((ok) => {
+        if (ok) attach();
       });
+    } else {
+      attach();
     }
-    return () => es.close();
+    return () => {
+      disposed = true;
+      es?.close();
+    };
   },
 };

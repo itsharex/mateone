@@ -22,6 +22,11 @@ pub struct PooledConnection {
 }
 
 impl PooledConnection {
+    pub async fn is_alive(&self) -> bool {
+        let guard = self.chain.lock().await;
+        !guard.is_empty() && guard.iter().all(|h| !h.is_closed())
+    }
+
     pub async fn target_handle_channel_exec(
         &self,
         command: &str,
@@ -168,15 +173,28 @@ impl SshConnectionPool {
     }
 
     pub async fn get(&self, host_id: &str) -> Option<Arc<PooledConnection>> {
-        self.connections.read().await.get(host_id).cloned()
+        let conn = self.connections.read().await.get(host_id).cloned()?;
+        if conn.is_alive().await {
+            return Some(conn);
+        }
+        // Evict stale dead connection so UI/status never reports fake-online state.
+        let mut guard = self.connections.write().await;
+        if guard.get(host_id).is_some_and(|c| Arc::ptr_eq(c, &conn)) {
+            guard.remove(host_id);
+        }
+        drop(guard);
+        let _ = self
+            .assets
+            .set_status(host_id, HostConnectionStatus::Disconnected, Some("connection closed".to_string()));
+        None
     }
 
     pub async fn is_connected(&self, host_id: &str) -> bool {
-        self.connections.read().await.contains_key(host_id)
+        self.get(host_id).await.is_some()
     }
 
     pub async fn connect(&self, host_id: &str) -> Result<SshHostAsset, SshError> {
-        if self.connections.read().await.contains_key(host_id) {
+        if self.is_connected(host_id).await {
             return self
                 .assets
                 .get(host_id)?
@@ -271,12 +289,34 @@ impl SshConnectionPool {
         timeout_secs: u64,
         max_output_bytes: usize,
     ) -> Result<(i32, Vec<u8>, Vec<u8>, bool), SshError> {
-        let conn = self
-            .get(host_id)
+        let conn = match self.get(host_id).await {
+            Some(c) => c,
+            None => {
+                // Transparently attempt a single bounded reconnect when pooled handle was missing/closed.
+                self.reconnect(host_id).await?;
+                self.get(host_id).await.ok_or_else(|| {
+                    SshError::ConnectionFailed(format!("host {host_id} is not connected"))
+                })?
+            }
+        };
+        match conn
+            .target_handle_channel_exec(command, timeout_secs, max_output_bytes)
             .await
-            .ok_or_else(|| SshError::ConnectionFailed(format!("host {host_id} is not connected")))?;
-        conn.target_handle_channel_exec(command, timeout_secs, max_output_bytes)
-            .await
+        {
+            Ok(out) => Ok(out),
+            Err(err) => {
+                // Only retry once if the underlying SSH session actually dropped.
+                if !conn.is_alive().await {
+                    self.reconnect(host_id).await?;
+                    let fresh = self.get(host_id).await.ok_or(err)?;
+                    fresh
+                        .target_handle_channel_exec(command, timeout_secs, max_output_bytes)
+                        .await
+                } else {
+                    Err(err)
+                }
+            }
+        }
     }
 
     async fn start_auto_forwards(&self, conn: &Arc<PooledConnection>, host: &SshHostAsset) {

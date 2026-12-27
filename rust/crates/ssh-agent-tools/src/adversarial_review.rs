@@ -178,10 +178,15 @@ fn generate_adversarial_critiques(
     critiques
 }
 
+fn read_mtime(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
+
 pub struct AdversarialReviewEngine {
     path: Option<PathBuf>,
     guard: CommandRiskGuard,
     proposals: RwLock<Vec<ReviewProposal>>,
+    last_mtime: RwLock<Option<std::time::SystemTime>>,
 }
 
 impl AdversarialReviewEngine {
@@ -190,11 +195,13 @@ impl AdversarialReviewEngine {
             path: None,
             guard: CommandRiskGuard::new(strict_mode),
             proposals: RwLock::new(Vec::new()),
+            last_mtime: RwLock::new(None),
         }
     }
 
     pub fn open_at(path: impl Into<PathBuf>, strict_mode: bool) -> Self {
         let path = path.into();
+        let mtime = read_mtime(&path);
         let loaded = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<Vec<ReviewProposal>>(&raw).ok())
@@ -203,6 +210,32 @@ impl AdversarialReviewEngine {
             path: Some(path),
             guard: CommandRiskGuard::new(strict_mode),
             proposals: RwLock::new(loaded),
+            last_mtime: RwLock::new(mtime),
+        }
+    }
+
+    fn reload_if_changed(&self) {
+        let Some(ref path) = self.path else {
+            return;
+        };
+        let disk_mtime = read_mtime(path);
+        let needs_reload = self
+            .last_mtime
+            .read()
+            .ok()
+            .is_some_and(|prev| disk_mtime.is_some() && disk_mtime != *prev);
+        if !needs_reload {
+            return;
+        }
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(parsed) = serde_json::from_str::<Vec<ReviewProposal>>(&raw) {
+                if let Ok(mut guard) = self.proposals.write() {
+                    *guard = parsed;
+                }
+                if let Ok(mut mt) = self.last_mtime.write() {
+                    *mt = disk_mtime;
+                }
+            }
         }
     }
 
@@ -223,6 +256,9 @@ impl AdversarialReviewEngine {
             .map_err(|e| OpsToolError::Persistence(e.to_string()))?;
         std::fs::write(&tmp, encoded).map_err(|e| OpsToolError::Persistence(e.to_string()))?;
         std::fs::rename(&tmp, path).map_err(|e| OpsToolError::Persistence(e.to_string()))?;
+        if let Ok(mut mt) = self.last_mtime.write() {
+            *mt = read_mtime(path);
+        }
         Ok(())
     }
 
@@ -284,6 +320,7 @@ impl AdversarialReviewEngine {
             updated_at_ms: now,
         };
 
+        self.reload_if_changed();
         let mut guard = self.proposals.write().map_err(|_| OpsToolError::LockPoisoned)?;
         guard.insert(0, proposal.clone());
         if guard.len() > 300 {
@@ -294,11 +331,13 @@ impl AdversarialReviewEngine {
     }
 
     pub fn list(&self) -> Result<Vec<ReviewProposal>, OpsToolError> {
+        self.reload_if_changed();
         let guard = self.proposals.read().map_err(|_| OpsToolError::LockPoisoned)?;
         Ok(guard.clone())
     }
 
     pub fn get(&self, id: &str) -> Result<Option<ReviewProposal>, OpsToolError> {
+        self.reload_if_changed();
         let guard = self.proposals.read().map_err(|_| OpsToolError::LockPoisoned)?;
         Ok(guard.iter().find(|p| p.id == id).cloned())
     }
@@ -308,6 +347,7 @@ impl AdversarialReviewEngine {
         id: &str,
         decision: ReviewDecision,
     ) -> Result<ReviewProposal, OpsToolError> {
+        self.reload_if_changed();
         let now = Utc::now().timestamp_millis();
         let mut guard = self.proposals.write().map_err(|_| OpsToolError::LockPoisoned)?;
         let proposal = guard
@@ -408,6 +448,7 @@ impl AdversarialReviewEngine {
                 ))
             })?;
 
+        self.reload_if_changed();
         let guard = self.proposals.read().map_err(|_| OpsToolError::LockPoisoned)?;
         let proposal = guard
             .iter()
@@ -434,6 +475,7 @@ impl AdversarialReviewEngine {
     }
 
     pub fn mark_executed(&self, review_id: &str) -> Result<(), OpsToolError> {
+        self.reload_if_changed();
         let mut guard = self.proposals.write().map_err(|_| OpsToolError::LockPoisoned)?;
         if let Some(p) = guard.iter_mut().find(|p| p.id == review_id) {
             p.status = ReviewStatus::Executed;
@@ -532,5 +574,38 @@ mod tests {
             )
             .unwrap();
         assert_eq!(auto_mod.title, "systemctl status nginx --no-pager");
+    }
+
+    #[test]
+    fn syncs_proposals_and_decisions_across_instances_via_disk() {
+        let dir = std::env::temp_dir().join(format!("mateone_rev_sync_{}", Uuid::new_v4().simple()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("reviews.json");
+        let a = AdversarialReviewEngine::open_at(&path, false);
+        let b = AdversarialReviewEngine::open_at(&path, false);
+
+        let p = a
+            .propose(ProposalRequest {
+                host_ids: vec!["h1".into()],
+                actor: "agent".into(),
+                title: "Stop app".into(),
+                command: "systemctl stop nginx".into(),
+            })
+            .unwrap();
+        assert_eq!(b.get(&p.id).unwrap().unwrap().status, ReviewStatus::PendingReview);
+
+        // Sleep briefly if filesystem mtime granularity is coarse.
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        b.decide(
+            &p.id,
+            ReviewDecision::Approve {
+                note: "approved in desktop".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(a.get(&p.id).unwrap().unwrap().status, ReviewStatus::Approved);
+        assert!(a.verify_execution_clearance("systemctl stop nginx", Some(&p.id)).is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

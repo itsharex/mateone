@@ -23,12 +23,12 @@ use futures::{stream::Stream, SinkExt, StreamExt};
 use mateone_ops_platform::{detect_platform_profile, CompositeSecretStore, MemorySecretStore, SecretStore};
 use mateone_ssh_agent_tools::{
     collect_host_metrics, manage_remote_service, probe_containers_and_deploy, tail_remote_logs,
-    AdversarialReviewEngine, BatchOpsRunner, PoolCommandExecutor, ProposalRequest, ReviewDecision,
-    ServiceAction, TailLogsRequest,
+    validate_service_name, AdversarialReviewEngine, BatchOpsRunner, CommandRiskGuard,
+    PoolCommandExecutor, ProposalRequest, ReviewDecision, ServiceAction, TailLogsRequest,
 };
 use mateone_ssh_audit::{
     export_asciicast_v2, list_recordings, load_recording, AsyncRecordingSink, AuditLedger,
-    AuditQueryFilter, CommandAuditEntry,
+    AuditQueryFilter, CommandAuditEntry, InteractiveCommandDetector,
 };
 use mateone_ssh_core::{
     push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
@@ -320,6 +320,8 @@ async fn handle_pty_ws(
     let host_name = state.ssh_ops.assets.get(&host_id).ok().flatten().map(|h| h.name).unwrap_or_else(|| host_id.clone());
     let recorder = AsyncRecordingSink::start(&state.ssh_ops.recordings_dir, &meta.session_id, &host_id, &host_name, meta.cols, meta.rows).ok();
     let send_recorder = recorder.clone();
+    let detector = Arc::new(std::sync::Mutex::new(InteractiveCommandDetector::default()));
+    let send_detector = Arc::clone(&detector);
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<Message>(128);
     let ptys = Arc::clone(&state.ssh_ops.ptys);
@@ -336,9 +338,13 @@ async fn handle_pty_ws(
     let batch_out_tx = out_tx.clone();
     let send_task = tokio::spawn(async move {
         while let Some(batch) = rx.recv().await {
-            if let Some(ref rec) = send_recorder {
-                if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
-                    rec.try_record_data(&batch.stream, bytes);
+            if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
+                if let Some(ref rec) = send_recorder {
+                    rec.try_record_data(&batch.stream, bytes.clone());
+                }
+                let text_chunk = String::from_utf8_lossy(&bytes);
+                if let Ok(mut det) = send_detector.lock() {
+                    det.observe_output(&text_chunk);
                 }
             }
             if let Ok(text) = serde_json::to_string(&batch) {
@@ -368,6 +374,33 @@ async fn handle_pty_ws(
                         Some("input") => {
                             if let Some(b64) = val.get("dataBase64").and_then(serde_json::Value::as_str) {
                                 if let Ok(bytes) = B64.decode(b64.as_bytes()) {
+                                    let detected_cmds = {
+                                        let text_in = String::from_utf8_lossy(&bytes);
+                                        detector
+                                            .lock()
+                                            .map(|mut det| det.feed_input(&text_in))
+                                            .unwrap_or_default()
+                                    };
+                                    for cmd in detected_cmds {
+                                        let report = CommandRiskGuard::new(false).analyze(&cmd);
+                                        let now = Utc::now().timestamp_millis();
+                                        state.ssh_ops.record_audit(CommandAuditEntry {
+                                            id: String::new(),
+                                            session_id: sid.clone(),
+                                            host_id: host_id.clone(),
+                                            host_name: host_name.clone(),
+                                            actor: "pty".into(),
+                                            command: cmd,
+                                            risk_level: report.risk_level.as_str().to_string(),
+                                            review_id: None,
+                                            review_decision: None,
+                                            exit_code: None,
+                                            duration_ms: 0,
+                                            stdout_preview: String::new(),
+                                            started_at_ms: now,
+                                            finished_at_ms: Some(now),
+                                        });
+                                    }
                                     let _ = ptys.write(&sid, bytes).await;
                                 }
                             }
@@ -487,7 +520,13 @@ async fn script_exec_handler(State(s): State<RuntimeAppState>, Json(req): Json<S
 struct HostOnlyReq { host_id: String }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ServiceReq { host_id: String, service_name: String, action: ServiceAction }
+struct ServiceReq {
+    host_id: String,
+    service_name: String,
+    action: ServiceAction,
+    #[serde(default)]
+    review_id: Option<String>,
+}
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchExecReq {
@@ -514,9 +553,66 @@ async fn logs_handler(State(s): State<RuntimeAppState>, Json(req): Json<TailLogs
     }
 }
 async fn service_handler(State(s): State<RuntimeAppState>, Json(req): Json<ServiceReq>) -> impl IntoResponse {
+    let clean_name = match validate_service_name(&req.service_name) {
+        Ok(v) => v,
+        Err(e) => return json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    };
+    let canonical_cmd = format!("systemctl {} {clean_name}", req.action.as_str());
+    if req.action != ServiceAction::Status {
+        let Some(ref rid) = req.review_id.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(ToString::to_string) else {
+            return json_err(
+                StatusCode::FORBIDDEN,
+                format!("adversarial review required for mutating service action: {canonical_cmd}"),
+            )
+            .into_response();
+        };
+        if let Err(e) = s.ssh_ops.reviews.verify_execution_clearance(&canonical_cmd, Some(rid)) {
+            return json_err(StatusCode::FORBIDDEN, e.to_string()).into_response();
+        }
+    }
     let exec = PoolCommandExecutor::new(Arc::clone(&s.ssh_ops.pool));
-    match manage_remote_service(&exec, &req.host_id, &req.service_name, req.action).await {
-        Ok(out) => Json(out).into_response(),
+    match manage_remote_service(&exec, &req.host_id, &clean_name, req.action).await {
+        Ok(out) => {
+            if req.action != ServiceAction::Status {
+                if let Some(ref rid) = req.review_id {
+                    let _ = s.ssh_ops.reviews.mark_executed(rid);
+                }
+            }
+            let now = Utc::now().timestamp_millis();
+            let host_name = s
+                .ssh_ops
+                .assets
+                .get(&req.host_id)
+                .ok()
+                .flatten()
+                .map(|h| h.name)
+                .unwrap_or_else(|| req.host_id.clone());
+            s.ssh_ops.record_audit(CommandAuditEntry {
+                id: String::new(),
+                session_id: "service".into(),
+                host_id: req.host_id,
+                host_name,
+                actor: "api".into(),
+                command: canonical_cmd,
+                risk_level: if req.action == ServiceAction::Status {
+                    "safe".into()
+                } else {
+                    "reviewed".into()
+                },
+                review_id: req.review_id,
+                review_decision: if req.action == ServiceAction::Status {
+                    None
+                } else {
+                    Some("executed".into())
+                },
+                exit_code: Some(out.exit_code),
+                duration_ms: out.duration_ms,
+                stdout_preview: out.stdout.clone(),
+                started_at_ms: now.saturating_sub(out.duration_ms as i64),
+                finished_at_ms: Some(now),
+            });
+            Json(out).into_response()
+        }
         Err(e) => json_err(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }

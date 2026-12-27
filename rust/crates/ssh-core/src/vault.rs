@@ -28,14 +28,20 @@ pub fn format_host_key_id(hostname: &str, port: u16) -> String {
     }
 }
 
+fn read_file_mtime(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
+
 pub struct HostKeyStore {
     path: PathBuf,
     records: RwLock<BTreeMap<String, HostKeyRecord>>,
+    last_mtime: RwLock<Option<std::time::SystemTime>>,
 }
 
 impl HostKeyStore {
     pub fn open_at(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
+        let mtime = read_file_mtime(&path);
         let records = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<BTreeMap<String, HostKeyRecord>>(&raw).ok())
@@ -43,6 +49,29 @@ impl HostKeyStore {
         Self {
             path,
             records: RwLock::new(records),
+            last_mtime: RwLock::new(mtime),
+        }
+    }
+
+    fn reload_if_changed(&self) {
+        let disk_mtime = read_file_mtime(&self.path);
+        let needs_reload = self
+            .last_mtime
+            .read()
+            .ok()
+            .is_some_and(|prev| disk_mtime.is_some() && disk_mtime != *prev);
+        if !needs_reload {
+            return;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&self.path) {
+            if let Ok(parsed) = serde_json::from_str::<BTreeMap<String, HostKeyRecord>>(&raw) {
+                if let Ok(mut guard) = self.records.write() {
+                    *guard = parsed;
+                }
+                if let Ok(mut mt) = self.last_mtime.write() {
+                    *mt = disk_mtime;
+                }
+            }
         }
     }
 
@@ -56,6 +85,9 @@ impl HostKeyStore {
         let _ = enforce_private_file_permissions(&tmp);
         std::fs::rename(&tmp, &self.path)?;
         let _ = enforce_private_file_permissions(&self.path);
+        if let Ok(mut mt) = self.last_mtime.write() {
+            *mt = read_file_mtime(&self.path);
+        }
         Ok(())
     }
 
@@ -67,6 +99,7 @@ impl HostKeyStore {
         fingerprint_sha256: &str,
         strict: bool,
     ) -> Result<HostKeyDecision, SshError> {
+        self.reload_if_changed();
         let host_id = format_host_key_id(hostname, port);
         let now = Utc::now().timestamp_millis();
         let mut guard = self.records.write().map_err(|_| SshError::LockPoisoned)?;
@@ -98,6 +131,7 @@ impl HostKeyStore {
     }
 
     pub fn remove(&self, hostname: &str, port: u16) -> Result<bool, SshError> {
+        self.reload_if_changed();
         let host_id = format_host_key_id(hostname, port);
         let mut guard = self.records.write().map_err(|_| SshError::LockPoisoned)?;
         let removed = guard.remove(&host_id).is_some();
@@ -108,6 +142,7 @@ impl HostKeyStore {
     }
 
     pub fn list(&self) -> Result<Vec<HostKeyRecord>, SshError> {
+        self.reload_if_changed();
         let guard = self.records.read().map_err(|_| SshError::LockPoisoned)?;
         Ok(guard.values().cloned().collect())
     }
@@ -117,11 +152,13 @@ pub struct HostAssetStore {
     path: PathBuf,
     hosts: RwLock<Vec<SshHostAsset>>,
     secrets: Arc<dyn SecretStore>,
+    last_mtime: RwLock<Option<std::time::SystemTime>>,
 }
 
 impl HostAssetStore {
     pub fn open_at(path: impl Into<PathBuf>, secrets: Arc<dyn SecretStore>) -> Self {
         let path = path.into();
+        let mtime = read_file_mtime(&path);
         let hosts = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<Vec<SshHostAsset>>(&raw).ok())
@@ -130,6 +167,41 @@ impl HostAssetStore {
             path,
             hosts: RwLock::new(hosts),
             secrets,
+            last_mtime: RwLock::new(mtime),
+        }
+    }
+
+    fn reload_if_changed(&self) {
+        let disk_mtime = read_file_mtime(&self.path);
+        let needs_reload = self
+            .last_mtime
+            .read()
+            .ok()
+            .is_some_and(|prev| disk_mtime.is_some() && disk_mtime != *prev);
+        if !needs_reload {
+            return;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&self.path) {
+            if let Ok(mut parsed) = serde_json::from_str::<Vec<SshHostAsset>>(&raw) {
+                if let Ok(mut guard) = self.hosts.write() {
+                    // Preserve active in-memory connection status for existing hosts.
+                    let status_map: BTreeMap<String, (HostConnectionStatus, Option<String>, Option<i64>)> = guard
+                        .iter()
+                        .map(|h| (h.id.clone(), (h.status, h.last_error.clone(), h.last_connected_ms)))
+                        .collect();
+                    for h in &mut parsed {
+                        if let Some((st, err, ts)) = status_map.get(&h.id) {
+                            h.status = *st;
+                            h.last_error = err.clone();
+                            h.last_connected_ms = *ts;
+                        }
+                    }
+                    *guard = parsed;
+                }
+                if let Ok(mut mt) = self.last_mtime.write() {
+                    *mt = disk_mtime;
+                }
+            }
         }
     }
 
@@ -147,15 +219,20 @@ impl HostAssetStore {
         let _ = enforce_private_file_permissions(&tmp);
         std::fs::rename(&tmp, &self.path)?;
         let _ = enforce_private_file_permissions(&self.path);
+        if let Ok(mut mt) = self.last_mtime.write() {
+            *mt = read_file_mtime(&self.path);
+        }
         Ok(())
     }
 
     pub fn list(&self) -> Result<Vec<SshHostAsset>, SshError> {
+        self.reload_if_changed();
         let guard = self.hosts.read().map_err(|_| SshError::LockPoisoned)?;
         Ok(guard.clone())
     }
 
     pub fn get(&self, id: &str) -> Result<Option<SshHostAsset>, SshError> {
+        self.reload_if_changed();
         let guard = self.hosts.read().map_err(|_| SshError::LockPoisoned)?;
         Ok(guard.iter().find(|h| h.id == id).cloned())
     }

@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -8,13 +9,14 @@ use chrono::Utc;
 use mateone_ops_platform::{detect_platform_profile, CompositeSecretStore, MemorySecretStore, PlatformProfile, SecretStore};
 use mateone_ssh_agent_tools::{
     collect_host_metrics, manage_remote_service, probe_containers_and_deploy, tail_remote_logs,
-    AdversarialReviewEngine, BatchHostResult, BatchOpsRunner, DeploymentProbeResult, ExecOutput,
-    HostMetrics, PoolCommandExecutor, ProposalRequest, ReviewDecision, ReviewProposal,
-    ServiceAction, TailLogsRequest,
+    validate_service_name, AdversarialReviewEngine, BatchHostResult, BatchOpsRunner,
+    CommandRiskGuard, DeploymentProbeResult, ExecOutput, HostMetrics, PoolCommandExecutor,
+    ProposalRequest, ReviewDecision, ReviewProposal, ServiceAction, TailLogsRequest,
 };
 use mateone_ssh_audit::{
     export_asciicast_v2, list_recordings, load_recording, AsyncRecordingSink, AuditLedger,
-    AuditQueryFilter, CommandAuditEntry, RecordingPlayback, SessionRecordingMeta,
+    AuditQueryFilter, CommandAuditEntry, InteractiveCommandDetector, RecordingPlayback,
+    SessionRecordingMeta,
 };
 use mateone_ssh_core::{
     push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
@@ -32,6 +34,7 @@ pub struct SshDesktopState {
     pub audit: Option<Arc<AuditLedger>>,
     pub reviews: Arc<AdversarialReviewEngine>,
     pub recordings_dir: PathBuf,
+    pub pty_detectors: Arc<Mutex<HashMap<String, (String, InteractiveCommandDetector)>>>,
 }
 
 impl SshDesktopState {
@@ -71,6 +74,7 @@ impl SshDesktopState {
             audit,
             reviews,
             recordings_dir,
+            pty_detectors: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -228,16 +232,31 @@ pub async fn ssh_pty_open(
     )
     .ok();
 
+    let detectors_ref = Arc::clone(&state.pty_detectors);
+    let sid_key = meta.session_id.clone();
+    if let Ok(mut map) = detectors_ref.lock() {
+        map.insert(sid_key.clone(), (host_id.clone(), InteractiveCommandDetector::default()));
+    }
+
     tokio::spawn(async move {
         while let Some(batch) = rx.recv().await {
-            if let Some(ref rec) = recorder {
-                if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
-                    rec.try_record_data(&batch.stream, bytes);
+            if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
+                if let Some(ref rec) = recorder {
+                    rec.try_record_data(&batch.stream, bytes.clone());
+                }
+                let text_chunk = String::from_utf8_lossy(&bytes);
+                if let Ok(mut map) = detectors_ref.lock() {
+                    if let Some((_, det)) = map.get_mut(&sid_key) {
+                        det.observe_output(&text_chunk);
+                    }
                 }
             }
             if on_event.send(batch).is_err() {
                 break;
             }
+        }
+        if let Ok(mut map) = detectors_ref.lock() {
+            map.remove(&sid_key);
         }
         if let Some(rec) = recorder {
             let _ = tokio::task::spawn_blocking(move || {
@@ -259,6 +278,33 @@ pub async fn ssh_pty_write(
     let bytes = B64
         .decode(data_base64.as_bytes())
         .map_err(|e| format!("invalid base64: {e}"))?;
+    let detected = {
+        let text_in = String::from_utf8_lossy(&bytes);
+        state
+            .pty_detectors
+            .lock()
+            .ok()
+            .and_then(|mut map| {
+                map.get_mut(&session_id)
+                    .map(|(hid, det)| (hid.clone(), det.feed_input(&text_in)))
+            })
+    };
+    if let Some((hid, cmds)) = detected {
+        for cmd in cmds {
+            let report = CommandRiskGuard::new(false).analyze(&cmd);
+            state.record_audit_best_effort(
+                &session_id,
+                &hid,
+                &cmd,
+                report.risk_level.as_str(),
+                None,
+                None,
+                None,
+                0,
+                "",
+            );
+        }
+    }
     state
         .ptys
         .write(&session_id, bytes)
@@ -285,6 +331,9 @@ pub async fn ssh_pty_close(
     state: State<'_, SshDesktopState>,
     session_id: String,
 ) -> Result<bool, String> {
+    if let Ok(mut map) = state.pty_detectors.lock() {
+        map.remove(&session_id);
+    }
     Ok(state.ptys.close(&session_id).await)
 }
 
@@ -421,18 +470,39 @@ pub async fn ssh_manage_service(
     host_id: String,
     service_name: String,
     action: ServiceAction,
+    review_id: Option<String>,
 ) -> Result<ExecOutput, String> {
+    let clean_name = validate_service_name(&service_name).map_err(|e| e.to_string())?;
+    let canonical_cmd = format!("systemctl {} {clean_name}", action.as_str());
+    if action != ServiceAction::Status {
+        let rid = review_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| {
+                format!("adversarial review required for mutating service action: {canonical_cmd}")
+            })?;
+        state
+            .reviews
+            .verify_execution_clearance(&canonical_cmd, Some(rid))
+            .map_err(|e| e.to_string())?;
+    }
     let exec = PoolCommandExecutor::new(Arc::clone(&state.pool));
-    let res = manage_remote_service(&exec, &host_id, &service_name, action)
+    let res = manage_remote_service(&exec, &host_id, &clean_name, action)
         .await
         .map_err(|e| e.to_string())?;
+    if action != ServiceAction::Status {
+        if let Some(ref rid) = review_id {
+            let _ = state.reviews.mark_executed(rid);
+        }
+    }
     state.record_audit_best_effort(
         "service",
         &host_id,
-        &format!("service {} {:?}", service_name, action),
-        if action == ServiceAction::Status { "safe" } else { "medium" },
-        None,
-        None,
+        &canonical_cmd,
+        if action == ServiceAction::Status { "safe" } else { "reviewed" },
+        review_id.as_deref(),
+        if action == ServiceAction::Status { None } else { Some("executed") },
         Some(res.exit_code),
         res.duration_ms,
         &res.stdout,
