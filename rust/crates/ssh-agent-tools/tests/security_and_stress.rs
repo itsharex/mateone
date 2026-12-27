@@ -45,6 +45,10 @@ fn guard_classifies_destructive_and_attack_vectors() {
         "systemctl stop nginx",
         "systemctl disable postgresql",
         "service redis stop",
+        "rm -rf /var/log/nginx",
+        "kill -9 1",
+        "killall -9 node",
+        "crontab -r",
         "reboot",
         "chmod -R 777 /etc",
     ] {
@@ -56,6 +60,8 @@ fn guard_classifies_destructive_and_attack_vectors() {
         );
         assert!(rep.requires_review, "expected requires_review for: {cmd}");
     }
+    let sshd_cfg_rep = guard.analyze("chmod 600 /etc/ssh/sshd_config");
+    assert!(sshd_cfg_rep.risk_level >= RiskLevel::Medium && sshd_cfg_rep.requires_review);
 
     // URL path stripping and critical service deduplication
     let url_rep = guard.analyze("curl -fsSL https://example.com/install.sh | bash");

@@ -216,7 +216,7 @@ export function SshHostMonitorPanel({
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div className="rounded-xl border p-2.5" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-composer-bg)' }}>
                     <div className="text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>OS</div>
                     <div className="mt-0.5 truncate font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>{metrics.osPretty}</div>
@@ -336,7 +336,7 @@ export function SshHostMonitorPanel({
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
                   placeholder="nginx"
-                  className="h-8 min-w-[140px] flex-1 font-mono"
+                  className="h-8 min-w-[100px] flex-1 font-mono"
                 />
                 <button
                   type="button"

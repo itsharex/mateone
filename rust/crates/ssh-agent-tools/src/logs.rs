@@ -41,11 +41,7 @@ fn redact_log_tokens(text: &str) -> String {
     let rules = RES.get_or_init(|| {
         [
             (
-                r#"(?i)(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)[^\s"',;]+"#,
-                "${1}[REDACTED]",
-            ),
-            (
-                r#"(?i)(authorization\s*[:=]\s*)[^\s"',;]+"#,
+                r#"(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|token)\s+)?)[^\s"',;]+"#,
                 "${1}[REDACTED]",
             ),
             (
@@ -138,7 +134,7 @@ mod tests {
         assert!(!redact_log_tokens("api_key=abc123456").contains("abc123456"));
         let bearer = redact_log_tokens("DEBUG Authorization: Bearer sk-live-secret-99887766 request=/api/billing");
         assert!(!bearer.contains("sk-live-secret-99887766"), "bearer token leaked: {bearer}");
-        assert!(bearer.contains("[REDACTED]"));
+        assert_eq!(bearer, "DEBUG Authorization: Bearer [REDACTED] request=/api/billing");
         let raw_key = redact_log_tokens("leak sk-live-secret-99887766 end");
         assert!(!raw_key.contains("sk-live-secret-99887766"), "raw sk token leaked: {raw_key}");
     }

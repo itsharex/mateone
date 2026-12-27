@@ -22,6 +22,7 @@ export interface SshTerminalPaneProps {
   hostLabel: string;
   loopback?: boolean;
   visible?: boolean;
+  disconnectSignal?: number;
   onToggleSftp?: () => void;
   onProposeReview: (command: string) => void;
 }
@@ -47,6 +48,7 @@ export function SshTerminalPane({
   hostLabel,
   loopback = false,
   visible = true,
+  disconnectSignal = 0,
   onToggleSftp,
   onProposeReview,
 }: SshTerminalPaneProps) {
@@ -74,7 +76,18 @@ export function SshTerminalPane({
   const [connState, setConnState] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('connecting');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [reconnectNonce, setReconnectNonce] = useState(0);
+  const lastDisconnectRef = useRef(disconnectSignal);
   const shortcuts = detectClientShortcuts();
+
+  useEffect(() => {
+    if (disconnectSignal > lastDisconnectRef.current) {
+      lastDisconnectRef.current = disconnectSignal;
+      ptyRef.current?.close();
+      ptyRef.current = null;
+      setConnState('disconnected');
+      termRef.current?.writeln('\r\n\x1b[33m[disconnected by operator]\x1b[0m');
+    }
+  }, [disconnectSignal]);
 
   useEffect(() => {
     if (!visible) return;

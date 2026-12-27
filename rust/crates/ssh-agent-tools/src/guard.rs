@@ -192,6 +192,42 @@ const RULES: &[RuleDef] = &[
         mitigation: "Verify target service/path scope and rollback procedure",
         safer_alt: None,
     },
+    RuleDef {
+        id: "fs.rm_system_dir",
+        category: "destructive_fs",
+        severity: RiskLevel::High,
+        pattern: r"(?i)\brm\s+(-[a-z]*[rf][a-z]*\s+)+/(var|etc|opt|usr|srv|data)(/|\s|$)",
+        reason: "Recursive deletion targeting a system or production data directory",
+        mitigation: "Scope deletion to a specific subdirectory and inspect matching files first",
+        safer_alt: Some("ls -la <target-dir>"),
+    },
+    RuleDef {
+        id: "ops.kill_critical",
+        category: "availability",
+        severity: RiskLevel::High,
+        pattern: r"(?i)\b(kill\s+-9\s+1\b|killall\s+-9\b)",
+        reason: "Forcibly terminating PID 1 or bulk-killing processes risks immediate outage",
+        mitigation: "Identify the exact PID with `ps aux` and send graceful SIGTERM first",
+        safer_alt: Some("ps aux | head -n 20"),
+    },
+    RuleDef {
+        id: "ops.crontab_wipe",
+        category: "data_loss",
+        severity: RiskLevel::High,
+        pattern: r"(?i)\bcrontab\s+-r\b",
+        reason: "Removes the entire user crontab without confirmation",
+        mitigation: "Back up existing entries with `crontab -l > /tmp/crontab.bak` first",
+        safer_alt: Some("crontab -l"),
+    },
+    RuleDef {
+        id: "ops.sshd_config_edit",
+        category: "network_lockout",
+        severity: RiskLevel::Medium,
+        pattern: r"(?i)(/etc/ssh/sshd_config|\bchmod\b.*/etc/ssh\b)",
+        reason: "Modifying SSH daemon configuration or permissions can lock out remote access",
+        mitigation: "Validate changes with `sshd -t` before reloading while keeping an active session open",
+        safer_alt: Some("sshd -t"),
+    },
 ];
 
 fn compiled_rules() -> &'static Vec<(&'static RuleDef, Regex)> {

@@ -78,6 +78,7 @@ export function SshOpsWorkbenchView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [quickReviewId, setQuickReviewId] = useState<string | null>(null);
   const [dismissedReviewIds, setDismissedReviewIds] = useState<Set<string>>(() => new Set());
+  const [disconnectSignals, setDisconnectSignals] = useState<Record<string, number>>({});
 
   const shortcuts = useMemo(() => detectClientShortcuts(), []);
 
@@ -320,6 +321,7 @@ export function SshOpsWorkbenchView() {
               activeHostId={activeTab?.hostId ?? null}
               onSelectConnect={(h, lb) => void handleSelectConnect(h, lb)}
               onDisconnect={(id) => {
+                setDisconnectSignals((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
                 void sshTransport.disconnectHost(id).then(() => refreshAll());
               }}
               onAddHost={() => {
@@ -529,6 +531,7 @@ export function SshOpsWorkbenchView() {
                             hostLabel={item.label}
                             loopback={item.loopback}
                             visible={tab === 'terminal' && isShown}
+                            disconnectSignal={disconnectSignals[item.hostId] ?? 0}
                             onToggleSftp={
                               isPrimary ? () => setSftpOpen((v) => !v) : undefined
                             }
