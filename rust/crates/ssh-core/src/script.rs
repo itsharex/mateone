@@ -54,9 +54,10 @@ pub fn build_script_exec_command(
     } else {
         format!("{q_interp} {q_path} {q_args}")
     };
-    let trap_body = format!("rm -f -- {q_path}");
+    let trap_body = format!("rc=$?; rm -f -- {q_path}; exit $rc");
     let q_trap = posix_single_quote(&trap_body);
-    format!("trap {q_trap} EXIT; chmod 0700 -- {q_path} && {invoke}")
+    // Avoid `chmod --` because BSD/macOS chmod rejects `--` and fails before execution.
+    format!("trap {q_trap} EXIT; chmod 0700 {q_path} && {invoke}")
 }
 
 /// Builds a base64 upload + cleanup command fallback when SFTP is unavailable.
@@ -115,8 +116,8 @@ mod tests {
             Some("/bin/bash"),
             &["--env".into(), "prod; rm -rf /".into()],
         );
-        assert!(cmd.contains("trap 'rm -f -- "));
-        assert!(cmd.contains("EXIT; chmod 0700 -- '/tmp/mateone-ops-abc.sh'"));
+        assert!(cmd.contains("trap 'rc=$?; rm -f -- "));
+        assert!(cmd.contains("exit $rc' EXIT; chmod 0700 '/tmp/mateone-ops-abc.sh'"));
         assert!(cmd.contains("'prod; rm -rf /'"));
     }
 
@@ -129,6 +130,7 @@ mod tests {
             &[],
         );
         assert!(cmd.contains("base64 -d > '/tmp/test.sh'"));
-        assert!(cmd.contains("trap 'rm -f"));
+        assert!(cmd.contains("rm -f"));
+        assert!(cmd.contains("chmod 0700 '/tmp/test.sh'"));
     }
 }

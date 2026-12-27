@@ -45,7 +45,8 @@ impl PooledConnection {
 
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        let mut exit_code = 0i32;
+        let mut exit_code: Option<i32> = None;
+        let mut got_eof = false;
         let mut truncated = false;
         let deadline = tokio::time::sleep(Duration::from_secs(timeout_secs.clamp(1, 300)));
         tokio::pin!(deadline);
@@ -61,9 +62,20 @@ impl PooledConnection {
                             append_bounded(&mut stderr, data.as_ref(), max_output_bytes, &mut truncated);
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => {
-                            exit_code = exit_status as i32;
+                            exit_code = Some(exit_status as i32);
+                            if got_eof {
+                                break;
+                            }
                         }
-                        Some(ChannelMsg::Eof) | None => break,
+                        Some(ChannelMsg::Eof) => {
+                            // RFC 4254 / OpenSSH commonly sends Eof before ExitStatus;
+                            // keep draining until ExitStatus or channel close so non-zero codes are preserved.
+                            got_eof = true;
+                            if exit_code.is_some() {
+                                break;
+                            }
+                        }
+                        None => break,
                         _ => {}
                     }
                 }
@@ -74,7 +86,7 @@ impl PooledConnection {
             }
         }
         let _ = channel.close().await;
-        Ok((exit_code, stdout, stderr, truncated))
+        Ok((exit_code.unwrap_or(0), stdout, stderr, truncated))
     }
 
     pub async fn open_session_channel(&self) -> Result<russh::Channel<russh::client::Msg>, SshError> {

@@ -28,12 +28,30 @@ pub struct HostMetrics {
 
 pub const METRICS_PROBE_CMD: &str = concat!(
     "printf 'HOSTNAME=%s\\n' \"$(hostname 2>/dev/null || echo unknown)\"; ",
-    "printf 'OS=%s\\n' \"$( (grep ^PRETTY_NAME= /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '\"') || uname -sr )\"; ",
-    "printf 'UPTIME=%s\\n' \"$(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo 0)\"; ",
+    "if [ -f /etc/os-release ]; then ",
+    "printf 'OS=%s\\n' \"$(grep ^PRETTY_NAME= /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '\"')\"; ",
+    "elif command -v sw_vers >/dev/null 2>&1; then ",
+    "printf 'OS=%s %s\\n' \"$(sw_vers -productName 2>/dev/null)\" \"$(sw_vers -productVersion 2>/dev/null)\"; ",
+    "else printf 'OS=%s\\n' \"$(uname -sr)\"; fi; ",
+    "if [ -r /proc/uptime ]; then ",
+    "printf 'UPTIME=%s\\n' \"$(cut -d' ' -f1 /proc/uptime)\"; ",
+    "else ",
+    "bt=\"$(sysctl -n kern.boottime 2>/dev/null | awk -F'[= ,]+' '{for(i=1;i<=NF;i++) if($i==\"sec\") print $(i+1)}')\"; ",
+    "now=\"$(date +%s)\"; ",
+    "if [ -n \"$bt\" ]; then printf 'UPTIME=%s\\n' \"$((now - bt))\"; else printf 'UPTIME=0\\n'; fi; fi; ",
     "printf 'LOAD=%s\\n' \"$(cat /proc/loadavg 2>/dev/null || uptime | awk -F'load average[s]*:' '{print $2}' | tr ',' ' ')\"; ",
     "printf 'CORES=%s\\n' \"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)\"; ",
-    "printf 'MEM=%s\\n' \"$(free -m 2>/dev/null | awk '/^Mem:/ {print $2\" \"$3}' || echo '0 0')\"; ",
-    "printf 'DISK_BEGIN\\n'; df -hP 2>/dev/null | tail -n +2 | head -n 12; printf 'DISK_END\\n'"
+    "if command -v free >/dev/null 2>&1; then ",
+    "printf 'MEM=%s\\n' \"$(free -m 2>/dev/null | awk '/^Mem:/ {print $2\" \"$3}')\"; ",
+    "elif command -v sysctl >/dev/null 2>&1 && command -v vm_stat >/dev/null 2>&1; then ",
+    "tot=\"$(sysctl -n hw.memsize 2>/dev/null || echo 0)\"; ",
+    "tot_mb=\"$((tot / 1048576))\"; ",
+    "psize=\"$(sysctl -n hw.pagesize 2>/dev/null || echo 4096)\"; ",
+    "used_pages=\"$(vm_stat 2>/dev/null | awk '/Pages (active|wired down|occupied by compressor):/ {gsub(/\\./,\"\",$NF); s+=$NF} END {print s+0}')\"; ",
+    "used_mb=\"$((used_pages * psize / 1048576))\"; ",
+    "printf 'MEM=%s %s\\n' \"$tot_mb\" \"$used_mb\"; ",
+    "else printf 'MEM=0 0\\n'; fi; ",
+    "printf 'DISK_BEGIN\\n'; (df -P -h 2>/dev/null || df -hP 2>/dev/null) | tail -n +2 | head -n 16; printf 'DISK_END\\n'"
 );
 
 pub fn parse_host_metrics(raw: &str) -> HostMetrics {
@@ -59,14 +77,14 @@ pub fn parse_host_metrics(raw: &str) -> HostMetrics {
         }
         if in_disk {
             let cols: Vec<&str> = trimmed.split_whitespace().collect();
-            if cols.len() >= 6 {
+            if cols.len() >= 6 && cols[0] != "map" && cols[4].ends_with('%') {
                 disk_mounts.push(DiskMountMetric {
                     filesystem: cols[0].to_string(),
                     size: cols[1].to_string(),
                     used: cols[2].to_string(),
                     avail: cols[3].to_string(),
                     use_pct: cols[4].to_string(),
-                    mount_point: cols[5].to_string(),
+                    mount_point: cols[5..].join(" "),
                 });
             }
             continue;
@@ -156,5 +174,25 @@ DISK_END
         assert_eq!(m.mem_used_mb, 4096);
         assert_eq!(m.disk_mounts.len(), 1);
         assert_eq!(m.disk_mounts[0].use_pct, "40%");
+
+        // Verify macOS/BSD automount line ("map auto_home") is skipped cleanly.
+        let mac_sample = "\
+HOSTNAME=mbp-m3.local
+OS=macOS 26.5.1
+UPTIME=15200
+LOAD=2.10 1.85 1.70
+CORES=14
+MEM=36864 18432
+DISK_BEGIN
+/dev/disk3s3s1 1.8Ti 12Gi 149Gi 8% /
+map auto_home 0Bi 0Bi 0Bi 100% /System/Volumes/Data/home
+DISK_END
+";
+        let mm = parse_host_metrics(mac_sample);
+        assert_eq!(mm.os_pretty, "macOS 26.5.1");
+        assert_eq!(mm.uptime_secs, 15200);
+        assert_eq!(mm.mem_total_mb, 36864);
+        assert_eq!(mm.disk_mounts.len(), 1);
+        assert_eq!(mm.disk_mounts[0].mount_point, "/");
     }
 }

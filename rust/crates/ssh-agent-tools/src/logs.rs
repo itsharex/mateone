@@ -37,16 +37,35 @@ fn safe_unit_regex() -> Option<&'static Regex> {
 }
 
 fn redact_log_tokens(text: &str) -> String {
-    static RE: OnceLock<Option<Regex>> = OnceLock::new();
-    let re = RE
-        .get_or_init(|| {
-            Regex::new(r#"(?i)(token|password|secret|api[_-]?key|authorization)\s*[:=]\s*([^\s'"&;]+)"#).ok()
-        })
-        .as_ref();
-    match re {
-        Some(r) => r.replace_all(text, "$1=[REDACTED]").into_owned(),
-        None => text.to_string(),
+    static RES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let rules = RES.get_or_init(|| {
+        [
+            (
+                r#"(?i)(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)[^\s"',;]+"#,
+                "${1}[REDACTED]",
+            ),
+            (
+                r#"(?i)(authorization\s*[:=]\s*)[^\s"',;]+"#,
+                "${1}[REDACTED]",
+            ),
+            (
+                r"\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,})\b",
+                "[REDACTED_TOKEN]",
+            ),
+            (
+                r#"(?i)(token|password|passwd|passphrase|secret|api[_-]?key)\s*[:=]\s*([^\s'"&;]+)"#,
+                "${1}=[REDACTED]",
+            ),
+        ]
+        .iter()
+        .filter_map(|(pat, rep)| Regex::new(pat).ok().map(|r| (r, *rep)))
+        .collect()
+    });
+    let mut out = text.to_string();
+    for (re, rep) in rules {
+        out = re.replace_all(&out, *rep).into_owned();
     }
+    out
 }
 
 pub fn build_tail_logs_command(req: &TailLogsRequest) -> Result<String, OpsToolError> {
@@ -117,5 +136,10 @@ mod tests {
         assert!(matches!(bad, Err(OpsToolError::InvalidArgument(_))));
 
         assert!(!redact_log_tokens("api_key=abc123456").contains("abc123456"));
+        let bearer = redact_log_tokens("DEBUG Authorization: Bearer sk-live-secret-99887766 request=/api/billing");
+        assert!(!bearer.contains("sk-live-secret-99887766"), "bearer token leaked: {bearer}");
+        assert!(bearer.contains("[REDACTED]"));
+        let raw_key = redact_log_tokens("leak sk-live-secret-99887766 end");
+        assert!(!raw_key.contains("sk-live-secret-99887766"), "raw sk token leaked: {raw_key}");
     }
 }
