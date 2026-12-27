@@ -257,7 +257,7 @@ export function SshOpsWorkbenchView() {
               </div>
 
               {activeTab ? (
-                <div className="flex min-h-0 flex-1 gap-2">
+                <div className="relative flex min-h-0 flex-1 gap-2">
                   <div className={`grid min-h-0 flex-1 gap-2 ${secondaryTab ? 'md:grid-cols-2' : ''}`}>
                     <SshTerminalPane
                       key={activeTab.id}
@@ -282,13 +282,36 @@ export function SshOpsWorkbenchView() {
                     )}
                   </div>
                   {sftpOpen && (
-                    <div className="hidden w-[320px] shrink-0 xl:flex xl:flex-col">
-                      <SshSftpWorkspace
-                        hostId={activeTab.hostId}
-                        onProposeReview={(title, script) =>
-                          void handleProposeReview([activeTab.hostId], title, script)
-                        }
-                      />
+                    <div
+                      className="absolute inset-y-0 right-0 z-20 flex w-[310px] max-w-full shrink-0 flex-col overflow-hidden rounded-xl border shadow-xl xl:static xl:z-auto xl:border-0 xl:shadow-none"
+                      style={{
+                        backgroundColor: 'var(--mo-composer-bg)',
+                        borderColor: 'var(--mo-border-default)',
+                      }}
+                    >
+                      <div
+                        className="flex items-center justify-end border-b px-2 py-1 xl:hidden"
+                        style={{ borderColor: 'var(--mo-border-default)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSftpOpen(false)}
+                          aria-label={t('ssh.tabs.close')}
+                          className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] opacity-80 hover:opacity-100"
+                          style={{ color: 'var(--mo-fg-secondary)' }}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="min-h-0 flex-1">
+                        <SshSftpWorkspace
+                          hostId={activeTab.hostId}
+                          loopback={activeTab.loopback}
+                          onProposeReview={(title, script) =>
+                            void handleProposeReview([activeTab.hostId], title, script)
+                          }
+                        />
+                      </div>
                     </div>
                   )}
                 </div>

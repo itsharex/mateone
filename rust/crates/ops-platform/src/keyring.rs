@@ -170,12 +170,27 @@ impl EncryptedFileVault {
         };
         let encoded = serde_json::to_vec_pretty(&env)?;
         let tmp = self.path.with_extension("vault.tmp");
-        std::fs::write(&tmp, encoded)?;
-        let _ = enforce_private_file_permissions(&tmp);
+        write_private_file(&tmp, &encoded)?;
         std::fs::rename(&tmp, &self.path)?;
         let _ = enforce_private_file_permissions(&self.path);
         Ok(())
     }
+}
+
+fn write_private_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    let _ = enforce_private_file_permissions(path);
+    Ok(())
 }
 
 fn load_or_create_machine_key(key_path: &Path) -> Result<String, PlatformSecretError> {
@@ -192,8 +207,7 @@ fn load_or_create_machine_key(key_path: &Path) -> Result<String, PlatformSecretE
     let mut bytes = Zeroizing::new([0u8; 32]);
     rand::rng().fill_bytes(bytes.as_mut());
     let encoded = hex::encode(bytes.as_ref());
-    std::fs::write(key_path, encoded.as_bytes())?;
-    let _ = enforce_private_file_permissions(key_path);
+    write_private_file(key_path, encoded.as_bytes())?;
     Ok(encoded)
 }
 

@@ -198,6 +198,8 @@ pub async fn ssh_pty_open(
     loopback: Option<bool>,
     on_event: Channel<PtyStreamBatch>,
 ) -> Result<PtySessionMeta, String> {
+    let cols = cols.clamp(10, 500);
+    let rows = rows.clamp(4, 200);
     let term = term_type.as_deref().unwrap_or("xterm-256color");
     let (meta, mut rx) = if loopback.unwrap_or(false) {
         state.ptys.open_loopback_session(&host_id, cols, rows).await
@@ -270,7 +272,7 @@ pub async fn ssh_pty_resize(
 ) -> Result<(), String> {
     state
         .ptys
-        .resize(&session_id, cols, rows)
+        .resize(&session_id, cols.clamp(10, 500), rows.clamp(4, 200))
         .await
         .map_err(|e| e.to_string())
 }

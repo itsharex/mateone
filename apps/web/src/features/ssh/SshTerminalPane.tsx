@@ -206,20 +206,20 @@ export function SshTerminalPane({
           color: '#d4d4d8',
         }}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
           <span className="truncate font-mono font-medium">{hostLabel}</span>
-          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase opacity-75">
+          <span className="hidden shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase opacity-75 sm:inline-flex">
             {rendererMode}
           </span>
           {loopback && (
-            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">
+            <span className="hidden shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300 md:inline-flex">
               loopback
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <label className="hidden cursor-pointer items-center gap-1 sm:inline-flex">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <label className="hidden shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap sm:inline-flex">
             <input
               type="checkbox"
               checked={autoCopy}
@@ -230,7 +230,7 @@ export function SshTerminalPane({
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-white/10"
+            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-white/10"
             title={t('ssh.term.search')}
           >
             <Search className="h-3.5 w-3.5" />
@@ -239,9 +239,9 @@ export function SshTerminalPane({
             <button
               type="button"
               onClick={onToggleSftp}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded border border-white/15 px-2 hover:bg-white/10"
+              className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-white/15 px-2 hover:bg-white/10"
             >
-              <FolderTree className="h-3 w-3" />
+              <FolderTree className="h-3 w-3 shrink-0" />
               <span>{t('ssh.term.sftpToggle')}</span>
             </button>
           )}

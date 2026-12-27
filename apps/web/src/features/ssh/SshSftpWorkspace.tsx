@@ -17,6 +17,7 @@ import type { LineEnding, RemoteFileEntry } from './sshTypes';
 
 export interface SshSftpWorkspaceProps {
   hostId: string;
+  loopback?: boolean;
   onProposeReview: (title: string, script: string) => void;
 }
 
@@ -54,7 +55,7 @@ function parentPosix(path: string): string {
   return idx <= 0 ? '/' : norm.slice(0, idx);
 }
 
-export function SshSftpWorkspace({ hostId, onProposeReview }: SshSftpWorkspaceProps) {
+export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: SshSftpWorkspaceProps) {
   const { t } = useI18n();
   const [dirPath, setDirPath] = useState('/tmp');
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
@@ -84,8 +85,13 @@ export function SshSftpWorkspace({ hostId, onProposeReview }: SshSftpWorkspacePr
   );
 
   useEffect(() => {
+    if (loopback || hostId === 'local-preview') {
+      setEntries([]);
+      setStatusMsg(null);
+      return;
+    }
     void loadDir('/tmp');
-  }, [loadDir]);
+  }, [hostId, loopback, loadDir, t]);
 
   const handleOpenFile = async (entry: RemoteFileEntry) => {
     if (entry.isDir) {
@@ -315,22 +321,22 @@ export function SshSftpWorkspace({ hostId, onProposeReview }: SshSftpWorkspacePr
       )}
 
       {/* Closed-loop actions */}
-      <div className="flex items-center justify-between gap-2 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5">
         <button
           type="button"
           onClick={() => void handleSave()}
-          className="mo-hover inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-3 text-[11px] font-medium"
+          className="mo-hover inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[11px] font-medium"
           style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
         >
-          <Save className="h-3 w-3" />
+          <Save className="h-3 w-3 shrink-0" />
           <span>{t('ssh.sftp.save')}</span>
         </button>
         <button
           type="button"
           onClick={() => onProposeReview(`Script: ${activeFile}`, content)}
-          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-amber-500/20 px-3 text-[11px] font-medium text-amber-600 hover:bg-amber-500/30 dark:text-amber-300"
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/20 px-3 text-[11px] font-medium text-amber-600 hover:bg-amber-500/30 dark:text-amber-300"
         >
-          <ShieldAlert className="h-3 w-3" />
+          <ShieldAlert className="h-3 w-3 shrink-0" />
           <span>{t('ssh.sftp.sendReview')}</span>
         </button>
       </div>

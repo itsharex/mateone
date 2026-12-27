@@ -305,8 +305,8 @@ async fn handle_pty_ws(
     q: PtyWsQuery,
 ) {
     let host_id = q.host_id.unwrap_or_else(|| "local-preview".to_string());
-    let cols = q.cols.unwrap_or(100);
-    let rows = q.rows.unwrap_or(30);
+    let cols = q.cols.unwrap_or(100).clamp(10, 500);
+    let rows = q.rows.unwrap_or(30).clamp(4, 200);
     let use_loopback = q.loopback.unwrap_or(false) || !state.ssh_ops.pool.is_connected(&host_id).await;
     let (meta, mut rx) = if use_loopback {
         state.ssh_ops.ptys.open_loopback_session(&host_id, cols, rows).await
@@ -318,14 +318,17 @@ async fn handle_pty_ws(
     };
 
     let host_name = state.ssh_ops.assets.get(&host_id).ok().flatten().map(|h| h.name).unwrap_or_else(|| host_id.clone());
-    let recorder = TerminalRecorder::start(&state.ssh_ops.recordings_dir, &meta.session_id, &host_id, &host_name, meta.cols, meta.rows).ok();
+    let recorder = TerminalRecorder::start(&state.ssh_ops.recordings_dir, &meta.session_id, &host_id, &host_name, meta.cols, meta.rows)
+        .ok()
+        .map(Arc::new);
+    let send_recorder = recorder.as_ref().map(Arc::clone);
     let (mut ws_tx, mut ws_rx) = socket.split();
     let ptys = Arc::clone(&state.ssh_ops.ptys);
     let sid = meta.session_id.clone();
 
     let send_task = tokio::spawn(async move {
         while let Some(batch) = rx.recv().await {
-            if let Some(ref rec) = recorder {
+            if let Some(ref rec) = send_recorder {
                 if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
                     let _ = rec.record_data(&batch.stream, &bytes);
                 }
@@ -336,9 +339,6 @@ async fn handle_pty_ws(
                 }
             }
         }
-        if let Some(ref rec) = recorder {
-            let _ = rec.finalize();
-        }
     });
 
     while let Some(Ok(msg)) = ws_rx.next().await {
@@ -347,9 +347,12 @@ async fn handle_pty_ws(
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&txt) {
                     match val.get("type").and_then(serde_json::Value::as_str) {
                         Some("resize") => {
-                            let c = val.get("cols").and_then(serde_json::Value::as_u64).unwrap_or(100) as u16;
-                            let r = val.get("rows").and_then(serde_json::Value::as_u64).unwrap_or(30) as u16;
+                            let c = (val.get("cols").and_then(serde_json::Value::as_u64).unwrap_or(100) as u16).clamp(10, 500);
+                            let r = (val.get("rows").and_then(serde_json::Value::as_u64).unwrap_or(30) as u16).clamp(4, 200);
                             let _ = ptys.resize(&sid, c, r).await;
+                            if let Some(ref rec) = recorder {
+                                let _ = rec.record_resize(c, r);
+                            }
                         }
                         Some("input") => {
                             if let Some(b64) = val.get("dataBase64").and_then(serde_json::Value::as_str) {
@@ -369,6 +372,9 @@ async fn handle_pty_ws(
 
     let _ = ptys.close(&sid).await;
     send_task.abort();
+    if let Some(ref rec) = recorder {
+        let _ = rec.finalize();
+    }
 }
 
 #[derive(Debug, Deserialize)]
