@@ -21,7 +21,7 @@ use tokio::sync::broadcast;
 
 use crate::remote_access::{
     authorize_peer_ssh_key_in_file, capture_desktop_snapshot, default_authorized_keys_path,
-    install_unattended_in_dir, probe_local_hardware, revoke_peer_ssh_key_in_file,
+    install_unattended_in_dir, probe_local_hardware_cached, revoke_peer_ssh_key_in_file,
     send_wol_magic_packet, unattended_status_in_dir, uninstall_unattended_in_dir, user_home_dir,
     LocalHardwareInfo, PairedPeerView, PairingCodeRecord, RemoteAccessConfig,
     RemoteAccessManager, RemoteConfigPatch, TrafficSummaryRow, TunnelStatus,
@@ -185,9 +185,9 @@ pub fn remote_routes() -> Router<RuntimeAppState> {
         .route("/v1/remote/ssh/authorize-key/{peer_id}", delete(revoke_ssh_key))
 }
 
-fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
+async fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
     let config = state.remote_access.access.config();
-    let hardware = probe_local_hardware();
+    let hardware = probe_local_hardware_cached().await;
     let gateway = state.remote_access.gateway.status(config.gateway_port);
     let active_port = gateway.port;
     let tunnel = state.remote_access.access.tunnel.status(active_port);
@@ -232,6 +232,24 @@ fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
     }
 }
 
+/// Automatically resumes the single-port home remote access gateway on daemon startup
+/// whenever the user previously enabled it (e.g., unattended reboot recovery).
+pub fn spawn_gateway_autostart_if_enabled(state: RuntimeAppState) {
+    let cfg = state.remote_access.access.config();
+    if !cfg.gateway_enabled {
+        return;
+    }
+    let access = Arc::clone(&state.remote_access.access);
+    let gw = Arc::clone(&state.remote_access.gateway);
+    let bind_host = cfg.gateway_bind_host;
+    let port = cfg.gateway_port;
+    tokio::spawn(async move {
+        if let Err(err) = gw.start(access, state, &bind_host, port).await {
+            tracing::warn!("remote gateway autostart failed on {bind_host}:{port}: {err}");
+        }
+    });
+}
+
 fn spawn_relay_presence_sync(state: RuntimeAppState) {
     let cfg = state.remote_access.access.config();
     let relay_base = cfg
@@ -269,7 +287,7 @@ fn spawn_relay_presence_sync(state: RuntimeAppState) {
 }
 
 async fn get_overview(State(state): State<RuntimeAppState>) -> impl IntoResponse {
-    Json(build_overview(&state))
+    Json(build_overview(&state).await)
 }
 
 async fn update_config(
@@ -295,7 +313,7 @@ async fn update_config(
                 state.remote_access.kill_all_terminals();
             }
             spawn_relay_presence_sync(state.clone());
-            Json(build_overview(&state)).into_response()
+            Json(build_overview(&state).await).into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
     }
@@ -325,7 +343,7 @@ async fn start_gateway(
         .start(Arc::clone(&state.remote_access.access), state.clone(), &bind_host, port)
         .await
     {
-        Ok(_gw) => Json(build_overview(&state)).into_response(),
+        Ok(_gw) => Json(build_overview(&state).await).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
     }
 }
@@ -335,7 +353,7 @@ async fn stop_gateway(State(state): State<RuntimeAppState>) -> impl IntoResponse
     state.remote_access.access.tunnel.stop();
     let _ = state.remote_access.access.set_gateway_enabled(false);
     state.remote_access.kill_all_terminals();
-    Json(build_overview(&state))
+    Json(build_overview(&state).await)
 }
 
 async fn issue_pair_code(State(state): State<RuntimeAppState>) -> impl IntoResponse {
@@ -529,19 +547,32 @@ pub(crate) async fn remote_terminal_ws(
     State(state): State<RuntimeAppState>,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
-    let cfg = state.remote_access.access.config();
-    if !cfg.remote_control_enabled || !cfg.remote_terminal_enabled {
+    remote_terminal_ws_with_transport(state, ws, "lan").await
+}
+
+pub(crate) async fn remote_terminal_ws_with_transport(
+    state: RuntimeAppState,
+    ws: WebSocketUpgrade,
+    transport: &'static str,
+) -> impl IntoResponse {
+    if !state.remote_access.access.is_remote_control_enabled_fast()
+        || !state.remote_access.access.is_remote_terminal_enabled_fast()
+    {
         return (
             StatusCode::FORBIDDEN,
             Json(json!({ "error": "REMOTE_TERMINAL_DISABLED" })),
         )
             .into_response();
     }
-    ws.on_upgrade(move |socket| handle_remote_terminal(state, socket))
+    ws.on_upgrade(move |socket| handle_remote_terminal(state, socket, transport))
         .into_response()
 }
 
-async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
+async fn handle_remote_terminal(
+    state: RuntimeAppState,
+    socket: WebSocket,
+    transport: &'static str,
+) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let mut kill_rx = state.remote_access.subscribe_terminal_kill();
     let telemetry = Arc::clone(&state.remote_access.access.telemetry);
@@ -593,7 +624,7 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
                 if n == 0 {
                     break;
                 }
-                tel.record("lan", n as u64, 0);
+                tel.record(transport, n as u64, 0);
                 let text = String::from_utf8_lossy(&buf[..n]).into_owned();
                 if tx.send(json!({ "type": "output", "data": text }).to_string()).is_err() {
                     break;
@@ -610,7 +641,7 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
                 if n == 0 {
                     break;
                 }
-                tel.record("lan", n as u64, 0);
+                tel.record(transport, n as u64, 0);
                 let text = String::from_utf8_lossy(&buf[..n]).into_owned();
                 if tx.send(json!({ "type": "output", "data": text }).to_string()).is_err() {
                     break;
@@ -672,7 +703,7 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
                                         .into(),
                                 ))
                                 .await;
-                            telemetry.record("lan", 0, data_str.len() as u64);
+                            telemetry.record(transport, 0, data_str.len() as u64);
                             if stdin.write_all(data_str.as_bytes()).await.is_err() {
                                 break;
                             }

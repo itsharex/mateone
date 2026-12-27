@@ -3880,5 +3880,6 @@
   "remote.power.shutdown": "关机",
   "remote.power.confirmPrompt": "确认要执行「{action}」吗？可先选择安全演练仅校验指令。",
   "remote.power.dryRunBtn": "安全演练 (Dry-run)",
-  "remote.power.confirmExecuteBtn": "确认执行"
+  "remote.power.confirmExecuteBtn": "确认执行",
+  "remote.gate.rateLimited": "尝试次数过多，请 1 分钟后再试"
 }

@@ -76,9 +76,11 @@ export function RemoteUnlockGate({ children }: { children: ReactNode }) {
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         setError(
-          err.error === 'INVALID_OR_EXPIRED_PAIR_CODE'
-            ? t('remote.gate.invalidCode')
-            : t('remote.gate.invalidToken'),
+          res.status === 429 || err.error === 'RATE_LIMITED'
+            ? t('remote.gate.rateLimited')
+            : err.error === 'INVALID_OR_EXPIRED_PAIR_CODE'
+              ? t('remote.gate.invalidCode')
+              : t('remote.gate.invalidToken'),
         );
         return;
       }

@@ -32,6 +32,7 @@ pub mod quick_commands;
 pub mod registry;
 pub mod remote_access;
 pub mod remote_gateway;
+pub mod remote_platform;
 pub mod rope;
 pub mod server;
 pub mod server_collab;

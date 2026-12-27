@@ -114,6 +114,9 @@ async fn main() {
             init_tracing();
             let runtime_state = RuntimeAppState::new();
             runtime_state.active_cli_turns.spawn_pool_reaper();
+            mateone_agent_runtime::server_remote::spawn_gateway_autostart_if_enabled(
+                runtime_state.clone(),
+            );
             let shutdown_turns = runtime_state.active_cli_turns.clone();
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let _scheduler_handle =
@@ -176,6 +179,9 @@ async fn main() {
             init_tracing();
             let runtime_state = RuntimeAppState::new();
             runtime_state.active_cli_turns.spawn_pool_reaper();
+            mateone_agent_runtime::server_remote::spawn_gateway_autostart_if_enabled(
+                runtime_state.clone(),
+            );
 
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let _scheduler_handle =
@@ -228,6 +234,9 @@ async fn main() {
             init_tracing();
             let runtime_state = RuntimeAppState::new();
             runtime_state.active_cli_turns.spawn_pool_reaper();
+            mateone_agent_runtime::server_remote::spawn_gateway_autostart_if_enabled(
+                runtime_state.clone(),
+            );
 
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let _scheduler_handle =

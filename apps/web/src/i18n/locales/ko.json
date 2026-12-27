@@ -3880,5 +3880,6 @@
   "remote.power.shutdown": "Shut Down",
   "remote.power.confirmPrompt": "Confirm action '{action}'? You can dry-run first to validate.",
   "remote.power.dryRunBtn": "Dry-run",
-  "remote.power.confirmExecuteBtn": "Confirm & Execute"
+  "remote.power.confirmExecuteBtn": "Confirm & Execute",
+  "remote.gate.rateLimited": "시도 횟수가 너무 많습니다. 1분 후 다시 시도하세요."
 }

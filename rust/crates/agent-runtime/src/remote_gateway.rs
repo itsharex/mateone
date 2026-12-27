@@ -1,10 +1,12 @@
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::{
-    body::Body,
-    extract::{Path as AxumPath, Query, State},
+    body::{Body, Bytes},
+    extract::{ConnectInfo, Path as AxumPath, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -15,13 +17,15 @@ use mateone_collections::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
+use tokio_stream::wrappers::ReceiverStream;
 
 use crate::remote_access::{PairedPeerView, RemoteAccessManager};
 use crate::server::RuntimeAppState;
 
 const SESSION_COOKIE_NAME: &str = "mateone_remote_session";
-const MAX_PROXY_REQ_BYTES: usize = 50 * 1024 * 1024;
+const MAX_PROXY_REQ_BYTES: u64 = 50 * 1024 * 1024;
+const REQ_STREAM_CHANNEL_CAP: usize = 8;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,7 +41,7 @@ struct GatewayInnerState {
     access: Arc<RemoteAccessManager>,
     runtime_state: RuntimeAppState,
     http: reqwest::Client,
-    web_dir: Option<Arc<PathBuf>>,
+    canonical_web_dir: Option<Arc<PathBuf>>,
     bridge_port: u16,
     runtime_port: u16,
     relay_port: u16,
@@ -101,16 +105,13 @@ impl RemoteGatewayManager {
             .map_err(|e| format!("local_addr failed: {e}"))?;
 
         let web_dir = resolve_web_dist_dir();
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .map_err(|e| format!("build proxy client failed: {e}"))?;
+        let http = build_tuned_proxy_client()?;
 
         let inner = GatewayInnerState {
             access: Arc::clone(&access),
             runtime_state,
             http,
-            web_dir: web_dir.clone().map(Arc::new),
+            canonical_web_dir: web_dir.clone().map(Arc::new),
             bridge_port: env_port("MATEONE_BRIDGE_PORT", 8081),
             runtime_port: env_port("MATEONE_RUNTIME_PORT", 8082),
             relay_port: env_port("MATEONE_RELAY_PORT", 8083),
@@ -125,20 +126,21 @@ impl RemoteGatewayManager {
         *self.web_dir.write() = web_dir;
         let _ = access.set_gateway_enabled(true);
 
-        let running_addr_ref = self.running_addr.read().clone();
         tracing::info!("mateone remote gateway listening on http://{local_addr}");
-        let _ = running_addr_ref;
 
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router)
-                .with_graceful_shutdown(async move {
-                    while !*rx.borrow() {
-                        if rx.changed().await.is_err() {
-                            break;
-                        }
+            let _ = axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                while !*rx.borrow() {
+                    if rx.changed().await.is_err() {
+                        break;
                     }
-                })
-                .await;
+                }
+            })
+            .await;
         });
 
         Ok(self.status(local_addr.port()))
@@ -159,6 +161,16 @@ impl Drop for RemoteGatewayManager {
             let _ = tx.send(true);
         }
     }
+}
+
+fn build_tuned_proxy_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .tcp_nodelay(true)
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|e| format!("build proxy client failed: {e}"))
 }
 
 fn env_port(key: &str, default: u16) -> u16 {
@@ -285,7 +297,7 @@ fn detect_transport(headers: &HeaderMap) -> &'static str {
     }
 }
 
-fn detect_remote_ip(headers: &HeaderMap) -> String {
+fn detect_remote_ip(headers: &HeaderMap, peer_addr: SocketAddr) -> String {
     for name in ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"] {
         if let Some(val) = headers.get(name).and_then(|v| v.to_str().ok()) {
             let first = val.split(',').next().unwrap_or("").trim();
@@ -294,7 +306,7 @@ fn detect_remote_ip(headers: &HeaderMap) -> String {
             }
         }
     }
-    "lan-peer".to_string()
+    peer_addr.ip().to_string()
 }
 
 fn authenticate_request(
@@ -317,7 +329,7 @@ fn authenticate_request(
         )
             .into_response());
     };
-    if !access.config().remote_control_enabled {
+    if !access.is_remote_control_enabled_fast() {
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!({ "error": "REMOTE_CONTROL_DISABLED", "message": "Remote control is paused on host" })),
@@ -327,7 +339,10 @@ fn authenticate_request(
     Ok((peer, transport))
 }
 
-async fn gw_auth_status(State(state): State<GatewayInnerState>, headers: HeaderMap) -> impl IntoResponse {
+async fn gw_auth_status(
+    State(state): State<GatewayInnerState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let cfg = state.access.config();
     let transport = detect_transport(&headers);
     let peer = extract_request_token(&headers, None)
@@ -346,11 +361,12 @@ async fn gw_auth_status(State(state): State<GatewayInnerState>, headers: HeaderM
 
 async fn gw_auth_claim(
     State(state): State<GatewayInnerState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<ClaimBody>,
 ) -> Response {
     let transport = detect_transport(&headers);
-    let remote_ip = detect_remote_ip(&headers);
+    let remote_ip = detect_remote_ip(&headers, peer_addr);
     match state.access.claim_auth(
         body.code.as_deref(),
         body.access_token.as_deref(),
@@ -377,6 +393,11 @@ async fn gw_auth_claim(
             }
             resp
         }
+        Err(code) if code == "RATE_LIMITED" => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": code, "message": "Too many failed pairing attempts. Please retry shortly." })),
+        )
+            .into_response(),
         Err(code) => (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": code, "message": "Invalid pairing code or access token" })),
@@ -419,10 +440,11 @@ async fn gw_remote_terminal_ws(
     uri: Uri,
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Response {
-    if let Err(resp) = authenticate_request(&state.access, &headers, uri.query()) {
-        return resp;
-    }
-    crate::server_remote::remote_terminal_ws(State(state.runtime_state), ws)
+    let (_peer, transport) = match authenticate_request(&state.access, &headers, uri.query()) {
+        Ok(ok) => ok,
+        Err(resp) => return resp,
+    };
+    crate::server_remote::remote_terminal_ws_with_transport(state.runtime_state, ws, transport)
         .await
         .into_response()
 }
@@ -470,10 +492,22 @@ async fn proxy_to_local(
     req: Request<Body>,
 ) -> Response {
     let query = req.uri().query().map(str::to_string);
-    let (_peer, transport) = match authenticate_request(&state.access, req.headers(), query.as_deref()) {
-        Ok(ok) => ok,
-        Err(resp) => return resp,
-    };
+    let (_peer, transport) =
+        match authenticate_request(&state.access, req.headers(), query.as_deref()) {
+            Ok(ok) => ok,
+            Err(resp) => return resp,
+        };
+
+    if let Some(cl) = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+    {
+        if cl > MAX_PROXY_REQ_BYTES {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").into_response();
+        }
+    }
 
     let clean_path = path.trim_start_matches('/');
     let target = match &query {
@@ -485,13 +519,9 @@ async fn proxy_to_local(
         Ok(m) => m,
         Err(_) => return (StatusCode::BAD_REQUEST, "Invalid HTTP method").into_response(),
     };
-    let req_headers = req.headers().clone();
-    let req_body_bytes = match axum::body::to_bytes(req.into_body(), MAX_PROXY_REQ_BYTES).await {
-        Ok(b) => b,
-        Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").into_response(),
-    };
-    let rx_len = req_body_bytes.len() as u64;
 
+    let req_headers = req.headers().clone();
+    let has_body = !matches!(method, reqwest::Method::GET | reqwest::Method::HEAD);
     let mut out_req = state.http.request(method, &target);
     for (name, val) in &req_headers {
         let lower = name.as_str().to_ascii_lowercase();
@@ -503,8 +533,42 @@ async fn proxy_to_local(
         }
         out_req = out_req.header(name.as_str(), val.as_bytes());
     }
-    if !req_body_bytes.is_empty() {
-        out_req = out_req.body(req_body_bytes);
+
+    if has_body {
+        // Zero-buffering streaming request forwarder with lock-free RX accounting and 50 MiB cap.
+        let mut data_stream = req.into_body().into_data_stream();
+        let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(REQ_STREAM_CHANNEL_CAP);
+        let access_rx = Arc::clone(&state.access);
+        let total_rx = Arc::new(AtomicU64::new(0));
+        tokio::spawn(async move {
+            while let Some(chunk) = data_stream.next().await {
+                match chunk {
+                    Ok(bytes) => {
+                        let new_total =
+                            total_rx.fetch_add(bytes.len() as u64, Ordering::Relaxed)
+                                + bytes.len() as u64;
+                        if new_total > MAX_PROXY_REQ_BYTES {
+                            let _ = tx
+                                .send(Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    "request body exceeds 50 MiB limit",
+                                )))
+                                .await;
+                            break;
+                        }
+                        access_rx.telemetry.record(transport, 0, bytes.len() as u64);
+                        if tx.send(Ok(bytes)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(std::io::Error::other(e.to_string()))).await;
+                        break;
+                    }
+                }
+            }
+        });
+        out_req = out_req.body(reqwest::Body::wrap_stream(ReceiverStream::new(rx)));
     }
 
     let upstream = match out_req.send().await {
@@ -538,7 +602,6 @@ async fn proxy_to_local(
     builder = builder.header("x-accel-buffering", "no");
 
     let access_ref = Arc::clone(&state.access);
-    access_ref.telemetry.record(transport, 0, rx_len);
     let byte_stream = upstream.bytes_stream().map(move |chunk| {
         if let Ok(ref b) = chunk {
             access_ref.telemetry.record(transport, b.len() as u64, 0);
@@ -575,7 +638,7 @@ fn mime_for_path(path: &Path) -> &'static str {
     }
 }
 
-fn resolve_safe_asset(root: &Path, request_path: &str) -> Result<Option<PathBuf>, StatusCode> {
+fn resolve_safe_asset(canonical_root: &Path, request_path: &str) -> Result<Option<PathBuf>, StatusCode> {
     let trimmed = request_path.split('?').next().unwrap_or("");
     let lower = trimmed.to_ascii_lowercase();
     if trimmed.contains('\0')
@@ -588,13 +651,13 @@ fn resolve_safe_asset(root: &Path, request_path: &str) -> Result<Option<PathBuf>
     }
     let rel_str = trimmed.trim_start_matches('/');
     for comp in Path::new(rel_str).components() {
-        if matches!(comp, Component::ParentDir | Component::RootDir | Component::Prefix(_)) {
+        if matches!(
+            comp,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        ) {
             return Err(StatusCode::FORBIDDEN);
         }
     }
-    let Ok(canonical_root) = std::fs::canonicalize(root) else {
-        return Ok(None);
-    };
     let candidate = if rel_str.is_empty() {
         canonical_root.join("index.html")
     } else {
@@ -606,7 +669,7 @@ fn resolve_safe_asset(root: &Path, request_path: &str) -> Result<Option<PathBuf>
     let Ok(canonical_target) = std::fs::canonicalize(&candidate) else {
         return Ok(None);
     };
-    if !canonical_target.starts_with(&canonical_root) {
+    if !canonical_target.starts_with(canonical_root) {
         return Err(StatusCode::FORBIDDEN);
     }
     if canonical_target.is_dir() {
@@ -614,6 +677,17 @@ fn resolve_safe_asset(root: &Path, request_path: &str) -> Result<Option<PathBuf>
         return Ok(index.is_file().then_some(index));
     }
     Ok(Some(canonical_target))
+}
+
+fn weak_etag_from_meta(meta: &std::fs::Metadata) -> String {
+    let len = meta.len();
+    let nanos = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("W/\"{len:x}-{nanos:x}\"")
 }
 
 fn inject_gateway_boot_hint(bytes: Vec<u8>, device_id: &str, device_name: &str) -> Vec<u8> {
@@ -644,7 +718,7 @@ async fn serve_gateway_static(
     if method != Method::GET && method != Method::HEAD {
         return (StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed").into_response();
     }
-    let Some(root) = state.web_dir.as_ref() else {
+    let Some(root) = state.canonical_web_dir.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "MateOne web dist not built yet. Run npm --prefix apps/web run build.",
@@ -662,10 +736,35 @@ async fn serve_gateway_static(
         }
         Err(st) => return (st, "Forbidden").into_response(),
     };
+    let is_index = asset.file_name().is_some_and(|n| n == "index.html");
+    let etag = if !is_index {
+        tokio::fs::metadata(&asset)
+            .await
+            .ok()
+            .map(|m| weak_etag_from_meta(&m))
+    } else {
+        None
+    };
+
+    if let Some(ref tag) = etag {
+        if req
+            .headers()
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim() == tag.as_str())
+        {
+            return Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(header::ETAG, tag.as_str())
+                .header(header::CACHE_CONTROL, "public, max-age=3600")
+                .body(Body::empty())
+                .unwrap_or_else(|_| StatusCode::NOT_MODIFIED.into_response());
+        }
+    }
+
     let Ok(raw) = tokio::fs::read(&asset).await else {
         return (StatusCode::NOT_FOUND, "File not found").into_response();
     };
-    let is_index = asset.file_name().is_some_and(|n| n == "index.html");
     let body_bytes = if is_index {
         let cfg = state.access.config();
         inject_gateway_boot_hint(raw, &cfg.device_id, &cfg.device_name)
@@ -679,12 +778,23 @@ async fn serve_gateway_static(
     } else {
         Body::from(body_bytes)
     };
-    Response::builder()
+    let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, ct)
         .header(header::CONTENT_LENGTH, len)
-        .header(header::CACHE_CONTROL, if is_index { "no-cache" } else { "public, max-age=3600" })
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CACHE_CONTROL,
+            if is_index {
+                "no-cache"
+            } else {
+                "public, max-age=3600"
+            },
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if let Some(tag) = etag {
+        builder = builder.header(header::ETAG, tag);
+    }
+    builder
         .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
@@ -693,6 +803,7 @@ async fn serve_gateway_static(
 mod tests {
     use super::*;
     use crate::remote_access::RemoteConfigPatch;
+    use std::time::Instant;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn raw_http(addr: SocketAddr, req: &str) -> String {
@@ -703,9 +814,35 @@ mod tests {
         String::from_utf8_lossy(&buf).into_owned()
     }
 
+    fn setup_inner(
+        dir: &Path,
+        mock_port: u16,
+        web_dir: Option<PathBuf>,
+    ) -> (Arc<RemoteAccessManager>, GatewayInnerState) {
+        let access = Arc::new(RemoteAccessManager::open_at(dir.join("remote-access.json")));
+        access
+            .update_config(RemoteConfigPatch {
+                remote_control_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let inner = GatewayInnerState {
+            access: Arc::clone(&access),
+            runtime_state: RuntimeAppState::with_local_store(Arc::new(
+                crate::local_store::LocalWorkspaceStore::open_at(dir.join("local.json")),
+            )),
+            http: build_tuned_proxy_client().unwrap(),
+            canonical_web_dir: web_dir.map(Arc::new),
+            bridge_port: mock_port,
+            runtime_port: mock_port,
+            relay_port: mock_port,
+            mcp_port: mock_port,
+        };
+        (access, inner)
+    }
+
     #[tokio::test]
     async fn gateway_enforces_pair_code_control_toggle_and_revocation() {
-        // Tiny mock upstream returning 200 OK JSON
         let mock_app = Router::new().route("/ping", get(|| async { Json(json!({"pong": true})) }));
         let mock_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mock_port = mock_l.local_addr().unwrap().port();
@@ -715,38 +852,22 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("mateone_gw_test_{}", uuid::Uuid::new_v4().simple()));
         let _ = std::fs::create_dir_all(&dir);
-        let access = Arc::new(RemoteAccessManager::open_at(dir.join("remote-access.json")));
-        access
-            .update_config(RemoteConfigPatch {
-                remote_control_enabled: Some(true),
-                ..Default::default()
-            })
-            .unwrap();
+        let (access, inner) = setup_inner(&dir, mock_port, None);
         let pair = access.issue_fresh_pair_code();
 
-        let inner = GatewayInnerState {
-            access: Arc::clone(&access),
-            runtime_state: RuntimeAppState::with_local_store(Arc::new(
-                crate::local_store::LocalWorkspaceStore::open_at(dir.join("local.json")),
-            )),
-            http: reqwest::Client::builder().no_proxy().build().unwrap(),
-            web_dir: None,
-            bridge_port: mock_port,
-            runtime_port: mock_port,
-            relay_port: mock_port,
-            mcp_port: mock_port,
-        };
         let gw_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let gw_addr = gw_l.local_addr().unwrap();
         let gw_srv = tokio::spawn(async move {
-            let _ = axum::serve(gw_l, build_gateway_router(inner)).await;
+            let _ = axum::serve(
+                gw_l,
+                build_gateway_router(inner).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
         });
 
-        // 1. Unauthenticated proxied request -> 401
         let r1 = raw_http(gw_addr, "GET /_gw/runtime/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").await;
         assert!(r1.starts_with("HTTP/1.1 401"), "expected 401 got {r1}");
 
-        // 2. Claim 6-digit pair code
         let body = format!(r#"{{"code":"{}","deviceName":"QA-Phone","platform":"ios"}}"#, pair.code);
         let claim_req = format!(
             "POST /_gw/auth/claim HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -754,13 +875,14 @@ mod tests {
         );
         let r2 = raw_http(gw_addr, &claim_req).await;
         assert!(r2.starts_with("HTTP/1.1 200"), "expected 200 got {r2}");
+        // Verify ConnectInfo captured real IP 127.0.0.1 instead of placeholder "lan-peer"
+        assert!(r2.contains("\"remoteIp\":\"127.0.0.1\""), "expected real IP in {r2}");
         let cookie_line = r2
             .lines()
             .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
             .unwrap();
         let cookie_kv = cookie_line.split(':').nth(1).unwrap().trim().split(';').next().unwrap();
 
-        // 3. Authenticated proxied request -> 200 + traffic recorded
         let authed_req = format!(
             "GET /_gw/runtime/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: {cookie_kv}\r\nConnection: close\r\n\r\n"
         );
@@ -769,7 +891,6 @@ mod tests {
         assert!(r3.contains("\"pong\":true"));
         assert!(!access.telemetry.summarize("5m").is_empty());
 
-        // 4. Disable remote_control_enabled -> immediate 403
         access
             .update_config(RemoteConfigPatch {
                 remote_control_enabled: Some(false),
@@ -779,7 +900,6 @@ mod tests {
         let r4 = raw_http(gw_addr, &authed_req).await;
         assert!(r4.starts_with("HTTP/1.1 403"), "expected 403 got {r4}");
 
-        // 5. Re-enable and revoke peer -> immediate 401
         access
             .update_config(RemoteConfigPatch {
                 remote_control_enabled: Some(true),
@@ -790,6 +910,137 @@ mod tests {
         assert!(access.revoke_peer(&peer_id).unwrap());
         let r5 = raw_http(gw_addr, &authed_req).await;
         assert!(r5.starts_with("HTTP/1.1 401"), "expected 401 got {r5}");
+
+        gw_srv.abort();
+        mock_srv.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn gateway_rate_limits_pairing_brute_force_and_serves_etag_304() {
+        let dir = std::env::temp_dir().join(format!("mateone_gw_rl_{}", uuid::Uuid::new_v4().simple()));
+        let web = dir.join("web");
+        std::fs::create_dir_all(web.join("assets")).unwrap();
+        std::fs::write(web.join("index.html"), "<html><head></head><body>ok</body></html>").unwrap();
+        std::fs::write(web.join("assets").join("app.js"), "console.log('fast');").unwrap();
+
+        let (access, inner) = setup_inner(&dir, 9, Some(std::fs::canonicalize(&web).unwrap()));
+        let _ = access.issue_fresh_pair_code();
+        let gw_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gw_addr = gw_l.local_addr().unwrap();
+        let gw_srv = tokio::spawn(async move {
+            let _ = axum::serve(
+                gw_l,
+                build_gateway_router(inner).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+
+        let bad_body = r#"{"code":"000000","deviceName":"Brute"}"#;
+        let bad_req = format!(
+            "POST /_gw/auth/claim HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bad_body}",
+            bad_body.len()
+        );
+        for _ in 0..10 {
+            let r = raw_http(gw_addr, &bad_req).await;
+            assert!(r.starts_with("HTTP/1.1 401"), "expected 401 got {r}");
+        }
+        let r_limited = raw_http(gw_addr, &bad_req).await;
+        assert!(r_limited.starts_with("HTTP/1.1 429"), "expected 429 got {r_limited}");
+
+        // Static ETag + 304 check
+        let a1 = raw_http(gw_addr, "GET /assets/app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").await;
+        assert!(a1.starts_with("HTTP/1.1 200"));
+        let etag = a1
+            .lines()
+            .find(|l| l.to_ascii_lowercase().starts_with("etag:"))
+            .unwrap()
+            .split_once(':')
+            .unwrap()
+            .1
+            .trim();
+        let a2 = raw_http(
+            gw_addr,
+            &format!("GET /assets/app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nIf-None-Match: {etag}\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        assert!(a2.starts_with("HTTP/1.1 304"), "expected 304 got {a2}");
+
+        gw_srv.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn gateway_handles_1000_concurrent_requests_with_lock_free_telemetry() {
+        let mock_app = Router::new().route("/ping", get(|| async { Json(json!({"pong": true})) }));
+        let mock_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mock_port = mock_l.local_addr().unwrap().port();
+        let mock_srv = tokio::spawn(async move {
+            let _ = axum::serve(mock_l, mock_app).await;
+        });
+
+        let dir = std::env::temp_dir().join(format!("mateone_gw_bench_{}", uuid::Uuid::new_v4().simple()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (access, inner) = setup_inner(&dir, mock_port, None);
+        let code = access.issue_fresh_pair_code();
+        let session = access
+            .claim_auth(Some(&code.code), None, "Bench", "macos", "127.0.0.1", "lan")
+            .unwrap()
+            .session_token;
+
+        let gw_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gw_addr = gw_l.local_addr().unwrap();
+        let gw_srv = tokio::spawn(async move {
+            let _ = axum::serve(
+                gw_l,
+                build_gateway_router(inner).into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+
+        let client = build_tuned_proxy_client().unwrap();
+        let url = format!("http://{gw_addr}/_gw/runtime/ping");
+        let cookie = format!("{SESSION_COOKIE_NAME}={session}");
+        let start = Instant::now();
+        let total_reqs: usize = 1000;
+        let concurrency: usize = 40;
+        let per_worker = total_reqs / concurrency;
+
+        let mut handles = Vec::with_capacity(concurrency);
+        for _ in 0..concurrency {
+            let c = client.clone();
+            let u = url.clone();
+            let ck = cookie.clone();
+            handles.push(tokio::spawn(async move {
+                let mut ok = 0usize;
+                for _ in 0..per_worker {
+                    let resp = c.get(&u).header("Cookie", &ck).send().await.unwrap();
+                    if resp.status() == reqwest::StatusCode::OK {
+                        let _ = resp.bytes().await.unwrap();
+                        ok += 1;
+                    }
+                }
+                ok
+            }));
+        }
+        let mut succeeded = 0usize;
+        for h in handles {
+            succeeded += h.await.unwrap();
+        }
+        let elapsed = start.elapsed();
+        let rps = (succeeded as f64) / elapsed.as_secs_f64();
+        let avg_ms = (elapsed.as_secs_f64() * 1000.0) / (succeeded as f64);
+        assert_eq!(succeeded, total_reqs);
+        let summary = access.telemetry.summarize("5m");
+        assert_eq!(summary[0].transport, "lan");
+        assert_eq!(summary[0].tx_bytes, (total_reqs as u64) * 13); // "{\"pong\":true}".len() == 13
+        println!(
+            "[BENCH] {total_reqs} proxied reqs in {:.2}ms ({:.0} req/s, avg {:.3}ms/req), exact tx={}B",
+            elapsed.as_secs_f64() * 1000.0,
+            rps,
+            avg_ms,
+            summary[0].tx_bytes
+        );
 
         gw_srv.abort();
         mock_srv.abort();
