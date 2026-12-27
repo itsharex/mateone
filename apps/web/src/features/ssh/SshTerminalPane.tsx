@@ -6,7 +6,12 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { ChevronDown, ChevronUp, FolderTree, Search, ShieldAlert, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { base64ToUtf8, sshTransport } from './sshTransport';
+import {
+  MAX_BYTES_PER_FRAME,
+  MAX_PENDING_RENDER_BYTES,
+  trimPendingByteQueue,
+} from './sshPerfUtils';
+import { base64ToBytes, sshTransport } from './sshTransport';
 import { detectClientShortcuts } from './sshTypes';
 
 export interface SshTerminalPaneProps {
@@ -27,6 +32,7 @@ export function SshTerminalPane({
   const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement>(null);
   const searchAddonRef = useRef<SearchAddon | null>(null);
+  const webglRef = useRef<WebglAddon | null>(null);
   const ptyRef = useRef<{
     sendInput: (text: string) => void;
     resize: (cols: number, rows: number) => void;
@@ -41,6 +47,7 @@ export function SshTerminalPane({
   const [searchQuery, setSearchQuery] = useState('');
   const [quickCmd, setQuickCmd] = useState('');
   const [rendererMode, setRendererMode] = useState<'webgl' | 'canvas'>('canvas');
+  const [droppedCount, setDroppedCount] = useState(0);
   const shortcuts = detectClientShortcuts();
 
   useEffect(() => {
@@ -74,10 +81,22 @@ export function SshTerminalPane({
 
     try {
       const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
+      webgl.onContextLoss(() => {
+        try {
+          webgl.dispose();
+        } catch {
+          // ignore already disposed context
+        }
+        if (webglRef.current === webgl) {
+          webglRef.current = null;
+        }
+        setRendererMode('canvas');
+      });
       term.loadAddon(webgl);
+      webglRef.current = webgl;
       setRendererMode('webgl');
     } catch {
+      webglRef.current = null;
       setRendererMode('canvas');
     }
 
@@ -88,6 +107,55 @@ export function SshTerminalPane({
     }
 
     let cancelled = false;
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    const pendingChunks: Uint8Array[] = [];
+    let pendingBytes = 0;
+    let rafId: number | null = null;
+    let localDropped = 0;
+    let lastReportedDropped = 0;
+
+    const flushFrame = () => {
+      rafId = null;
+      if (cancelled || pendingChunks.length === 0) return;
+
+      const textParts: string[] = [];
+      let drained = 0;
+      while (pendingChunks.length > 0 && drained < MAX_BYTES_PER_FRAME) {
+        const chunk = pendingChunks[0];
+        if (drained > 0 && drained + chunk.byteLength > MAX_BYTES_PER_FRAME) {
+          break;
+        }
+        pendingChunks.shift();
+        pendingBytes -= chunk.byteLength;
+        drained += chunk.byteLength;
+        textParts.push(decoder.decode(chunk, { stream: true }));
+      }
+      if (textParts.length > 0) {
+        term.write(textParts.join(''));
+      }
+      if (pendingChunks.length > 0) {
+        rafId = window.requestAnimationFrame(flushFrame);
+      }
+    };
+
+    const enqueueChunk = (bytes: Uint8Array, backendDropped = 0) => {
+      pendingChunks.push(bytes);
+      pendingBytes += bytes.byteLength;
+      if (pendingBytes > MAX_PENDING_RENDER_BYTES) {
+        const trimmed = trimPendingByteQueue(pendingChunks, pendingBytes, MAX_PENDING_RENDER_BYTES);
+        pendingBytes = trimmed.totalBytes;
+        localDropped += trimmed.droppedChunks;
+      }
+      const totalDropped = localDropped + backendDropped;
+      if (totalDropped !== lastReportedDropped) {
+        lastReportedDropped = totalDropped;
+        setDroppedCount(totalDropped);
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushFrame);
+      }
+    };
+
     void sshTransport
       .openPtyStream({
         hostId,
@@ -97,7 +165,8 @@ export function SshTerminalPane({
         onBatch: (batch) => {
           if (cancelled) return;
           try {
-            term.write(base64ToUtf8(batch.dataBase64));
+            const raw = base64ToBytes(batch.dataBase64);
+            enqueueChunk(raw, batch.droppedChunks ?? 0);
           } catch {
             // ignore bad base64 chunk
           }
@@ -171,6 +240,9 @@ export function SshTerminalPane({
 
     return () => {
       cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      pendingChunks.length = 0;
+      pendingBytes = 0;
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       ro.disconnect();
       el.removeEventListener('contextmenu', handleContextMenu);
@@ -180,6 +252,14 @@ export function SshTerminalPane({
       ptyRef.current?.close();
       ptyRef.current = null;
       searchAddonRef.current = null;
+      if (webglRef.current) {
+        try {
+          webglRef.current.dispose();
+        } catch {
+          // ignore
+        }
+        webglRef.current = null;
+      }
       term.dispose();
     };
   }, [hostId, loopback, shortcuts.isMac]);
@@ -215,6 +295,11 @@ export function SshTerminalPane({
           {loopback && (
             <span className="hidden shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300 md:inline-flex">
               loopback
+            </span>
+          )}
+          {droppedCount > 0 && (
+            <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+              -{droppedCount}
             </span>
           )}
         </div>

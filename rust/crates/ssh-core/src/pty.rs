@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -100,13 +101,17 @@ impl MicroBatcher {
             return None;
         }
         self.seq = self.seq.saturating_add(1);
-        let data = std::mem::take(&mut self.buf);
+        let data_base64 = B64.encode(&self.buf);
+        self.buf.clear();
+        if self.buf.capacity() > MAX_BATCH_BYTES.saturating_mul(4) {
+            self.buf.shrink_to(MAX_BATCH_BYTES);
+        }
         self.first_push_at = None;
         Some(PtyStreamBatch {
             session_id: self.session_id.clone(),
             seq: self.seq,
             stream: self.stream.clone(),
-            data_base64: B64.encode(data),
+            data_base64,
             timestamp_ms: Utc::now().timestamp_millis(),
             dropped_chunks,
         })
@@ -145,7 +150,7 @@ fn emit_batch(
 }
 
 pub struct PtySessionManager {
-    sessions: RwLock<HashMap<String, ActivePtySession>>,
+    sessions: Arc<RwLock<HashMap<String, ActivePtySession>>>,
     batch_window_ms: u64,
 }
 
@@ -158,7 +163,7 @@ impl Default for PtySessionManager {
 impl PtySessionManager {
     pub fn new(batch_window_ms: u64) -> Self {
         Self {
-            sessions: RwLock::new(HashMap::new()),
+            sessions: Arc::new(RwLock::new(HashMap::new())),
             batch_window_ms: batch_window_ms.clamp(MIN_MICRO_BATCH_MS, MAX_MICRO_BATCH_MS),
         }
     }
@@ -216,6 +221,17 @@ impl PtySessionManager {
         let (tx_stop, mut rx_stop) = watch::channel(false);
         let batch_ms = self.batch_window_ms;
         let sid = session_id.clone();
+        let cleanup_sid = session_id.clone();
+        let sessions_ref = Arc::clone(&self.sessions);
+
+        self.sessions.write().await.insert(
+            session_id,
+            ActivePtySession {
+                meta: meta.clone(),
+                tx_in,
+                tx_stop,
+            },
+        );
 
         tokio::spawn(async move {
             let mut batcher = MicroBatcher::new(sid, "stdout", batch_ms, MAX_BATCH_BYTES);
@@ -224,6 +240,9 @@ impl PtySessionManager {
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
             loop {
+                if tx_out.is_closed() {
+                    break;
+                }
                 tokio::select! {
                     msg = channel.wait() => {
                         match msg {
@@ -269,16 +288,9 @@ impl PtySessionManager {
                 emit_batch(&tx_out, last, &dropped);
             }
             let _ = channel.close().await;
+            sessions_ref.write().await.remove(&cleanup_sid);
         });
 
-        self.sessions.write().await.insert(
-            session_id,
-            ActivePtySession {
-                meta: meta.clone(),
-                tx_in,
-                tx_stop,
-            },
-        );
         Ok((meta, rx_out))
     }
 
@@ -304,6 +316,17 @@ impl PtySessionManager {
         let (tx_stop, mut rx_stop) = watch::channel(false);
         let batch_ms = self.batch_window_ms;
         let sid = session_id.clone();
+        let cleanup_sid = session_id.clone();
+        let sessions_ref = Arc::clone(&self.sessions);
+
+        self.sessions.write().await.insert(
+            session_id,
+            ActivePtySession {
+                meta: meta.clone(),
+                tx_in,
+                tx_stop,
+            },
+        );
 
         tokio::spawn(async move {
             let mut batcher = MicroBatcher::new(sid, "stdout", batch_ms, MAX_BATCH_BYTES);
@@ -316,7 +339,11 @@ impl PtySessionManager {
                 emit_batch(&tx_out, first, &dropped);
             }
             let mut ticker = tokio::time::interval(Duration::from_millis(batch_ms));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                if tx_out.is_closed() {
+                    break;
+                }
                 tokio::select! {
                     inp = rx_in.recv() => {
                         match inp {
@@ -345,16 +372,9 @@ impl PtySessionManager {
             if let Some(last) = batcher.flush(dropped.load(Ordering::Relaxed)) {
                 emit_batch(&tx_out, last, &dropped);
             }
+            sessions_ref.write().await.remove(&cleanup_sid);
         });
 
-        self.sessions.write().await.insert(
-            session_id,
-            ActivePtySession {
-                meta: meta.clone(),
-                tx_in,
-                tx_stop,
-            },
-        );
         (meta, rx_out)
     }
 
@@ -366,9 +386,13 @@ impl PtySessionManager {
             .get(session_id)
             .map(|s| s.tx_in.clone())
             .ok_or_else(|| SshError::SessionNotFound(session_id.to_string()))?;
-        tx.send(PtyInput::Data(data))
-            .await
-            .map_err(|_| SshError::SessionNotFound(session_id.to_string()))
+        match tokio::time::timeout(Duration::from_millis(250), tx.send(PtyInput::Data(data))).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(SshError::SessionNotFound(session_id.to_string())),
+            Err(_) => Err(SshError::ConnectionFailed(
+                "PTY input queue backpressure timeout".to_string(),
+            )),
+        }
     }
 
     pub async fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), SshError> {
@@ -381,12 +405,23 @@ impl PtySessionManager {
             sess.meta.rows = rows.clamp(5, 200);
             (sess.tx_in.clone(), sess.meta.cols, sess.meta.rows)
         };
-        tx.send(PtyInput::Resize {
+        let ev = PtyInput::Resize {
             cols: safe_cols,
             rows: safe_rows,
-        })
-        .await
-        .map_err(|_| SshError::SessionNotFound(session_id.to_string()))
+        };
+        match tx.try_send(ev) {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                Err(SshError::SessionNotFound(session_id.to_string()))
+            }
+            Err(mpsc::error::TrySendError::Full(ev)) => {
+                match tokio::time::timeout(Duration::from_millis(100), tx.send(ev)).await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(_)) => Err(SshError::SessionNotFound(session_id.to_string())),
+                    Err(_) => Ok(()),
+                }
+            }
+        }
     }
 
     pub async fn close(&self, session_id: &str) -> bool {

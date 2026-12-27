@@ -27,8 +27,8 @@ use mateone_ssh_agent_tools::{
     ServiceAction, TailLogsRequest,
 };
 use mateone_ssh_audit::{
-    export_asciicast_v2, list_recordings, load_recording, AuditLedger, AuditQueryFilter,
-    CommandAuditEntry, TerminalRecorder,
+    export_asciicast_v2, list_recordings, load_recording, AsyncRecordingSink, AuditLedger,
+    AuditQueryFilter, CommandAuditEntry,
 };
 use mateone_ssh_core::{
     push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
@@ -318,23 +318,31 @@ async fn handle_pty_ws(
     };
 
     let host_name = state.ssh_ops.assets.get(&host_id).ok().flatten().map(|h| h.name).unwrap_or_else(|| host_id.clone());
-    let recorder = TerminalRecorder::start(&state.ssh_ops.recordings_dir, &meta.session_id, &host_id, &host_name, meta.cols, meta.rows)
-        .ok()
-        .map(Arc::new);
-    let send_recorder = recorder.as_ref().map(Arc::clone);
+    let recorder = AsyncRecordingSink::start(&state.ssh_ops.recordings_dir, &meta.session_id, &host_id, &host_name, meta.cols, meta.rows).ok();
+    let send_recorder = recorder.clone();
     let (mut ws_tx, mut ws_rx) = socket.split();
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<Message>(128);
     let ptys = Arc::clone(&state.ssh_ops.ptys);
     let sid = meta.session_id.clone();
 
+    let writer_task = tokio::spawn(async move {
+        while let Some(msg) = out_rx.recv().await {
+            if ws_tx.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let batch_out_tx = out_tx.clone();
     let send_task = tokio::spawn(async move {
         while let Some(batch) = rx.recv().await {
             if let Some(ref rec) = send_recorder {
                 if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
-                    let _ = rec.record_data(&batch.stream, &bytes);
+                    rec.try_record_data(&batch.stream, bytes);
                 }
             }
             if let Ok(text) = serde_json::to_string(&batch) {
-                if ws_tx.send(Message::Text(text.into())).await.is_err() {
+                if batch_out_tx.send(Message::Text(text.into())).await.is_err() {
                     break;
                 }
             }
@@ -346,12 +354,15 @@ async fn handle_pty_ws(
             Message::Text(txt) => {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&txt) {
                     match val.get("type").and_then(serde_json::Value::as_str) {
+                        Some("ping") => {
+                            let _ = out_tx.try_send(Message::Text(r#"{"type":"pong"}"#.into()));
+                        }
                         Some("resize") => {
                             let c = (val.get("cols").and_then(serde_json::Value::as_u64).unwrap_or(100) as u16).clamp(10, 500);
                             let r = (val.get("rows").and_then(serde_json::Value::as_u64).unwrap_or(30) as u16).clamp(4, 200);
                             let _ = ptys.resize(&sid, c, r).await;
                             if let Some(ref rec) = recorder {
-                                let _ = rec.record_resize(c, r);
+                                rec.try_record_resize(c, r);
                             }
                         }
                         Some("input") => {
@@ -371,9 +382,14 @@ async fn handle_pty_ws(
     }
 
     let _ = ptys.close(&sid).await;
+    drop(out_tx);
     send_task.abort();
-    if let Some(ref rec) = recorder {
-        let _ = rec.finalize();
+    writer_task.abort();
+    if let Some(rec) = recorder {
+        let _ = tokio::task::spawn_blocking(move || {
+            rec.finalize_wait(std::time::Duration::from_secs(2));
+        })
+        .await;
     }
 }
 

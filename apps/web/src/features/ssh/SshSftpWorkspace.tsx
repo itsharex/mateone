@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUp,
   FileCode2,
   Folder,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { UiInput } from '../../components/ui';
 import { useI18n } from '../../i18n';
+import { LARGE_SFTP_FILE_BYTES } from './sshPerfUtils';
 import { sshTransport } from './sshTransport';
 import type { LineEnding, RemoteFileEntry } from './sshTypes';
 
@@ -65,6 +67,7 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
   const [aiPrompt, setAiPrompt] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [largeFileBytes, setLargeFileBytes] = useState<number | null>(null);
 
   const loadDir = useCallback(
     async (target: string) => {
@@ -103,6 +106,7 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
       setActiveFile(file.path);
       setContent(file.content);
       setLineEnding(file.lineEnding);
+      setLargeFileBytes(file.sizeBytes > LARGE_SFTP_FILE_BYTES ? file.sizeBytes : null);
       setStatusMsg(null);
     } catch (e) {
       setStatusMsg(e instanceof Error ? e.message : String(e));
@@ -295,6 +299,15 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
           {lineEnding}
         </button>
       </div>
+
+      {largeFileBytes !== null && (
+        <div className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] text-amber-600 dark:text-amber-300">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            {(largeFileBytes / 1024).toFixed(0)} KiB
+          </span>
+        </div>
+      )}
 
       {/* Script editor */}
       <textarea

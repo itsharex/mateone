@@ -1,4 +1,5 @@
 import { getConnectionConfig } from '../../lib/connection';
+import { base64ToBytes, bytesToBase64 } from './sshPerfUtils';
 import type {
   BatchHostResult,
   CommandAuditEntry,
@@ -37,22 +38,14 @@ function runtimeWsUrl(path: string): string {
 }
 
 export function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    bin += String.fromCharCode(bytes[i]);
-  }
-  return btoa(bin);
+  return bytesToBase64(new TextEncoder().encode(text));
 }
 
 export function base64ToUtf8(b64: string): string {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return new TextDecoder().decode(bytes);
+  return new TextDecoder().decode(base64ToBytes(b64));
 }
+
+export { base64ToBytes };
 
 async function httpJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${runtimeBaseUrl()}${path}`, {

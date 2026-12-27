@@ -13,8 +13,8 @@ use mateone_ssh_agent_tools::{
     ServiceAction, TailLogsRequest,
 };
 use mateone_ssh_audit::{
-    export_asciicast_v2, list_recordings, load_recording, AuditLedger, AuditQueryFilter,
-    CommandAuditEntry, RecordingPlayback, SessionRecordingMeta, TerminalRecorder,
+    export_asciicast_v2, list_recordings, load_recording, AsyncRecordingSink, AuditLedger,
+    AuditQueryFilter, CommandAuditEntry, RecordingPlayback, SessionRecordingMeta,
 };
 use mateone_ssh_core::{
     push_and_exec_script, sftp_list_dir, sftp_mkdir, sftp_read_text, sftp_remove, sftp_write_text,
@@ -218,7 +218,7 @@ pub async fn ssh_pty_open(
         .flatten()
         .map(|h| h.name)
         .unwrap_or_else(|| host_id.clone());
-    let recorder = TerminalRecorder::start(
+    let recorder = AsyncRecordingSink::start(
         &state.recordings_dir,
         &meta.session_id,
         &host_id,
@@ -232,15 +232,18 @@ pub async fn ssh_pty_open(
         while let Some(batch) = rx.recv().await {
             if let Some(ref rec) = recorder {
                 if let Ok(bytes) = B64.decode(batch.data_base64.as_bytes()) {
-                    let _ = rec.record_data(&batch.stream, &bytes);
+                    rec.try_record_data(&batch.stream, bytes);
                 }
             }
             if on_event.send(batch).is_err() {
                 break;
             }
         }
-        if let Some(ref rec) = recorder {
-            let _ = rec.finalize();
+        if let Some(rec) = recorder {
+            let _ = tokio::task::spawn_blocking(move || {
+                rec.finalize_wait(std::time::Duration::from_secs(2));
+            })
+            .await;
         }
     });
 

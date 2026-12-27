@@ -4,7 +4,11 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { Download, Pause, Play, Search } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { base64ToUtf8, sshTransport } from './sshTransport';
+import {
+  findLatestSnapshotIndex,
+  shouldResetReplay,
+} from './sshPerfUtils';
+import { base64ToBytes, sshTransport } from './sshTransport';
 import type {
   CommandAuditEntry,
   RecordingPlayback,
@@ -26,6 +30,9 @@ export function SshAuditReplayPanel() {
   const playerMountRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const timerRef = useRef<number | null>(null);
+  const cursorIdxRef = useRef<number>(0);
+  const lastRenderedTimeRef = useRef<number>(-1);
+  const decoderRef = useRef<TextDecoder>(new TextDecoder('utf-8', { fatal: false }));
 
   const refresh = useCallback(async (q = search) => {
     try {
@@ -64,7 +71,21 @@ export function SshAuditReplayPanel() {
       // ignore
     }
     termRef.current = term;
+    let resizeTimer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        try {
+          fit.fit();
+        } catch {
+          // ignore transient resize when hidden
+        }
+      }, 80);
+    });
+    ro.observe(el);
     return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      ro.disconnect();
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
       term.dispose();
       termRef.current = null;
@@ -74,17 +95,62 @@ export function SshAuditReplayPanel() {
   const renderAtTime = useCallback((pb: RecordingPlayback, targetSec: number) => {
     const term = termRef.current;
     if (!term) return;
-    term.reset();
-    for (const ev of pb.events) {
+
+    let idx = cursorIdxRef.current;
+    if (shouldResetReplay(lastRenderedTimeRef.current, targetSec)) {
+      term.reset();
+      decoderRef.current = new TextDecoder('utf-8', { fatal: false });
+      const snapIdx = findLatestSnapshotIndex(pb.events, targetSec);
+      if (snapIdx >= 0) {
+        const snap = pb.events[snapIdx];
+        if (snap.cols && snap.rows) {
+          try {
+            term.resize(Math.max(10, Math.min(500, snap.cols)), Math.max(4, Math.min(200, snap.rows)));
+          } catch {
+            // ignore
+          }
+        }
+        if (snap.data) {
+          try {
+            term.write(decoderRef.current.decode(base64ToBytes(snap.data), { stream: true }));
+          } catch {
+            // ignore bad snapshot frame
+          }
+        }
+        idx = snapIdx + 1;
+      } else {
+        idx = 0;
+      }
+    }
+
+    const chunks: string[] = [];
+    while (idx < pb.events.length) {
+      const ev = pb.events[idx];
       if (ev.time > targetSec) break;
       if (ev.type === 'data' && ev.data) {
         try {
-          term.write(base64ToUtf8(ev.data));
+          chunks.push(decoderRef.current.decode(base64ToBytes(ev.data), { stream: true }));
+        } catch {
+          // ignore bad base64 frame
+        }
+      } else if (ev.type === 'resize' && ev.cols && ev.rows) {
+        if (chunks.length > 0) {
+          term.write(chunks.join(''));
+          chunks.length = 0;
+        }
+        try {
+          term.resize(Math.max(10, Math.min(500, ev.cols)), Math.max(4, Math.min(200, ev.rows)));
         } catch {
           // ignore
         }
       }
+      idx += 1;
     }
+    if (chunks.length > 0) {
+      term.write(chunks.join(''));
+    }
+    cursorIdxRef.current = idx;
+    lastRenderedTimeRef.current = targetSec;
   }, []);
 
   const handleLoadRecording = async (recId: string) => {
@@ -93,6 +159,8 @@ export function SshAuditReplayPanel() {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    cursorIdxRef.current = 0;
+    lastRenderedTimeRef.current = -1;
     const pb = await sshTransport.loadRecording(recId);
     setSelectedRec(pb);
     setProgressSec(pb.meta.durationSecs || 0);

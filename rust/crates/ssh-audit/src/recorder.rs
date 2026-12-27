@@ -1,8 +1,12 @@
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -14,6 +18,9 @@ use crate::ledger::AuditError;
 
 const MAX_KEYFRAME_INTERVAL_SECS: f64 = 10.0;
 const MAX_KEYFRAME_INTERVAL_BYTES: usize = 256 * 1024;
+const RECORDER_BUF_CAPACITY: usize = 16 * 1024;
+const RECENT_TAIL_CAP: usize = 8192;
+const ASYNC_SINK_QUEUE_CAP: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,13 +94,14 @@ pub struct RecordingPlayback {
 
 struct RecorderInner {
     meta: SessionRecordingMeta,
-    data_file: File,
-    index_file: File,
+    data_file: BufWriter<File>,
+    index_file: BufWriter<File>,
     offset: usize,
     bytes_since_keyframe: usize,
     last_keyframe_time: f64,
     started_instant: Instant,
-    recent_output_tail: Vec<u8>,
+    recent_output_tail: VecDeque<u8>,
+    finalized: bool,
 }
 
 pub struct TerminalRecorder {
@@ -114,14 +122,20 @@ impl TerminalRecorder {
         let dir = base_dir.join(&id);
         fs::create_dir_all(&dir)?;
 
-        let data_file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("data.ndjson"))?;
-        let index_file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("index.ndjson"))?;
+        let data_file = BufWriter::with_capacity(
+            RECORDER_BUF_CAPACITY,
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("data.ndjson"))?,
+        );
+        let index_file = BufWriter::with_capacity(
+            RECORDER_BUF_CAPACITY,
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("index.ndjson"))?,
+        );
 
         let meta = SessionRecordingMeta {
             id,
@@ -149,7 +163,8 @@ impl TerminalRecorder {
                 bytes_since_keyframe: 0,
                 last_keyframe_time: 0.0,
                 started_instant: Instant::now(),
-                recent_output_tail: Vec::new(),
+                recent_output_tail: VecDeque::with_capacity(RECENT_TAIL_CAP),
+                finalized: false,
             }),
         })
     }
@@ -169,10 +184,17 @@ impl TerminalRecorder {
         g.meta.bytes_total = g.meta.bytes_total.saturating_add(raw_bytes.len() as u64);
 
         if stream == "output" || stream == "stdout" {
-            g.recent_output_tail.extend_from_slice(raw_bytes);
-            if g.recent_output_tail.len() > 8192 {
-                let excess = g.recent_output_tail.len() - 8192;
-                g.recent_output_tail.drain(..excess);
+            if raw_bytes.len() >= RECENT_TAIL_CAP {
+                g.recent_output_tail.clear();
+                g.recent_output_tail
+                    .extend(&raw_bytes[raw_bytes.len() - RECENT_TAIL_CAP..]);
+            } else {
+                let overflow = (g.recent_output_tail.len() + raw_bytes.len())
+                    .saturating_sub(RECENT_TAIL_CAP);
+                for _ in 0..overflow {
+                    g.recent_output_tail.pop_front();
+                }
+                g.recent_output_tail.extend(raw_bytes);
             }
         }
 
@@ -214,11 +236,15 @@ impl TerminalRecorder {
 
     fn write_keyframe_locked(g: &mut RecorderInner, time: f64) -> Result<(), AuditError> {
         let offset = g.offset;
+        let (a, b) = g.recent_output_tail.as_slices();
+        let mut tail = Vec::with_capacity(a.len() + b.len());
+        tail.extend_from_slice(a);
+        tail.extend_from_slice(b);
         let snap = RecordingEvent::Snapshot {
             time,
             cols: g.meta.cols,
             rows: g.meta.rows,
-            data: B64.encode(&g.recent_output_tail),
+            data: B64.encode(&tail),
         };
         let line = format!("{}\n", serde_json::to_string(&snap)?);
         g.data_file.write_all(line.as_bytes())?;
@@ -234,11 +260,17 @@ impl TerminalRecorder {
         };
         let idx_line = format!("{}\n", serde_json::to_string(&idx)?);
         g.index_file.write_all(idx_line.as_bytes())?;
+        let _ = g.data_file.flush();
+        let _ = g.index_file.flush();
         Ok(())
     }
 
     pub fn finalize(&self) -> Result<SessionRecordingMeta, AuditError> {
         let mut g = self.inner.lock().map_err(|_| AuditError::LockPoisoned)?;
+        if g.finalized {
+            return Ok(g.meta.clone());
+        }
+        g.finalized = true;
         let time = g.started_instant.elapsed().as_secs_f64();
         g.meta.duration_secs = g.meta.duration_secs.max(time);
         g.meta.ended_at_ms = Some(Utc::now().timestamp_millis());
@@ -256,6 +288,137 @@ impl TerminalRecorder {
         let meta_bytes = serde_json::to_vec_pretty(&g.meta)?;
         fs::write(self.dir.join("meta.json"), meta_bytes)?;
         Ok(g.meta.clone())
+    }
+}
+
+enum RecorderOp {
+    Data { stream: String, bytes: Vec<u8> },
+    Resize { cols: u16, rows: u16 },
+    Finalize(SyncSender<()>),
+}
+
+/// Non-blocking recording handle that moves all NDJSON/JSON disk I/O off the PTY async hot path.
+/// Dropping the sink automatically sends a finalize signal to the dedicated writer thread.
+#[derive(Clone)]
+pub struct AsyncRecordingSink {
+    tx: SyncSender<RecorderOp>,
+    dropped: Arc<AtomicU64>,
+    finalized: Arc<AtomicBool>,
+    recording_id: String,
+    worker: Arc<Mutex<Option<JoinHandle<()>>>>,
+}
+
+impl AsyncRecordingSink {
+    pub fn start(
+        base_dir: &Path,
+        session_id: &str,
+        host_id: &str,
+        host_name: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<Self, AuditError> {
+        let recorder = TerminalRecorder::start(base_dir, session_id, host_id, host_name, cols, rows)?;
+        Ok(Self::from_recorder(recorder))
+    }
+
+    pub fn from_recorder(recorder: TerminalRecorder) -> Self {
+        let recording_id = recorder.recording_id();
+        let (tx, rx) = mpsc::sync_channel::<RecorderOp>(ASYNC_SINK_QUEUE_CAP);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let finalized = Arc::new(AtomicBool::new(false));
+        let worker = std::thread::Builder::new()
+            .name("ssh-rec-io".to_string())
+            .spawn(move || {
+                while let Ok(op) = rx.recv() {
+                    match op {
+                        RecorderOp::Data { stream, bytes } => {
+                            let _ = recorder.record_data(&stream, &bytes);
+                        }
+                        RecorderOp::Resize { cols, rows } => {
+                            let _ = recorder.record_resize(cols, rows);
+                        }
+                        RecorderOp::Finalize(done_tx) => {
+                            let _ = recorder.finalize();
+                            let _ = done_tx.send(());
+                            return;
+                        }
+                    }
+                }
+                let _ = recorder.finalize();
+            })
+            .ok();
+        Self {
+            tx,
+            dropped,
+            finalized,
+            recording_id,
+            worker: Arc::new(Mutex::new(worker)),
+        }
+    }
+
+    pub fn recording_id(&self) -> &str {
+        &self.recording_id
+    }
+
+    pub fn dropped_ops(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+
+    pub fn try_record_data(&self, stream: &str, bytes: Vec<u8>) {
+        if self.finalized.load(Ordering::Relaxed) {
+            return;
+        }
+        if self
+            .tx
+            .try_send(RecorderOp::Data {
+                stream: stream.to_string(),
+                bytes,
+            })
+            .is_err()
+        {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn try_record_resize(&self, cols: u16, rows: u16) {
+        if self.finalized.load(Ordering::Relaxed) {
+            return;
+        }
+        if self.tx.try_send(RecorderOp::Resize { cols, rows }).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Signals finalize and waits up to `timeout` for trailing frames to flush.
+    pub fn finalize_wait(&self, timeout: Duration) {
+        if self.finalized.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
+        let deadline = Instant::now() + timeout;
+        let mut pending = Some(RecorderOp::Finalize(done_tx));
+        while let Some(op) = pending.take() {
+            match self.tx.try_send(op) {
+                Ok(()) => break,
+                Err(mpsc::TrySendError::Disconnected(_)) => break,
+                Err(mpsc::TrySendError::Full(returned)) => {
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                    pending = Some(returned);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if !remaining.is_zero() {
+            let _ = done_rx.recv_timeout(remaining);
+        }
+        if let Ok(mut guard) = self.worker.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
     }
 }
 
