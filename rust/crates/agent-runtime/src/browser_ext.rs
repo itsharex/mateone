@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use chrono::{DateTime, Utc};
 use mateone_core::http_security::constant_time_eq;
 use mateone_ops_platform::shell::enforce_private_file_permissions;
@@ -26,6 +28,10 @@ const PAIR_MAX_FAILURES_PER_WINDOW: usize = 8;
 const MAX_TEXT_RESULT_CHARS: usize = 30_000;
 const MAX_TABS_ENTRIES: usize = 100;
 const MAX_LINKS_OR_ELEMENTS_ENTRIES: usize = 200;
+const MAX_OBSERVABILITY_ENTRIES: usize = 200;
+const MAX_UPLOAD_FILES: usize = 10;
+const MAX_UPLOAD_FILE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_UPLOAD_BATCH_BYTES: u64 = 30 * 1024 * 1024;
 const MAX_PAIRED_CLIENTS: usize = 16;
 
 const READ_ACTIONS: &[&str] = &[
@@ -36,11 +42,16 @@ const READ_ACTIONS: &[&str] = &[
     "extract",
     "screenshot",
     "wait",
+    "console",
+    "requests",
 ];
 
 const INTERACT_ACTIONS: &[&str] = &[
     "act",
     "click",
+    "clickCoords",
+    "drag",
+    "resize",
     "type",
     "press",
     "select",
@@ -48,6 +59,8 @@ const INTERACT_ACTIONS: &[&str] = &[
     "scroll",
     "focus",
     "close",
+    "upload",
+    "dialog",
     "evaluate",
 ];
 
@@ -579,10 +592,34 @@ pub fn sanitize_job_result(action: &str, mut result: Value) -> Value {
                 }
             }
         }
+        for key in ["messages", "requests", "dialogs"] {
+            if let Some(arr) = obj.get_mut(key).and_then(|v| v.as_array_mut()) {
+                if arr.len() > MAX_OBSERVABILITY_ENTRIES {
+                    arr.truncate(MAX_OBSERVABILITY_ENTRIES);
+                    truncated = true;
+                }
+                if key == "requests" {
+                    for item in arr.iter_mut() {
+                        if let Some(iobj) = item.as_object_mut() {
+                            if let Some(u) = iobj
+                                .get("url")
+                                .and_then(|v| v.as_str())
+                                .map(redact_sensitive_url)
+                            {
+                                iobj.insert("url".to_string(), Value::String(u));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if truncated {
             obj.insert("truncated".to_string(), Value::Bool(true));
         }
-        if matches!(action, "snapshot" | "extract" | "evaluate" | "screenshot") {
+        if matches!(
+            action,
+            "snapshot" | "extract" | "evaluate" | "screenshot" | "console" | "requests" | "dialog"
+        ) {
             obj.insert("untrustedContent".to_string(), Value::Bool(true));
         }
     }
@@ -1123,6 +1160,31 @@ impl BrowserExtManager {
         validate_action_and_url(action, target_url, &config.policy)
             .map_err(DispatchError::PolicyDenied)?;
 
+        let mut payload = payload;
+        if action == "upload" {
+            if let Some(raw_paths) = payload.get("paths").and_then(|v| v.as_array()) {
+                let mut paths = Vec::with_capacity(raw_paths.len());
+                for item in raw_paths {
+                    let Some(s) = item.as_str() else {
+                        return Err(DispatchError::PolicyDenied(
+                            "UPLOAD_INVALID: Every entry in 'paths' must be a string path."
+                                .to_string(),
+                        ));
+                    };
+                    paths.push(s.to_string());
+                }
+                let encoded = prepare_upload_files(&paths).map_err(DispatchError::PolicyDenied)?;
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.remove("paths");
+                    obj.insert("files".to_string(), Value::Array(encoded));
+                }
+            } else if payload.get("files").is_none() {
+                return Err(DispatchError::PolicyDenied(
+                    "UPLOAD_INVALID: upload requires 'paths' (absolute host file paths).".to_string(),
+                ));
+            }
+        }
+
         let (client_id, sender) = {
             let live = self.live_conns.read().await;
             if live.is_empty() {
@@ -1243,6 +1305,159 @@ pub fn enforce_post_exec_policy(
     }
 
     sanitize_job_result(action, raw_result)
+}
+
+fn infer_mime_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("txt") | Some("log") | Some("md") => "text/plain",
+        Some("csv") => "text/csv",
+        Some("json") => "application/json",
+        Some("html") | Some("htm") => "text/html",
+        Some("zip") => "application/zip",
+        Some("mp4") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("mp3") => "audio/mpeg",
+        Some("doc") => "application/msword",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("xls") => "application/vnd.ms-excel",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("ppt") => "application/vnd.ms-powerpoint",
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_sensitive_upload_path(path: &Path) -> bool {
+    let lower = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let blocked_segments = [
+        "/.ssh/",
+        "/.aws/",
+        "/.gnupg/",
+        "/.kube/",
+        "/etc/shadow",
+        "/etc/passwd",
+        "/etc/sudoers",
+    ];
+    if blocked_segments.iter().any(|seg| lower.contains(seg)) {
+        return true;
+    }
+
+    let blocked_names = [
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "authorized_keys",
+        "known_hosts",
+        ".env",
+        ".npmrc",
+        ".netrc",
+        ".git-credentials",
+        "credentials",
+        "browser-ext-state.json",
+        "ssh-secrets.vault.json",
+        ".ssh-vault.key",
+    ];
+    if blocked_names.contains(&name.as_str()) {
+        return true;
+    }
+    if name.starts_with(".env.") && name != ".env.example" {
+        return true;
+    }
+    if name.ends_with(".pem") || name.ends_with(".p12") || name.ends_with(".pfx") || name.ends_with(".key") {
+        return true;
+    }
+    false
+}
+
+/// Validates host files for browser upload, blocks sensitive credential paths, enforces size limits,
+/// and base64-encodes file contents so the browser extension never receives host filesystem paths.
+pub fn prepare_upload_files(paths: &[String]) -> Result<Vec<Value>, String> {
+    if paths.is_empty() {
+        return Err("UPLOAD_INVALID: Provide at least one file path.".to_string());
+    }
+    if paths.len() > MAX_UPLOAD_FILES {
+        return Err(format!(
+            "UPLOAD_INVALID: At most {MAX_UPLOAD_FILES} files may be uploaded per call."
+        ));
+    }
+    let mut total_bytes: u64 = 0;
+    let mut out = Vec::with_capacity(paths.len());
+
+    for raw in paths {
+        let p = Path::new(raw.trim());
+        if !p.is_absolute() {
+            return Err(format!(
+                "UPLOAD_INVALID: Upload path must be absolute: '{}'.",
+                raw.trim()
+            ));
+        }
+        if is_sensitive_upload_path(p) {
+            return Err(format!(
+                "UPLOAD_BLOCKED: Refusing to upload sensitive file path '{}'.",
+                p.display()
+            ));
+        }
+        let canonical = std::fs::canonicalize(p)
+            .map_err(|e| format!("UPLOAD_NOT_FOUND: Cannot access '{}': {e}", p.display()))?;
+        if is_sensitive_upload_path(&canonical) {
+            return Err(format!(
+                "UPLOAD_BLOCKED: Symlink resolves to sensitive file path '{}'.",
+                canonical.display()
+            ));
+        }
+        let meta = std::fs::metadata(&canonical)
+            .map_err(|e| format!("UPLOAD_NOT_FOUND: Cannot stat '{}': {e}", canonical.display()))?;
+        if !meta.is_file() {
+            return Err(format!(
+                "UPLOAD_INVALID: '{}' is not a regular file.",
+                canonical.display()
+            ));
+        }
+        let size = meta.len();
+        if size > MAX_UPLOAD_FILE_BYTES {
+            return Err(format!(
+                "UPLOAD_TOO_LARGE: File '{}' exceeds 20 MiB limit.",
+                canonical.display()
+            ));
+        }
+        total_bytes = total_bytes.saturating_add(size);
+        if total_bytes > MAX_UPLOAD_BATCH_BYTES {
+            return Err("UPLOAD_TOO_LARGE: Combined upload batch exceeds 30 MiB limit.".to_string());
+        }
+        let bytes = std::fs::read(&canonical)
+            .map_err(|e| format!("UPLOAD_READ_FAILED: Cannot read '{}': {e}", canonical.display()))?;
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("upload.bin")
+            .to_string();
+        out.push(json!({
+            "name": name,
+            "mimeType": infer_mime_type(&canonical),
+            "size": bytes.len(),
+            "data": B64.encode(bytes),
+        }));
+    }
+
+    Ok(out)
 }
 
 pub fn make_browser_ext_manager_for_test() -> (Arc<BrowserExtManager>, PathBuf) {
@@ -1487,5 +1702,43 @@ mod tests {
         assert_eq!(tabs["tabs"][1]["redacted"], true);
         assert!(tabs["tabs"][1].get("url").is_none());
         assert_eq!(tabs["tabs"][2]["url"], "https://docs.example.com?token=[REDACTED]");
+    }
+
+    #[test]
+    fn upload_guard_blocks_sensitive_files_and_encodes_safe_files() {
+        let dir = std::env::temp_dir().join(format!("mateone-upload-test-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join(".ssh")).unwrap();
+        let safe_file = dir.join("report.txt");
+        let env_file = dir.join(".env");
+        let env_prod = dir.join(".env.production");
+        let key_file = dir.join(".ssh/id_ed25519");
+        std::fs::write(&safe_file, b"hello upload").unwrap();
+        std::fs::write(&env_file, b"SECRET=1").unwrap();
+        std::fs::write(&env_prod, b"SECRET=2").unwrap();
+        std::fs::write(&key_file, b"PRIVATE KEY").unwrap();
+
+        let ok = prepare_upload_files(&[safe_file.to_string_lossy().to_string()]).expect("safe ok");
+        assert_eq!(ok.len(), 1);
+        assert_eq!(ok[0]["name"], "report.txt");
+        assert_eq!(ok[0]["mimeType"], "text/plain");
+        assert_eq!(ok[0]["data"], B64.encode(b"hello upload"));
+
+        for blocked in [&env_file, &env_prod, &key_file] {
+            let err = prepare_upload_files(&[blocked.to_string_lossy().to_string()]).unwrap_err();
+            assert!(err.starts_with("UPLOAD_BLOCKED"), "expected blocked for {blocked:?}, got {err}");
+        }
+        assert!(prepare_upload_files(&["relative.txt".to_string()]).is_err());
+
+        // Also confirm observability sanitization caps + redacts URLs
+        let many: Vec<Value> = (0..250)
+            .map(|i| json!({ "url": format!("https://api.example.com/{i}?token=sec{i}"), "status": 200 }))
+            .collect();
+        let san = sanitize_job_result("requests", json!({ "ok": true, "requests": many }));
+        assert_eq!(san["untrustedContent"], true);
+        assert_eq!(san["truncated"], true);
+        assert_eq!(san["requests"].as_array().unwrap().len(), 200);
+        assert_eq!(san["requests"][0]["url"], "https://api.example.com/0?token=[REDACTED]");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

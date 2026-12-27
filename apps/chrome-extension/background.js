@@ -9,9 +9,12 @@ import {
   stripUrlHash,
 } from './lib/protocol.js';
 import {
+  checkWaitCondition,
   collectDomSnapshot,
+  ensurePageObserver,
   extractStructuredData,
   performDomAction,
+  uploadFilesToInput,
 } from './lib/dom_snapshot.js';
 
 const STORAGE_KEY = 'mateone.browserBridge.v1';
@@ -348,9 +351,77 @@ async function waitForTabComplete(tabId, timeoutMs = 15_000) {
   });
 }
 
+async function installObserver(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: ensurePageObserver,
+    });
+  } catch {
+    // Ignore tabs where MAIN-world injection is unavailable
+  }
+}
+
+async function runConditionWait(tabId, payload) {
+  const timeoutMs = Math.min(Math.max(Number(payload.timeoutMs) || 15_000, 500), 30_000);
+  const hasCondition = Boolean(
+    payload.selector || payload.text || payload.textGone || payload.urlIncludes || payload.loadState,
+  );
+  if (!hasCondition) {
+    const ms = Math.min(Math.max(Number(payload.timeMs ?? payload.waitMs) || 1000, 100), 30_000);
+    await new Promise((r) => setTimeout(r, ms));
+    return { ok: true, waitedMs: ms };
+  }
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return { ok: false, error: 'TAB_CLOSED', message: 'Tab closed while waiting.' };
+    if (payload.urlIncludes && !String(tab.url || '').includes(String(payload.urlIncludes))) {
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+    if (payload.loadState === 'complete' && tab.status !== 'complete') {
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+    if (payload.selector || payload.text || payload.textGone || payload.loadState === 'domcontentloaded') {
+      const [res] = await chrome.scripting
+        .executeScript({
+          target: { tabId },
+          func: checkWaitCondition,
+          args: [
+            {
+              selector: payload.selector,
+              text: payload.text,
+              textGone: payload.textGone,
+              loadState: payload.loadState,
+            },
+          ],
+        })
+        .catch(() => [null]);
+      if (!res?.result?.ready) {
+        await new Promise((r) => setTimeout(r, 250));
+        continue;
+      }
+    }
+    return {
+      ok: true,
+      waitedMs: Date.now() - started,
+      url: redactSensitiveUrl(tab.url || ''),
+      title: tab.title || '',
+    };
+  }
+  return {
+    ok: false,
+    error: 'WAIT_TIMEOUT',
+    message: `Condition wait timed out after ${timeoutMs}ms.`,
+  };
+}
+
 async function executeJob(action, payload) {
   const interactActions = new Set([
-    'act', 'click', 'type', 'press', 'select', 'hover', 'scroll', 'focus', 'close', 'evaluate',
+    'act', 'click', 'clickCoords', 'drag', 'resize', 'type', 'press', 'select', 'hover', 'scroll', 'focus', 'close', 'upload', 'dialog', 'evaluate',
   ]);
   if (state.paused && interactActions.has(action)) {
     return {
@@ -394,7 +465,10 @@ async function executeJob(action, payload) {
         return { ok: false, error: 'URL_NOT_ALLOWED', message: 'Only http:// and https:// URLs without credentials are allowed.' };
       }
       const tab = await ensureAgentTab(url, payload.background !== false);
-      if (tab?.id) await waitForTabComplete(tab.id, 12_000);
+      if (tab?.id) {
+        await waitForTabComplete(tab.id, 12_000);
+        await installObserver(tab.id);
+      }
       const latest = tab?.id ? await chrome.tabs.get(tab.id).catch(() => tab) : tab;
       return {
         ok: true,
@@ -415,6 +489,7 @@ async function executeJob(action, payload) {
       tabSnapshots.delete(tab.id);
       await chrome.tabs.update(tab.id, { url });
       await waitForTabComplete(tab.id, 15_000);
+      await installObserver(tab.id);
       const latest = await chrome.tabs.get(tab.id).catch(() => tab);
       return {
         ok: true,
@@ -484,9 +559,92 @@ async function executeJob(action, payload) {
     }
 
     if (action === 'wait') {
-      const ms = Math.min(Math.max(Number(payload.waitMs) || 1000, 100), 15_000);
-      await new Promise((r) => setTimeout(r, ms));
-      return { ok: true, waitedMs: ms };
+      const tab = await resolveTargetTab(payload.tabId);
+      return await runConditionWait(tab.id, payload);
+    }
+
+    if (action === 'console') {
+      const tab = await resolveTargetTab(payload.tabId);
+      await installObserver(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: (opts) => {
+          const store = window.__mateoneObsV1;
+          if (!store) return { ok: true, messages: [] };
+          let list = [...store.console];
+          if (opts.level) list = list.filter((m) => m.level === opts.level);
+          if (opts.clear) store.console.length = 0;
+          return { ok: true, messages: list.slice(-200), url: location.href, title: document.title };
+        },
+        args: [{ level: payload.level, clear: Boolean(payload.clear) }],
+      });
+      return res?.result || { ok: true, messages: [] };
+    }
+
+    if (action === 'requests') {
+      const tab = await resolveTargetTab(payload.tabId);
+      await installObserver(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: (opts) => {
+          const store = window.__mateoneObsV1;
+          if (!store) return { ok: true, requests: [] };
+          let list = [...store.requests];
+          if (opts.filter) {
+            const needle = String(opts.filter).toLowerCase();
+            list = list.filter((r) => String(r.url || '').toLowerCase().includes(needle));
+          }
+          if (opts.clear) store.requests.length = 0;
+          return { ok: true, requests: list.slice(-200), url: location.href, title: document.title };
+        },
+        args: [{ filter: payload.filter, clear: Boolean(payload.clear) }],
+      });
+      return res?.result || { ok: true, requests: [] };
+    }
+
+    if (action === 'dialog') {
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      await installObserver(tab.id);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: (opts) => {
+          const store = window.__mateoneObsV1;
+          if (!store) return { ok: false, error: 'OBSERVER_MISSING' };
+          if (typeof opts.accept === 'boolean' || typeof opts.promptText === 'string' || typeof opts.armed === 'boolean') {
+            store.dialogPolicy = {
+              armed: typeof opts.armed === 'boolean' ? opts.armed : true,
+              accept: typeof opts.accept === 'boolean' ? opts.accept : true,
+              promptText: typeof opts.promptText === 'string' ? opts.promptText : '',
+            };
+          }
+          const dialogs = [...store.dialogs];
+          if (opts.clear) store.dialogs.length = 0;
+          return { ok: true, armed: store.dialogPolicy.armed, dialogs, url: location.href, title: document.title };
+        },
+        args: [payload],
+      });
+      return res?.result || { ok: false, error: 'DIALOG_FAILED' };
+    }
+
+    if (action === 'upload') {
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: uploadFilesToInput,
+        args: [payload],
+      });
+      return res?.result || { ok: false, error: 'UPLOAD_FAILED' };
+    }
+
+    if (action === 'resize') {
+      const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+      const width = Math.min(Math.max(Math.round(Number(payload.width) || 1280), 320), 3840);
+      const height = Math.min(Math.max(Math.round(Number(payload.height) || 800), 240), 2160);
+      await chrome.windows.update(tab.windowId, { width, height });
+      return { ok: true, width, height, windowId: tab.windowId };
     }
 
     if (action === 'evaluate') {
@@ -516,13 +674,19 @@ async function executeJob(action, payload) {
 
     if (
       action === 'act' ||
-      ['click', 'type', 'press', 'select', 'hover', 'scroll'].includes(action)
+      ['click', 'clickCoords', 'drag', 'type', 'press', 'select', 'hover', 'scroll'].includes(action)
     ) {
       const kind = action === 'act' ? String(payload.kind || 'click') : action;
       if (kind === 'wait') {
-        const ms = Math.min(Math.max(Number(payload.waitMs) || 1000, 100), 15_000);
-        await new Promise((r) => setTimeout(r, ms));
-        return { ok: true, kind, waitedMs: ms };
+        const tab = await resolveTargetTab(payload.tabId);
+        return await runConditionWait(tab.id, payload);
+      }
+      if (kind === 'resize') {
+        const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
+        const width = Math.min(Math.max(Math.round(Number(payload.width) || 1280), 320), 3840);
+        const height = Math.min(Math.max(Math.round(Number(payload.height) || 800), 240), 2160);
+        await chrome.windows.update(tab.windowId, { width, height });
+        return { ok: true, kind, width, height, windowId: tab.windowId };
       }
       if (kind === 'focus') {
         const tab = await resolveTargetTab(payload.tabId);
@@ -538,7 +702,7 @@ async function executeJob(action, payload) {
         return { ok: true, kind, closedTabId: tab.id };
       }
       const tab = await resolveTargetTab(payload.tabId, { requireOwned: true });
-      if (payload.ref && ['click', 'type', 'press', 'select', 'hover'].includes(kind)) {
+      if (payload.ref && ['click', 'clickCoords', 'type', 'press', 'select', 'hover'].includes(kind)) {
         const snap = tabSnapshots.get(tab.id);
         if (isPageChanged(snap, tab.url || '', payload.snapshotId)) {
           return {

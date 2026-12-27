@@ -20,6 +20,10 @@ pub const BROWSER_MCP_TOOL_NAMES: &[&str] = &[
     "browser_extract",
     "browser_screenshot",
     "browser_evaluate",
+    "browser_upload",
+    "browser_console",
+    "browser_requests",
+    "browser_dialog",
 ];
 
 fn default_runtime_base_url() -> String {
@@ -135,19 +139,37 @@ impl BrowserMcpBridge {
             },
             McpToolDefinition {
                 name: "browser_act".to_string(),
-                description: "Execute a page interaction (click, type, press, select, hover, scroll, wait) using a fresh ref or CSS selector.".to_string(),
+                description: "Execute a page interaction or condition wait (click, clickCoords, drag, resize, type, press, select, hover, scroll, wait, focus, close).".to_string(),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
                         "tabId": { "type": "integer" },
-                        "kind": { "type": "string", "enum": ["click", "type", "press", "select", "hover", "scroll", "wait", "focus", "close"] },
+                        "kind": { "type": "string", "enum": ["click", "clickCoords", "drag", "resize", "type", "press", "select", "hover", "scroll", "wait", "focus", "close"] },
                         "ref": { "type": "string" },
                         "selector": { "type": "string" },
                         "text": { "type": "string" },
+                        "textGone": { "type": "string" },
+                        "urlIncludes": { "type": "string" },
+                        "loadState": { "type": "string", "enum": ["domcontentloaded", "complete"] },
+                        "timeoutMs": { "type": "integer" },
+                        "submit": { "type": "boolean" },
                         "key": { "type": "string" },
                         "value": { "type": "string" },
+                        "values": { "type": "array", "items": { "type": "string" } },
+                        "button": { "type": "string", "enum": ["left", "middle", "right"] },
+                        "doubleClick": { "type": "boolean" },
+                        "modifiers": { "type": "array", "items": { "type": "string" } },
+                        "x": { "type": "number" },
+                        "y": { "type": "number" },
+                        "startRef": { "type": "string" },
+                        "endRef": { "type": "string" },
+                        "startSelector": { "type": "string" },
+                        "endSelector": { "type": "string" },
+                        "width": { "type": "integer" },
+                        "height": { "type": "integer" },
                         "deltaY": { "type": "number" },
                         "waitMs": { "type": "integer" },
+                        "snapshotId": { "type": "string" },
                         "clientId": { "type": "string" }
                     },
                     "required": ["kind"]
@@ -193,6 +215,66 @@ impl BrowserMcpBridge {
                         "clientId": { "type": "string" }
                     },
                     "required": ["script"]
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_upload".to_string(),
+                description: "Safely upload local files into an <input type=\"file\"> on a MateOne-owned tab (blocks sensitive credential paths, 20 MiB/file, 30 MiB/batch).".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "tabId": { "type": "integer" },
+                        "paths": { "type": "array", "items": { "type": "string" } },
+                        "ref": { "type": "string" },
+                        "selector": { "type": "string" },
+                        "clientId": { "type": "string" }
+                    },
+                    "required": ["paths"]
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_console".to_string(),
+                description: "Read recent console logs captured on a MateOne-managed tab (up to 200 entries).".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "tabId": { "type": "integer" },
+                        "level": { "type": "string", "enum": ["log", "info", "warn", "error"] },
+                        "clear": { "type": "boolean" },
+                        "clientId": { "type": "string" }
+                    }
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_requests".to_string(),
+                description: "Read recent fetch/XHR network requests captured on a MateOne-managed tab (URLs automatically redacted).".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "tabId": { "type": "integer" },
+                        "filter": { "type": "string" },
+                        "clear": { "type": "boolean" },
+                        "clientId": { "type": "string" }
+                    }
+                }),
+                server_id: sid.clone(),
+            },
+            McpToolDefinition {
+                name: "browser_dialog".to_string(),
+                description: "Arm automatic handling for native alert/confirm/prompt dialogs on a MateOne-owned tab and read handled events.".to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "tabId": { "type": "integer" },
+                        "armed": { "type": "boolean" },
+                        "accept": { "type": "boolean" },
+                        "promptText": { "type": "string" },
+                        "clear": { "type": "boolean" },
+                        "clientId": { "type": "string" }
+                    }
                 }),
                 server_id: sid,
             },
@@ -269,10 +351,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exposes_all_nine_browser_mcp_tools() {
+    fn exposes_all_thirteen_browser_mcp_tools() {
         let bridge = BrowserMcpBridge::with_base_url("http://127.0.0.1:8082");
         let tools = bridge.list_tools();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 13);
         for name in BROWSER_MCP_TOOL_NAMES {
             assert!(BrowserMcpBridge::handles_tool(name));
             assert!(tools.iter().any(|t| t.name == *name));

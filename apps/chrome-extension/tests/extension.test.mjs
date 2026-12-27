@@ -64,6 +64,28 @@ test('normalizeRuntimeUrl restricts bridge to loopback hosts', () => {
   assert.throws(() => normalizeRuntimeUrl('http://user:pw@127.0.0.1:8082'));
 });
 
+import {
+  checkWaitCondition,
+  collectDomSnapshot,
+  ensurePageObserver,
+  extractStructuredData,
+  performDomAction,
+  uploadFilesToInput,
+} from '../lib/dom_snapshot.js';
+
+test('dom_snapshot exports all self-contained snapshot, wait, upload, and observer helpers', () => {
+  for (const fn of [
+    collectDomSnapshot,
+    performDomAction,
+    extractStructuredData,
+    checkWaitCondition,
+    uploadFilesToInput,
+    ensurePageObserver,
+  ]) {
+    assert.equal(typeof fn, 'function');
+  }
+});
+
 test('buildWsUrl omits query token, handles reconnect backoff, browser family, redaction, and stale-ref detection', () => {
   const wsUrl = buildWsUrl('http://127.0.0.1:8082');
   assert.equal(wsUrl, 'ws://127.0.0.1:8082/api/local/browser-ext/ws');
