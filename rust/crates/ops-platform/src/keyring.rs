@@ -7,7 +7,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::Argon2;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -128,16 +128,17 @@ impl EncryptedFileVault {
         let salt = B64.decode(env.salt_b64.as_bytes())?;
         let nonce_bytes = B64.decode(env.nonce_b64.as_bytes())?;
         let ct = B64.decode(env.ciphertext_b64.as_bytes())?;
-        if nonce_bytes.len() != 12 {
-            return Err(PlatformSecretError::Crypto("invalid AES-GCM nonce length".into()));
-        }
+        let nonce_arr: [u8; 12] = nonce_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| PlatformSecretError::Crypto("invalid AES-GCM nonce length".into()))?;
         let key = self.derive_key(&salt)?;
         let cipher = Aes256Gcm::new_from_slice(key.as_ref())
             .map_err(|e| PlatformSecretError::Crypto(e.to_string()))?;
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_arr);
         let plaintext = Zeroizing::new(
             cipher
-                .decrypt(nonce, ct.as_ref())
+                .decrypt(&nonce, ct.as_ref())
                 .map_err(|_| PlatformSecretError::Crypto("decryption failed".into()))?,
         );
         let map: BTreeMap<String, String> = serde_json::from_slice(&plaintext)?;
@@ -157,9 +158,9 @@ impl EncryptedFileVault {
         let cipher = Aes256Gcm::new_from_slice(key.as_ref())
             .map_err(|e| PlatformSecretError::Crypto(e.to_string()))?;
         let plaintext = Zeroizing::new(serde_json::to_vec(map)?);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         let ct = cipher
-            .encrypt(nonce, plaintext.as_ref())
+            .encrypt(&nonce, plaintext.as_ref())
             .map_err(|_| PlatformSecretError::Crypto("encryption failed".into()))?;
 
         let env = VaultEnvelope {

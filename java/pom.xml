@@ -10,7 +10,7 @@
     <packaging>pom</packaging>
 
     <name>MateOne Java DDD Control Plane</name>
-    <description>Java 21 DDD control plane powered by Spring Boot 4.2, Spring AI 2.1, AgentScope 2.0.3, and MyBatis-Plus 4</description>
+    <description>Java 21 DDD control plane powered by Spring Boot 4.2, Spring AI 2.1, AgentScope 2.0.5, and MyBatis-Plus 4</description>
 
     <modules>
         <module>mateone-domain</module>
@@ -25,17 +25,17 @@
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <spring-boot.version>4.2.0</spring-boot.version>
-        <spring-ai.version>2.1.0</spring-ai.version>
-        <agentscope.version>2.0.3</agentscope.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
+        <spring-ai.version>2.1.1</spring-ai.version>
+        <agentscope.version>2.0.5</agentscope.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
-        <springdoc.version>3.3.0</springdoc.version>
+        <springdoc.version>3.3.1</springdoc.version>
         <okhttp.version>5.5.1</okhttp.version>
         <jjwt.version>0.13.0</jjwt.version>
 
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
-        <flatten-maven-plugin.version>1.7.0</flatten-maven-plugin.version>
+        <flatten-maven-plugin.version>1.10.1</flatten-maven-plugin.version>
     </properties>
 
     <dependencyManagement>

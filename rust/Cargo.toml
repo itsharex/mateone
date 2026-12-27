@@ -52,13 +52,13 @@ futures = "0.3"
 tokio-stream = "0.1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 async-trait = "0.1"
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 argon2 = "0.6"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 subtle = "2.6"
 zeroize = { version = "1.9", features = ["derive"] }
-rand = "0.9"
+rand = "0.10"
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
 russh-sftp = "4.0"
 
