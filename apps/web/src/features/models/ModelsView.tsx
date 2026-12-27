@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
 import {
   discoverLocalModelsDualPlane,
   probeLocalServices,
@@ -200,7 +201,7 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
         apiRequest<InboxGroupedResponse>('/api/v1/sessions/inbox').catch(() => ({})),
         apiRequest<AccountWalletView>('/api/v1/billing/wallet').catch(() => null),
         apiRequest<CreditLedgerEntryView[]>('/api/v1/billing/ledger?limit=20').catch(() => []),
-        apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models').catch(() => []),
+        apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models?onlyConfigured=true').catch(() => []),
       ]);
       setCatalog(cat); setSubscriptions(subs); setUsage(usg); setActiveSessions(flattenSessions(inboxRes));
       setWallet(w); setLedger(led); setManagedModels(mcm); setLoading(false);
@@ -322,8 +323,9 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
       return [...base, ...extra];
     };
 
-    // 1. MateOne AI Cloud / Personal SaaS virtual source
-    const cloudModelsFromBoot: ModelDescriptor[] = managedModels.map((m) => ({
+    // 1. MateOne AI Cloud / Personal SaaS virtual source (only admin-configured models when connected to Boot)
+    const configuredCloudModels = managedModels.filter((m) => m.enabled && m.configured);
+    const cloudModelsFromBoot: ModelDescriptor[] = configuredCloudModels.map((m) => ({
       id: m.modelId,
       displayName: m.displayName,
       providerId: 'mateone-personal',
@@ -341,12 +343,14 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     const personalModels: ModelDescriptor[] =
       cloudModelsFromBoot.length > 0
         ? cloudModelsFromBoot
-        : [
-            ...(byId.get('anthropic')?.models?.slice(0, 6) ?? []),
-            ...(byId.get('openai')?.models?.slice(0, 6) ?? []),
-            ...(byId.get('google')?.models?.slice(0, 4) ?? []),
-            ...(byId.get('deepseek')?.models ?? []),
-          ];
+        : !shouldUseLocalWorkspaceStore()
+          ? []
+          : [
+              ...(byId.get('anthropic')?.models?.slice(0, 6) ?? []),
+              ...(byId.get('openai')?.models?.slice(0, 6) ?? []),
+              ...(byId.get('google')?.models?.slice(0, 4) ?? []),
+              ...(byId.get('deepseek')?.models ?? []),
+            ];
     const walletBadge = wallet
       ? `$${(wallet.balanceUsdMicros / 1_000_000).toFixed(2)} · ${(wallet.planTier || 'starter').toUpperCase()}`
       : 'SaaS';

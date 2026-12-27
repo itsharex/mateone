@@ -190,9 +190,9 @@ export function BotSettingsDrawer({
       apiRequest<{ customProviders?: CustomProviderOption[] }>(
         '/api/v1/models/catalog',
       ).catch(() => ({ customProviders: [] as CustomProviderOption[] })),
-      apiRequest<Array<{ modelId: string; enabled: boolean }>>('/api/v1/billing/managed-models').catch(
-        () => [],
-      ),
+      apiRequest<Array<{ modelId: string; enabled: boolean; configured?: boolean }>>(
+        '/api/v1/billing/managed-models?onlyConfigured=true',
+      ).catch(() => []),
       discoverLocalModelsDualPlane().then((r) => r.report.models ?? []).catch(() => []),
       probeLocalServices().catch(() => ({ harnesses: [] as LocalCliHarnessInfo[] })),
     ])
@@ -212,7 +212,7 @@ export function BotSettingsDrawer({
           for (const m of parseModelsJsonArray(p.modelsJson ?? '')) ids.add(m);
         }
         for (const c of cloud ?? []) {
-          if (c.enabled && c.modelId) ids.add(c.modelId);
+          if (c.enabled && c.configured !== false && c.modelId) ids.add(c.modelId);
         }
         for (const l of locals ?? []) {
           if (l.id) ids.add(l.id);

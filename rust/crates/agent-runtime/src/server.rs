@@ -16,10 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::audit_trace::AuditTraceStore;
 use crate::change_set::ChangeSetTracker;
 use crate::cli_adapter::{
-    inspect_local_cli_harnesses_with_refresh, spawn_cli_turn_stream,
+    inspect_local_cli_harnesses_with_refresh, normalize_harness_kind, spawn_cli_turn_stream,
     warm_local_cli_harness_cache, ActiveCliTurns, CliTurnStreamRequest,
 };
-use crate::exec::{run_workspace_command, ShellExecRequest};
+use crate::exec::{run_workspace_command, ShellExecRequest, ShellExecResult};
 use crate::file_browser::{
     fuzzy_find_files, list_directory_browser, list_workspace_tree, read_workspace_file,
     save_image_attachment, search_workspace_content, FileBrowserError,
@@ -64,6 +64,7 @@ pub struct RuntimeAppState {
     pub project_runtime: Arc<crate::project_runtime::ProjectRuntimeManager>,
     pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub remote_access: Arc<crate::server_remote::RemoteAccessRuntime>,
+    pub harness_capabilities: Arc<crate::harness_sync::HarnessCapabilityStore>,
     pub http: reqwest::Client,
 }
 
@@ -80,6 +81,8 @@ impl RuntimeAppState {
         let apps_path = local_store.db_path().with_file_name("apps-state.json");
         let ssh_ops = Arc::new(crate::server_ssh::SshOpsRuntime::open_beside(local_store.db_path()));
         let remote_access = Arc::new(crate::server_remote::RemoteAccessRuntime::open_beside(local_store.db_path()));
+        let (harness_capabilities, initial_policy) =
+            crate::harness_sync::init_store_and_policy(local_store.db_path());
         let memory_store = crate::memory_sqlite::SqliteMemoryStore::open_at(&mem_db_path)
             .expect("open sqlite memory store");
         let _ = memory_store.migrate_legacy_memories(&local_store.list_memories());
@@ -92,7 +95,7 @@ impl RuntimeAppState {
             orca: Arc::new(OrcaOrchestrator::open_at(orca_path)),
             project_context: Arc::new(ProjectContextStore::new()),
             change_sets: Arc::new(ChangeSetTracker::new()),
-            policy: Arc::new(mateone_collections::RwLock::new(SandboxPolicyEngine::default())),
+            policy: Arc::new(mateone_collections::RwLock::new(initial_policy)),
             audit_traces: Arc::new(AuditTraceStore::new()),
             active_cli_turns: Arc::new(ActiveCliTurns::new()),
             local_store,
@@ -103,6 +106,7 @@ impl RuntimeAppState {
             project_runtime: Arc::new(crate::project_runtime::ProjectRuntimeManager::new()),
             ssh_ops,
             remote_access,
+            harness_capabilities,
             http,
         }
     }
@@ -335,6 +339,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .merge(crate::toolchains::toolchain_routes())
         .merge(crate::server_collab::collab_routes())
         .merge(crate::apps_store::apps_routes())
+        .merge(crate::harness_sync::harness_sync_routes())
         .route("/v1/project-context/notes", get(list_context_notes).post(upsert_context_note))
         .route("/v1/project-context/sync-commit", post(sync_context_commit))
         .route("/v1/project-context/search", get(search_context_notes))
@@ -486,10 +491,94 @@ async fn list_local_cli_harnesses(Query(q): Query<LocalCliQuery>) -> impl IntoRe
     Json(inspect_local_cli_harnesses_with_refresh(q.refresh).await)
 }
 
+pub(crate) fn apply_harness_bundle_to_cli_request(
+    bundle: &crate::harness_sync::AppliedHarnessBundleState,
+    req: &mut CliTurnStreamRequest,
+) -> Result<(), (StatusCode, serde_json::Value)> {
+    let canonical = normalize_harness_kind(&req.harness_kind);
+    if bundle
+        .blocked_harnesses
+        .iter()
+        .any(|h| normalize_harness_kind(h) == canonical)
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            serde_json::json!({
+                "error": "harness_blocked_by_policy",
+                "harness": canonical,
+                "reason": "Harness is blocked by active enterprise capability bundle",
+            }),
+        ));
+    }
+    if !bundle.allowed_harnesses.is_empty()
+        && !bundle.allowed_harnesses.iter().any(|h| {
+            let trimmed = h.trim();
+            trimmed == "*" || normalize_harness_kind(trimmed) == canonical
+        })
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            serde_json::json!({
+                "error": "harness_not_allowlisted",
+                "harness": canonical,
+                "reason": "Harness is not in allowedHarnesses of active enterprise capability bundle",
+            }),
+        ));
+    }
+    if bundle
+        .approval_mode
+        .as_deref()
+        .is_some_and(|m| m.eq_ignore_ascii_case("strict"))
+        && req
+            .permission_mode
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("bypassPermissions"))
+    {
+        req.permission_mode = Some("default".to_string());
+    }
+    let mut mandatory_lines: Vec<String> = Vec::new();
+    for rule in &bundle.system_rules {
+        if !rule.mandatory {
+            continue;
+        }
+        let applies = rule.applies_to_harnesses.is_empty()
+            || rule
+                .applies_to_harnesses
+                .iter()
+                .any(|h| h.trim() == "*" || normalize_harness_kind(h) == canonical);
+        if !applies || rule.content.trim().is_empty() {
+            continue;
+        }
+        if rule.title.trim().is_empty() {
+            mandatory_lines.push(format!("- {}", rule.content.trim()));
+        } else {
+            mandatory_lines.push(format!("- {}: {}", rule.title.trim(), rule.content.trim()));
+        }
+    }
+    if !mandatory_lines.is_empty() {
+        let block = format!(
+            "[Enterprise Mandatory Rules]\n{}",
+            mandatory_lines.join("\n")
+        );
+        req.system_prompt = match req.system_prompt.take() {
+            Some(existing) if !existing.trim().is_empty() => {
+                Some(format!("{block}\n\n{}", existing.trim()))
+            }
+            _ => Some(block),
+        };
+    }
+    Ok(())
+}
+
 async fn stream_local_cli_turn(
     State(state): State<RuntimeAppState>,
-    Json(req): Json<CliTurnStreamRequest>,
+    Json(mut req): Json<CliTurnStreamRequest>,
 ) -> impl IntoResponse {
+    if let Some(bundle) = state.harness_capabilities.current() {
+        if let Err((status, body)) = apply_harness_bundle_to_cli_request(&bundle, &mut req) {
+            return (status, Json(body)).into_response();
+        }
+    }
     let mut resp = Sse::new(spawn_cli_turn_stream(
         req,
         state.active_cli_turns.clone(),
@@ -520,7 +609,34 @@ async fn cancel_local_cli_turn(
     }))
 }
 
-async fn workspace_exec(Json(req): Json<ShellExecRequest>) -> impl IntoResponse {
+async fn workspace_exec(
+    State(state): State<RuntimeAppState>,
+    Json(req): Json<ShellExecRequest>,
+) -> impl IntoResponse {
+    let (root_decision, cmd_decision) = {
+        let guard = state.policy.read();
+        (guard.evaluate_path(&req.root), guard.evaluate_command(&req.command))
+    };
+    if !root_decision.allowed {
+        return Json(ShellExecResult {
+            exit_code: 126,
+            stdout: String::new(),
+            stderr: root_decision.reason.clone(),
+            duration_ms: 0,
+            blocked: true,
+            blocked_reason: Some(root_decision.reason),
+        });
+    }
+    if !cmd_decision.allowed {
+        return Json(ShellExecResult {
+            exit_code: 126,
+            stdout: String::new(),
+            stderr: cmd_decision.reason.clone(),
+            duration_ms: 0,
+            blocked: true,
+            blocked_reason: Some(cmd_decision.reason),
+        });
+    }
     let result = run_workspace_command(&req.root, &req.command, req.timeout_secs.unwrap_or(15)).await;
     Json(result)
 }
@@ -657,7 +773,30 @@ async fn files_tree(Json(req): Json<FileTreeRequest>) -> impl IntoResponse {
     }
 }
 
-async fn files_read(Json(req): Json<FileReadRequest>) -> impl IntoResponse {
+async fn files_read(
+    State(state): State<RuntimeAppState>,
+    Json(req): Json<FileReadRequest>,
+) -> impl IntoResponse {
+    let joined = PathBuf::from(&req.root).join(&req.path);
+    let joined_str = joined.to_string_lossy();
+    let policy_decision = {
+        let guard = state.policy.read();
+        let rel_check = guard.evaluate_path_denylist_only(&req.path);
+        if !rel_check.allowed {
+            rel_check
+        } else {
+            guard.evaluate_path(&joined_str)
+        }
+    };
+    if !policy_decision.allowed {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "blocked_by_sandbox_policy",
+                "reason": policy_decision.reason,
+            })),
+        );
+    }
     match read_workspace_file(&PathBuf::from(&req.root), &req.path, req.max_bytes) {
         Ok(file) => (StatusCode::OK, Json(serde_json::to_value(file).unwrap())),
         Err(err) => map_fb_error(err),

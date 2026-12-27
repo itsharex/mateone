@@ -5,6 +5,25 @@ import { dlpGuardApi, type DlpAction } from './dlpGuard';
 import { getDesktopRuntimeInfo } from './localRuntime';
 import { shouldUseLocalWorkspaceStore } from './localWorkspaceStore';
 
+export {
+  BOOTSTRAP_UPDATED_EVENT,
+  DEVICE_COMMAND_EVENT,
+  HARNESS_CAPABILITIES_UPDATED_EVENT,
+  getActiveDeviceId,
+  getCachedClientBootstrap,
+  getCachedHarnessCapabilities,
+  pollAndExecuteDeviceCommands,
+  setActiveDeviceId,
+  syncAllControlPlaneState,
+  syncClientBootstrapIfNeeded,
+  syncHarnessCapabilitiesIfNeeded,
+  type AccessibleCloudModelView,
+  type ClientBootstrapBundle,
+  type DeviceControlCommand,
+  type EffectiveHarnessCapabilityBundle,
+  type HarnessBootstrapSummary,
+} from './harnessControlSync';
+
 const POLICY_VERSION_KEY = 'mateone.enterprisePolicyVersion.v1';
 
 export interface EnterprisePolicySnapshot {

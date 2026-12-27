@@ -9,8 +9,23 @@ public record SkillRecord(
         String tagsJson,
         String author,
         long downloads,
-        long createdAt
+        long createdAt,
+        String ownerAccountId
 ) {
+    public SkillRecord(
+            String id,
+            String slug,
+            String name,
+            String summary,
+            String contentMarkdown,
+            String tagsJson,
+            String author,
+            long downloads,
+            long createdAt
+    ) {
+        this(id, slug, name, summary, contentMarkdown, tagsJson, author, downloads, createdAt, null);
+    }
+
     public SkillRecord withDownloads(long updatedDownloads) {
         return new SkillRecord(
                 id,
@@ -21,7 +36,8 @@ public record SkillRecord(
                 tagsJson,
                 author,
                 updatedDownloads,
-                createdAt
+                createdAt,
+                ownerAccountId
         );
     }
 }

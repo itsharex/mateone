@@ -2,6 +2,7 @@ package vip.mate.mateone.interfaces.rest;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,10 +22,33 @@ public class AuthController {
     public record RegisterRequest(String username, String email, String password, String displayName, String region) {
     }
 
-    public record LoginRequest(String username, String password) {
+    public record LoginRequest(String username, String email, String identifier, String password) {
+        public LoginRequest(String username, String password) {
+            this(username, null, null, password);
+        }
     }
 
     public record RefreshRequest(String refreshToken) {
+    }
+
+    public record LogoutRequest(String refreshToken, Boolean allSessions) {
+    }
+
+    public record ChangePasswordRequest(String currentPassword, String newPassword) {
+    }
+
+    public record PasswordResetRequestBody(String identifier, String email, String username) {
+        String resolvedIdentifier() {
+            if (identifier != null && !identifier.isBlank()) return identifier;
+            if (email != null && !email.isBlank()) return email;
+            return username;
+        }
+    }
+
+    public record ConfirmPasswordResetRequest(String resetToken, String newPassword) {
+    }
+
+    public record UpdateProfileRequest(String displayName, String email, String region) {
     }
 
     public record LocalSkipRequest(String deviceName, String platform) {
@@ -59,6 +83,8 @@ public class AuthController {
     public ApiResponse<AuthApplicationService.AuthTokensResult> login(@RequestBody LoginRequest req) {
         return ApiResponse.ok(authService.login(new AuthApplicationService.LoginCommand(
                 req.username(),
+                req.email(),
+                req.identifier(),
                 req.password()
         )));
     }
@@ -66,6 +92,53 @@ public class AuthController {
     @PostMapping("/refresh")
     public ApiResponse<AuthApplicationService.AuthTokensResult> refresh(@RequestBody RefreshRequest req) {
         return ApiResponse.ok(authService.refresh(req.refreshToken()));
+    }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(@RequestBody(required = false) LogoutRequest req) {
+        authService.logout(
+                AuthContext.requireAccountId(),
+                new AuthApplicationService.LogoutCommand(
+                        req != null ? req.refreshToken() : null,
+                        req != null && Boolean.TRUE.equals(req.allSessions())
+                )
+        );
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/logout-all")
+    public ApiResponse<Void> logoutAll() {
+        authService.logoutAll(AuthContext.requireAccountId());
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/change-password")
+    public ApiResponse<AuthApplicationService.AuthTokensResult> changePassword(
+            @RequestBody ChangePasswordRequest req
+    ) {
+        return ApiResponse.ok(authService.changePassword(
+                AuthContext.requireAccountId(),
+                new AuthApplicationService.ChangePasswordCommand(
+                        req != null ? req.currentPassword() : null,
+                        req != null ? req.newPassword() : null
+                )
+        ));
+    }
+
+    @PostMapping("/password-reset/request")
+    public ApiResponse<AuthApplicationService.PasswordResetRequestResult> requestPasswordReset(
+            @RequestBody PasswordResetRequestBody req
+    ) {
+        return ApiResponse.ok(authService.requestPasswordReset(req != null ? req.resolvedIdentifier() : null));
+    }
+
+    @PostMapping("/password-reset/confirm")
+    public ApiResponse<Void> confirmPasswordReset(@RequestBody ConfirmPasswordResetRequest req) {
+        authService.confirmPasswordReset(new AuthApplicationService.ConfirmPasswordResetCommand(
+                req != null ? req.resetToken() : null,
+                req != null ? req.newPassword() : null
+        ));
+        return ApiResponse.ok(null);
     }
 
     @PostMapping("/local-skip")
@@ -89,5 +162,19 @@ public class AuthController {
     @GetMapping("/me")
     public ApiResponse<AuthApplicationService.AccountProfile> me() {
         return ApiResponse.ok(authService.getProfile(AuthContext.requireAccountId()));
+    }
+
+    @PatchMapping("/me")
+    public ApiResponse<AuthApplicationService.AccountProfile> updateMe(
+            @RequestBody UpdateProfileRequest req
+    ) {
+        return ApiResponse.ok(authService.updateProfile(
+                AuthContext.requireAccountId(),
+                new AuthApplicationService.UpdateProfileCommand(
+                        req != null ? req.displayName() : null,
+                        req != null ? req.email() : null,
+                        req != null ? req.region() : null
+                )
+        ));
     }
 }

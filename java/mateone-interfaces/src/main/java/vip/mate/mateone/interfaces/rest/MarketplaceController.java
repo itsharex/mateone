@@ -68,8 +68,8 @@ public class MarketplaceController {
 
     @DeleteMapping("/api/v1/skills/{id}")
     public ApiResponse<Void> deleteSkill(@PathVariable("id") String id) {
-        AuthContext.requireAccountId();
-        marketplaceService.deleteSkill(id);
+        AuthContext.Principal p = AuthContext.require();
+        marketplaceService.deleteSkill(p.accountId(), p.role(), p.localSkip(), id);
         return ApiResponse.ok(null);
     }
 
@@ -91,15 +91,15 @@ public class MarketplaceController {
             @PathVariable("id") String id,
             @RequestBody ToggleEnabledRequest req
     ) {
-        AuthContext.requireAccountId();
+        AuthContext.Principal p = AuthContext.require();
         boolean enabled = req != null && Boolean.TRUE.equals(req.enabled());
-        return ApiResponse.ok(marketplaceService.togglePlugin(id, enabled));
+        return ApiResponse.ok(marketplaceService.togglePlugin(p.accountId(), p.role(), p.localSkip(), id, enabled));
     }
 
     @DeleteMapping("/api/v1/plugins/{id}")
     public ApiResponse<Void> uninstallPlugin(@PathVariable("id") String id) {
-        AuthContext.requireAccountId();
-        marketplaceService.uninstallPlugin(id);
+        AuthContext.Principal p = AuthContext.require();
+        marketplaceService.uninstallPlugin(p.accountId(), p.role(), p.localSkip(), id);
         return ApiResponse.ok(null);
     }
 

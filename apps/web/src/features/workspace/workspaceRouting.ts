@@ -47,6 +47,7 @@ import {
   type ResolvedRoute,
   type SessionMessage,
 } from './workspaceTypes';
+import { compareModelNames, formatBrandDisplayLabel } from './modelPickerState';
 
 export function resolveRouteForSelectionPure(params: {
   sel: string;
@@ -201,24 +202,201 @@ export function buildModelSourceOptions(params: {
   const customGroup = translate(effLocale, 'ws.route.customProvidersGroup');
   const selectedGroup = translate(effLocale, 'ws.route.selectedModelGroup');
   const opts: UiSelectOption[] = [
-    { value: 'auto', label: t('workspace.providerAuto') },
-    ...cloudModels.map(
-      (cm): UiSelectOption => ({
-        value: `cloud::${cm.modelId}`,
-        label: formatModelShort(cm.displayName || cm.modelId, effLocale),
-        description: wallet ? `$${(wallet.balanceUsdMicros / 1_000_000).toFixed(2)}` : cm.vendor,
-        icon: createElement(ProviderLogo, {
-          brand: cm.vendor || cm.modelId,
-          label: cm.displayName || cm.modelId,
-          size: 15,
-        }),
-        group: cloudGroup,
-        railKey: 'cloud',
-        railLabel: t('modelPicker.railCloud'),
-        railBrand: 'mateone',
-        railKind: 'provider',
-      }),
-    ),
+    ...cloudModels
+      .filter((cm) => cm.enabled !== false && cm.configured === true)
+      .map((cm): UiSelectOption => {
+        const cleanLabel = formatModelShort(cm.displayName || cm.modelId, effLocale);
+        const brandKey = inferModelBrandKey(cm.modelId, cleanLabel, cm.vendor, 'cloud');
+        const tier = resolvePriceTier(
+          cm.inputCostPerMtokMicros / 1_000_000,
+          cm.outputCostPerMtokMicros / 1_000_000,
+          false,
+        );
+        return {
+          value: `cloud::${cm.modelId}`,
+          label: cleanLabel,
+          sublabel: cm.modelId !== cleanLabel ? cm.modelId : undefined,
+          description: t('modelPicker.railCloud'),
+          badge: cm.supportsThinking ? 'Thinking' : undefined,
+          priceTier: tier ?? undefined,
+          brandKey,
+          brandLabel: formatBrandDisplayLabel(brandKey),
+          icon: createElement(ProviderLogo, {
+            brand: brandKey,
+            label: cleanLabel,
+            size: 15,
+          }),
+          group: cloudGroup,
+          railKey: 'cloud',
+          railLabel: t('modelPicker.railCloud'),
+          railBrand: 'mateone',
+          railKind: 'provider',
+        };
+      })
+      .sort(compareModelNames),
+    ...(() => {
+      const visibleLocals = localModels.filter(
+        (m) => !hiddenModelMap[`${m.runtime}::${m.id}`] && !hiddenModelMap[`magpie::${m.id}`],
+      );
+      const magpieLocals = visibleLocals.filter((m) => isMagpieModel(m));
+      const freeLocals = visibleLocals.filter((m) => !isMagpieModel(m));
+      const magpieSuppliers = disambiguateMagpieSuppliers(magpieLocals);
+
+      const magpieOpts = magpieLocals
+        .map((m): UiSelectOption => {
+          const parsed = parseMagpieModelDisplay(m);
+          const rawClean = parsed.cleanName || m.displayName || m.id;
+          const cleanLabel = formatModelShort(rawClean, effLocale);
+          const supplierText = magpieSuppliers.get(localModelIdentityKey(m)) || parsed.supplierLabel;
+          const execTarget = resolveMagpieExecutionTarget(m, cliHarnesses, cliPrefsMap);
+          const tier = resolvePriceTier(
+            m.inputCostPerMtok ?? undefined,
+            m.outputCostPerMtok ?? undefined,
+            false,
+          );
+          const brandKey = inferModelBrandKey(m.id, rawClean, m.ownedBy, 'magpie');
+          return {
+            value: buildStableLocalModelSelection(m),
+            label: cleanLabel,
+            sublabel: m.id !== cleanLabel ? m.id : undefined,
+            description: supplierText || 'Magpie',
+            badge: execTarget?.engineLabel ?? 'Magpie Bridge',
+            priceTier: tier ?? undefined,
+            brandKey,
+            brandLabel: formatBrandDisplayLabel(brandKey),
+            icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
+            group: magpieGroup,
+            railKey: 'magpie',
+            railLabel: 'Magpie',
+            railBrand: 'magpie',
+            railKind: 'provider',
+            railRouteBadge: true,
+          };
+        })
+        .sort(compareModelNames);
+
+      const freeOpts = freeLocals
+        .map((m): UiSelectOption => {
+          const cleanLabel = formatModelShort(m.displayName || m.id, effLocale);
+          const runtimeLabel =
+            m.runtime === 'ollama'
+              ? 'Ollama'
+              : m.runtime === 'lm-studio'
+                ? 'LM Studio'
+                : m.runtime === 'llama-cpp'
+                  ? 'llama.cpp'
+                  : m.runtime;
+          const brandKey = inferModelBrandKey(m.id, m.displayName, m.ownedBy, m.runtime);
+          return {
+            value: buildStableLocalModelSelection(m),
+            label: cleanLabel,
+            sublabel: m.id !== cleanLabel ? m.id : undefined,
+            description: translate(effLocale, 'ws.route.localReady'),
+            badge: runtimeLabel,
+            priceTier: 'Free',
+            brandKey,
+            brandLabel: formatBrandDisplayLabel(brandKey),
+            icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
+            group: freeGroup,
+            railKey: `local:${m.runtime}`,
+            railLabel: runtimeLabel,
+            railBrand: m.runtime,
+            railKind: 'provider',
+          };
+        })
+        .sort(compareModelNames);
+
+      return [...magpieOpts, ...freeOpts];
+    })(),
+    ...(() => {
+      const liveMagpieRoots = new Set(
+        localModels
+          .filter((m) => isMagpieModel(m))
+          .map((m) => normalizeEndpointRoot(m.baseUrl))
+          .filter(Boolean),
+      );
+      const persistedProbed = readPersistedProbedModels();
+      return providers.flatMap((p): UiSelectOption[] => {
+        const provRoot = normalizeEndpointRoot(p.baseUrl);
+        if (provRoot && liveMagpieRoots.has(provRoot)) {
+          return [];
+        }
+        const probedList = persistedProbed[p.id] ?? [];
+        const probedMap = new Map(probedList.map((m) => [m.id, m]));
+        const supplierMap = disambiguateMagpieSuppliers(probedList);
+        const modelIds = parseModelsJsonArray(p.modelsJson ?? '')
+          .filter((mid) => !hiddenModelMap[`${p.id}::${mid}`])
+          .slice(0, 24);
+        if (modelIds.length === 0) {
+          return [
+            {
+              value: `custom::${p.id}`,
+              label: p.name,
+              description: p.protocolType,
+              brandKey: inferModelBrandKey(p.name, p.name, p.name, p.name),
+              brandLabel: p.name,
+              icon: createElement(ProviderLogo, { brand: p.name, label: p.name, size: 15 }),
+              group: customGroup,
+              railKey: `custom:${p.id}`,
+              railLabel: p.name,
+              railBrand: p.name,
+              railKind: 'provider',
+            },
+          ];
+        }
+        return modelIds
+          .map((mid): UiSelectOption => {
+            const dm = probedMap.get(mid);
+            if (dm) {
+              const parsed = parseMagpieModelDisplay(dm);
+              const rawClean = parsed.cleanName || dm.displayName || mid;
+              const cleanLabel = formatModelShort(rawClean, effLocale);
+              const supplierText = supplierMap.get(localModelIdentityKey(dm)) || parsed.supplierLabel;
+              const execTarget = resolveMagpieExecutionTarget(dm, cliHarnesses, cliPrefsMap);
+              const tier = resolvePriceTier(
+                dm.inputCostPerMtok ?? undefined,
+                dm.outputCostPerMtok ?? undefined,
+                false,
+              );
+              const brandKey = inferModelBrandKey(mid, rawClean, dm.ownedBy, p.name);
+              return {
+                value: `custom::${p.id}::${mid}`,
+                label: cleanLabel,
+                sublabel: mid !== cleanLabel ? mid : undefined,
+                description: supplierText ? `${p.name} · ${supplierText}` : p.name,
+                badge: execTarget?.engineLabel ?? (p.protocolType || undefined),
+                priceTier: tier ?? undefined,
+                brandKey,
+                brandLabel: formatBrandDisplayLabel(brandKey),
+                icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
+                group: customGroup,
+                railKey: `custom:${p.id}`,
+                railLabel: p.name,
+                railBrand: p.name,
+                railKind: 'provider',
+              };
+            }
+            const cleanLabel = formatModelShort(mid, effLocale);
+            const brandKey = inferModelBrandKey(mid, cleanLabel, p.name, p.name);
+            return {
+              value: `custom::${p.id}::${mid}`,
+              label: cleanLabel,
+              sublabel: mid !== cleanLabel ? mid : undefined,
+              description: p.name,
+              badge: p.protocolType || undefined,
+              brandKey,
+              brandLabel: formatBrandDisplayLabel(brandKey),
+              icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
+              group: customGroup,
+              railKey: `custom:${p.id}`,
+              railLabel: p.name,
+              railBrand: p.name,
+              railKind: 'provider',
+            };
+          })
+          .sort(compareModelNames);
+      });
+    })(),
     ...cliHarnesses
       .filter((h) => {
         const pref = cliPrefsMap[h.kind];
@@ -265,153 +443,7 @@ export function buildModelSourceOptions(params: {
           railKind: 'cli',
         };
       }),
-    ...(() => {
-      const visibleLocals = localModels.filter(
-        (m) => !hiddenModelMap[`${m.runtime}::${m.id}`] && !hiddenModelMap[`magpie::${m.id}`],
-      );
-      const magpieLocals = visibleLocals.filter((m) => isMagpieModel(m));
-      const freeLocals = visibleLocals.filter((m) => !isMagpieModel(m));
-      const magpieSuppliers = disambiguateMagpieSuppliers(magpieLocals);
-
-      const magpieOpts = magpieLocals.map((m): UiSelectOption => {
-        const parsed = parseMagpieModelDisplay(m);
-        const rawClean = parsed.cleanName || m.displayName || m.id;
-        const cleanLabel = formatModelShort(rawClean, effLocale);
-        const supplierText = magpieSuppliers.get(localModelIdentityKey(m)) || parsed.supplierLabel;
-        const execTarget = resolveMagpieExecutionTarget(m, cliHarnesses, cliPrefsMap);
-        const tier = resolvePriceTier(
-          m.inputCostPerMtok ?? undefined,
-          m.outputCostPerMtok ?? undefined,
-          false,
-        );
-        const brandKey = inferModelBrandKey(m.id, rawClean, m.ownedBy, 'magpie');
-        return {
-          value: buildStableLocalModelSelection(m),
-          label: cleanLabel,
-          sublabel: m.id !== cleanLabel ? m.id : undefined,
-          description: supplierText || 'Magpie',
-          badge: execTarget?.engineLabel ?? 'Magpie Bridge',
-          priceTier: tier ?? undefined,
-          icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
-          group: magpieGroup,
-          railKey: 'magpie',
-          railLabel: 'Magpie',
-          railBrand: 'magpie',
-          railKind: 'provider',
-          railRouteBadge: true,
-        };
-      });
-
-      const freeOpts = freeLocals.map((m): UiSelectOption => {
-        const cleanLabel = formatModelShort(m.displayName || m.id, effLocale);
-        const runtimeLabel =
-          m.runtime === 'ollama'
-            ? 'Ollama'
-            : m.runtime === 'lm-studio'
-              ? 'LM Studio'
-              : m.runtime === 'llama-cpp'
-                ? 'llama.cpp'
-                : m.runtime;
-        const brandKey = inferModelBrandKey(m.id, m.displayName, m.ownedBy, m.runtime);
-        return {
-          value: buildStableLocalModelSelection(m),
-          label: cleanLabel,
-          sublabel: m.id !== cleanLabel ? m.id : undefined,
-          description: translate(effLocale, 'ws.route.localReady'),
-          badge: runtimeLabel,
-          priceTier: 'Free',
-          icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
-          group: freeGroup,
-          railKey: `local:${m.runtime}`,
-          railLabel: runtimeLabel,
-          railBrand: m.runtime,
-          railKind: 'provider',
-        };
-      });
-
-      return [...magpieOpts, ...freeOpts];
-    })(),
-    ...(() => {
-      const liveMagpieRoots = new Set(
-        localModels
-          .filter((m) => isMagpieModel(m))
-          .map((m) => normalizeEndpointRoot(m.baseUrl))
-          .filter(Boolean),
-      );
-      const persistedProbed = readPersistedProbedModels();
-      return providers.flatMap((p): UiSelectOption[] => {
-        const provRoot = normalizeEndpointRoot(p.baseUrl);
-        if (provRoot && liveMagpieRoots.has(provRoot)) {
-          return [];
-        }
-        const probedList = persistedProbed[p.id] ?? [];
-        const probedMap = new Map(probedList.map((m) => [m.id, m]));
-        const supplierMap = disambiguateMagpieSuppliers(probedList);
-        const modelIds = parseModelsJsonArray(p.modelsJson ?? '')
-          .filter((mid) => !hiddenModelMap[`${p.id}::${mid}`])
-          .slice(0, 12);
-        if (modelIds.length === 0) {
-          return [
-            {
-              value: `custom::${p.id}`,
-              label: p.name,
-              description: p.protocolType,
-              icon: createElement(ProviderLogo, { brand: p.name, label: p.name, size: 15 }),
-              group: customGroup,
-              railKey: `custom:${p.id}`,
-              railLabel: p.name,
-              railBrand: p.name,
-              railKind: 'provider',
-            },
-          ];
-        }
-        return modelIds.map((mid): UiSelectOption => {
-          const dm = probedMap.get(mid);
-          if (dm) {
-            const parsed = parseMagpieModelDisplay(dm);
-            const rawClean = parsed.cleanName || dm.displayName || mid;
-            const cleanLabel = formatModelShort(rawClean, effLocale);
-            const supplierText = supplierMap.get(localModelIdentityKey(dm)) || parsed.supplierLabel;
-            const execTarget = resolveMagpieExecutionTarget(dm, cliHarnesses, cliPrefsMap);
-            const tier = resolvePriceTier(
-              dm.inputCostPerMtok ?? undefined,
-              dm.outputCostPerMtok ?? undefined,
-              false,
-            );
-            const brandKey = inferModelBrandKey(mid, rawClean, dm.ownedBy, p.name);
-            return {
-              value: `custom::${p.id}::${mid}`,
-              label: cleanLabel,
-              sublabel: mid !== cleanLabel ? mid : undefined,
-              description: supplierText ? `${p.name} · ${supplierText}` : p.name,
-              badge: execTarget?.engineLabel ?? (p.protocolType || undefined),
-              priceTier: tier ?? undefined,
-              icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
-              group: customGroup,
-              railKey: `custom:${p.id}`,
-              railLabel: p.name,
-              railBrand: p.name,
-              railKind: 'provider',
-            };
-          }
-          const cleanLabel = formatModelShort(mid, effLocale);
-          const brandKey = inferModelBrandKey(mid, cleanLabel, p.name, p.name);
-          return {
-            value: `custom::${p.id}::${mid}`,
-            label: cleanLabel,
-            sublabel: mid !== cleanLabel ? mid : undefined,
-            description: p.name,
-            badge: p.protocolType || undefined,
-            icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
-            group: customGroup,
-            railKey: `custom:${p.id}`,
-            railLabel: p.name,
-            railBrand: p.name,
-            railKind: 'provider',
-          };
-        });
-      });
-    })(),
+    { value: 'auto', label: t('workspace.providerAuto') },
     { value: 'none', label: t('workspace.providerFallback') },
   ];
 

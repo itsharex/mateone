@@ -9,5 +9,7 @@ public interface ScopedApiKeyRepository {
 
     Optional<ScopedApiKey> findByIdAndTenantId(String id, String tenantId);
 
+    Optional<ScopedApiKey> findByKeyHash(String keyHash);
+
     List<ScopedApiKey> findByTenantId(String tenantId);
 }

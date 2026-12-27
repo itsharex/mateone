@@ -399,7 +399,7 @@ export function WorkspaceIdeView({
       discoverLocalModelsDualPlane(undefined, extraEps.length > 0 ? extraEps : undefined)
         .then((r) => r.report)
         .catch(() => ({ models: [] })),
-      apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models').catch(() => []),
+      apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models?onlyConfigured=true').catch(() => []),
       apiRequest<AccountWalletView>('/api/v1/billing/wallet').catch(() => null),
       probeLocalServices().catch(() => ({ services: [], harnesses: [], desktop: null })),
       apiRequest<SkillSummary[]>('/api/v1/skills').catch(() => []),
@@ -408,7 +408,7 @@ export function WorkspaceIdeView({
     ]);
     setProviders((cat.customProviders ?? []).filter((p) => p.enabled));
     setLocalModels(disc.models ?? []);
-    setCloudModels(mcm.filter((m) => m.enabled));
+    setCloudModels(mcm.filter((m) => m.enabled && m.configured));
     setWallet(w);
     setCliHarnesses((prev) =>
       localProbe.harnesses && localProbe.harnesses.length > 0 ? localProbe.harnesses : prev,

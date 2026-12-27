@@ -44,6 +44,16 @@ public class AccountRepositoryAdapter implements AccountRepository {
     }
 
     @Override
+    public Optional<Account> findByEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return Optional.empty();
+        }
+        AccountPO po = mapper.selectOne(new LambdaQueryWrapper<AccountPO>()
+                .eq(AccountPO::getEmail, email.trim().toLowerCase(java.util.Locale.ROOT)));
+        return Optional.ofNullable(po).map(AccountRepositoryAdapter::toDomain);
+    }
+
+    @Override
     public Optional<Account> findFirstLocalSkip() {
         AccountPO po = mapper.selectOne(new LambdaQueryWrapper<AccountPO>()
                 .eq(AccountPO::isSkipLoginLocal, true)
@@ -80,6 +90,7 @@ public class AccountRepositoryAdapter implements AccountRepository {
         po.setRole(a.role());
         po.setCreatedAt(a.createdAt());
         po.setUpdatedAt(a.updatedAt());
+        po.setTokenVersion(Math.max(1, a.tokenVersion()));
         return po;
     }
 
@@ -98,7 +109,8 @@ public class AccountRepositoryAdapter implements AccountRepository {
                 po.getStatus(),
                 po.getRole(),
                 po.getCreatedAt(),
-                po.getUpdatedAt()
+                po.getUpdatedAt(),
+                Math.max(1, po.getTokenVersion())
         );
     }
 }

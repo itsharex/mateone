@@ -12,6 +12,7 @@ pub mod exec;
 pub mod file_browser;
 pub mod handoff;
 pub mod harness;
+pub mod harness_sync;
 pub mod im_gateway;
 pub mod kimi_acp;
 pub mod local_scheduler;

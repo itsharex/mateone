@@ -115,6 +115,10 @@ public class MarketplaceApplicationService {
     }
 
     public SkillRecord publishSkill(String fallbackAuthor, PublishSkillCommand cmd) {
+        return publishSkill(fallbackAuthor, fallbackAuthor, cmd);
+    }
+
+    public SkillRecord publishSkill(String ownerAccountId, String fallbackAuthor, PublishSkillCommand cmd) {
         if (cmd == null || cmd.slug() == null || cmd.slug().isBlank()
                 || cmd.name() == null || cmd.name().isBlank()
                 || cmd.contentMarkdown() == null || cmd.contentMarkdown().isBlank()) {
@@ -147,7 +151,8 @@ public class MarketplaceApplicationService {
                 tags,
                 author,
                 0L,
-                Instant.now().toEpochMilli()
+                Instant.now().toEpochMilli(),
+                ownerAccountId
         );
         return skillRepository.save(record);
     }
@@ -185,6 +190,17 @@ public class MarketplaceApplicationService {
                         "error.marketplace.skill_not_found",
                         Map.of("id", String.valueOf(id)),
                         "Skill not found: " + id));
+        skillRepository.deleteById(existing.id());
+    }
+
+    public void deleteSkill(String actorAccountId, String actorRole, boolean isLocalSkip, String id) {
+        SkillRecord existing = skillRepository.findById(id)
+                .orElseThrow(() -> new DomainException(
+                        ErrorCode.NOT_FOUND,
+                        "error.marketplace.skill_not_found",
+                        Map.of("id", String.valueOf(id)),
+                        "Skill not found: " + id));
+        requireOwnershipOrAdmin(actorAccountId, actorRole, isLocalSkip, existing.ownerAccountId());
         skillRepository.deleteById(existing.id());
     }
 
@@ -241,6 +257,18 @@ public class MarketplaceApplicationService {
         return pluginRepository.save(existing.withEnabled(enabled));
     }
 
+    public PluginRecord togglePlugin(String actorAccountId, String actorRole, boolean isLocalSkip, String id, boolean enabled) {
+        PluginRecord existing = pluginRepository.findById(id)
+                .or(() -> pluginRepository.findByPluginId(id))
+                .orElseThrow(() -> new DomainException(
+                        ErrorCode.NOT_FOUND,
+                        "error.marketplace.plugin_not_found",
+                        Map.of("id", String.valueOf(id)),
+                        "Plugin not found: " + id));
+        requireOwnershipOrAdmin(actorAccountId, actorRole, isLocalSkip, existing.installedByAccountId());
+        return pluginRepository.save(existing.withEnabled(enabled));
+    }
+
     public void uninstallPlugin(String id) {
         PluginRecord existing = pluginRepository.findById(id)
                 .or(() -> pluginRepository.findByPluginId(id))
@@ -250,6 +278,40 @@ public class MarketplaceApplicationService {
                         Map.of("id", String.valueOf(id)),
                         "Plugin not found: " + id));
         pluginRepository.deleteById(existing.id());
+    }
+
+    public void uninstallPlugin(String actorAccountId, String actorRole, boolean isLocalSkip, String id) {
+        PluginRecord existing = pluginRepository.findById(id)
+                .or(() -> pluginRepository.findByPluginId(id))
+                .orElseThrow(() -> new DomainException(
+                        ErrorCode.NOT_FOUND,
+                        "error.marketplace.plugin_not_found",
+                        Map.of("id", String.valueOf(id)),
+                        "Plugin not found: " + id));
+        requireOwnershipOrAdmin(actorAccountId, actorRole, isLocalSkip, existing.installedByAccountId());
+        pluginRepository.deleteById(existing.id());
+    }
+
+    private static void requireOwnershipOrAdmin(
+            String actorAccountId,
+            String actorRole,
+            boolean isLocalSkip,
+            String ownerAccountId
+    ) {
+        if ("admin".equalsIgnoreCase(actorRole)) {
+            return;
+        }
+        if (ownerAccountId != null && !ownerAccountId.isBlank() && ownerAccountId.equals(actorAccountId)) {
+            return;
+        }
+        if ((ownerAccountId == null || ownerAccountId.isBlank()) && isLocalSkip) {
+            return;
+        }
+        throw new DomainException(
+                ErrorCode.FORBIDDEN,
+                "error.marketplace.not_owner",
+                "Only the resource owner or an administrator can perform this action"
+        );
     }
 
     public McpServerView registerMcpServer(String accountId, CreateMcpServerCommand cmd) {

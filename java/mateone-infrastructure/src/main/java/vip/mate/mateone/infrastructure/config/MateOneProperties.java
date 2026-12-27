@@ -78,11 +78,75 @@ public class MateOneProperties {
         public void setAllowedOriginPatterns(String allowedOriginPatterns) { this.allowedOriginPatterns = allowedOriginPatterns; }
     }
 
+    public boolean isBackendMode() {
+        return deployment != null && deployment.getMode() != null
+                && "backend".equalsIgnoreCase(deployment.getMode().trim());
+    }
+
+    public boolean isDemoSelfRechargeAllowed() {
+        if (security != null && security.getAllowDemoSelfRecharge() != null) {
+            return security.getAllowDemoSelfRecharge();
+        }
+        return !isBackendMode();
+    }
+
+    public boolean isLocalWorkspaceFallbackAllowed(String[] activeProfiles) {
+        if (security != null && security.getAllowLocalWorkspaceFallback() != null) {
+            return security.getAllowLocalWorkspaceFallback();
+        }
+        return !isBackendMode() && !hasProdProfile(activeProfiles);
+    }
+
+    public boolean isExposeResetTokenInDev(String[] activeProfiles) {
+        if (security != null && security.getExposeResetTokenInDev() != null) {
+            return security.getExposeResetTokenInDev();
+        }
+        return !isBackendMode() && !hasProdProfile(activeProfiles);
+    }
+
+    private static boolean hasProdProfile(String[] activeProfiles) {
+        if (activeProfiles == null) {
+            return false;
+        }
+        for (String profile : activeProfiles) {
+            if (profile == null) continue;
+            String norm = profile.trim().toLowerCase(java.util.Locale.ROOT);
+            if ("prod".equals(norm) || "production".equals(norm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static class Security {
         private boolean localSkipEnabled = true;
+        private Boolean allowDemoSelfRecharge;
+        private Boolean allowLocalWorkspaceFallback;
+        private Boolean exposeResetTokenInDev;
+        private String bootstrapAdminUsernames = "";
+        private double authRateLimitCapacity = 20.0;
+        private double authRateLimitRefillPerSecond = 0.5;
+        private int loginMaxFailedAttempts = 5;
+        private long loginLockoutSeconds = 900L;
 
         public boolean isLocalSkipEnabled() { return localSkipEnabled; }
         public void setLocalSkipEnabled(boolean localSkipEnabled) { this.localSkipEnabled = localSkipEnabled; }
+        public Boolean getAllowDemoSelfRecharge() { return allowDemoSelfRecharge; }
+        public void setAllowDemoSelfRecharge(Boolean allowDemoSelfRecharge) { this.allowDemoSelfRecharge = allowDemoSelfRecharge; }
+        public Boolean getAllowLocalWorkspaceFallback() { return allowLocalWorkspaceFallback; }
+        public void setAllowLocalWorkspaceFallback(Boolean allowLocalWorkspaceFallback) { this.allowLocalWorkspaceFallback = allowLocalWorkspaceFallback; }
+        public Boolean getExposeResetTokenInDev() { return exposeResetTokenInDev; }
+        public void setExposeResetTokenInDev(Boolean exposeResetTokenInDev) { this.exposeResetTokenInDev = exposeResetTokenInDev; }
+        public String getBootstrapAdminUsernames() { return bootstrapAdminUsernames; }
+        public void setBootstrapAdminUsernames(String bootstrapAdminUsernames) { this.bootstrapAdminUsernames = bootstrapAdminUsernames; }
+        public double getAuthRateLimitCapacity() { return authRateLimitCapacity; }
+        public void setAuthRateLimitCapacity(double authRateLimitCapacity) { this.authRateLimitCapacity = authRateLimitCapacity; }
+        public double getAuthRateLimitRefillPerSecond() { return authRateLimitRefillPerSecond; }
+        public void setAuthRateLimitRefillPerSecond(double authRateLimitRefillPerSecond) { this.authRateLimitRefillPerSecond = authRateLimitRefillPerSecond; }
+        public int getLoginMaxFailedAttempts() { return loginMaxFailedAttempts; }
+        public void setLoginMaxFailedAttempts(int loginMaxFailedAttempts) { this.loginMaxFailedAttempts = loginMaxFailedAttempts; }
+        public long getLoginLockoutSeconds() { return loginLockoutSeconds; }
+        public void setLoginLockoutSeconds(long loginLockoutSeconds) { this.loginLockoutSeconds = loginLockoutSeconds; }
     }
 
     public static class SaasCloud {

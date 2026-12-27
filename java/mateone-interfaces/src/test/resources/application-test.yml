@@ -10,3 +10,7 @@ spring:
 mateone:
   scheduler:
     enabled: false
+  security:
+    bootstrap-admin-usernames: platform_admin
+    auth-rate-limit-capacity: 1000.0
+    auth-rate-limit-refill-per-second: 200.0

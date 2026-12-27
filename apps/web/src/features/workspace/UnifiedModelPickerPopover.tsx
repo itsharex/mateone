@@ -22,6 +22,7 @@ import { ProviderLogo } from '../models/ProviderLogo';
 import {
   MODEL_PICKER_PREFS_EVENT,
   buildModelPickerRailItems,
+  extractBrandTabsForOptions,
   isTrackableModelSelection,
   readFavoriteModels,
   readRecentModels,
@@ -138,6 +139,7 @@ export function UnifiedModelPickerPopover({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [railId, setRailId] = useState<string>('all');
+  const [activeBrand, setActiveBrand] = useState<string>('all');
   const [subTab, setSubTab] = useState<SubTabId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [focusedIndex, setFocusedIndex] = useState(0);
@@ -194,6 +196,29 @@ export function UnifiedModelPickerPopover({
     }
   }, [railId, railItems]);
 
+  useEffect(() => {
+    setActiveBrand('all');
+  }, [railId, open]);
+
+  const railOptions = useMemo(
+    () =>
+      railId === 'all'
+        ? options
+        : options.filter((opt) => resolveOptionRailKey(opt) === railId),
+    [options, railId],
+  );
+
+  const brandTabs = useMemo(
+    () => (railId === 'all' ? [] : extractBrandTabsForOptions(railOptions, 2)),
+    [railId, railOptions],
+  );
+
+  useEffect(() => {
+    if (activeBrand !== 'all' && !brandTabs.some((bt) => bt.key === activeBrand)) {
+      setActiveBrand('all');
+    }
+  }, [activeBrand, brandTabs]);
+
   const favoritesInOptions = useMemo(
     () =>
       favorites
@@ -231,7 +256,11 @@ export function UnifiedModelPickerPopover({
     const baseList =
       railId === 'all'
         ? options
-        : options.filter((opt) => resolveOptionRailKey(opt) === railId);
+        : activeBrand === 'all'
+          ? railOptions
+          : railOptions.filter(
+              (opt) => (opt.brandKey?.trim().toLowerCase() ?? '') === activeBrand,
+            );
     const filtered = baseList.filter((opt) => matchesSearch(opt, trimmed));
     if (filtered.length === 0) return [];
 
@@ -246,18 +275,13 @@ export function UnifiedModelPickerPopover({
         });
       }
 
-      const recommended: UiSelectOption[] = [];
-      const fallbackNone: UiSelectOption[] = [];
+      const utilityRows: UiSelectOption[] = [];
       const groupBuckets = new Map<string, UiSelectOption[]>();
 
       for (const opt of filtered) {
         if (favoriteSet.has(opt.value)) continue;
-        if (opt.value === 'none') {
-          fallbackNone.push(opt);
-          continue;
-        }
-        if (opt.value === 'auto' || !opt.group) {
-          recommended.push(opt);
+        if (opt.value === 'auto' || opt.value === 'none' || !opt.group) {
+          utilityRows.push(opt);
           continue;
         }
         const bucket = groupBuckets.get(opt.group) ?? [];
@@ -265,18 +289,11 @@ export function UnifiedModelPickerPopover({
         groupBuckets.set(opt.group, bucket);
       }
 
-      if (recommended.length > 0) {
-        out.push({
-          key: '__recommended__',
-          title: t('modelPicker.sectionRecommended'),
-          items: recommended,
-        });
-      }
       for (const [groupName, items] of groupBuckets.entries()) {
         out.push({ key: `grp:${groupName}`, title: groupName, items });
       }
-      if (fallbackNone.length > 0) {
-        out.push({ key: '__fallback__', items: fallbackNone });
+      if (utilityRows.length > 0) {
+        out.push({ key: '__utility__', items: utilityRows });
       }
       return out;
     }
@@ -284,6 +301,8 @@ export function UnifiedModelPickerPopover({
     return [{ key: 'flat', items: filtered }];
   }, [
     railId,
+    activeBrand,
+    railOptions,
     subTab,
     searchQuery,
     recentsInOptions,
@@ -574,6 +593,49 @@ export function UnifiedModelPickerPopover({
                       );
                     })}
                   </div>
+                ) : brandTabs.length >= 2 ? (
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    <button
+                      type="button"
+                      data-testid="model-picker-brand-all"
+                      onClick={() => {
+                        setActiveBrand('all');
+                        setFocusedIndex(0);
+                      }}
+                      className="mo-hover inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors"
+                      style={{
+                        backgroundColor: activeBrand === 'all' ? 'var(--mo-bg-elevated)' : 'transparent',
+                        color: activeBrand === 'all' ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                      }}
+                    >
+                      <LayoutGrid className="h-3 w-3 shrink-0" />
+                      <span>{t('modelPicker.tabAll')}</span>
+                    </button>
+                    {brandTabs.map((bt) => {
+                      const active = activeBrand === bt.key;
+                      return (
+                        <button
+                          key={bt.key}
+                          type="button"
+                          data-testid={`model-picker-brand-${bt.key}`}
+                          title={`${bt.label} (${bt.count})`}
+                          aria-label={`${bt.label} (${bt.count})`}
+                          onClick={() => {
+                            setActiveBrand(bt.key);
+                            setFocusedIndex(0);
+                          }}
+                          className="mo-hover inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--mo-bg-elevated)' : 'transparent',
+                            color: active ? 'var(--mo-fg-primary)' : 'var(--mo-fg-secondary)',
+                            boxShadow: active ? 'inset 0 0 0 1px var(--mo-border-default)' : 'none',
+                          }}
+                        >
+                          <ProviderLogo brand={bt.brand} label={bt.label} size={14} />
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 px-1">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -652,7 +714,11 @@ export function UnifiedModelPickerPopover({
                   </div>
                 ) : (
                   sections.map((section) => (
-                    <div key={section.key} className="space-y-0.5">
+                    <div
+                      key={section.key}
+                      className={`space-y-0.5 ${section.key === '__utility__' ? 'border-t pt-2' : ''}`}
+                      style={section.key === '__utility__' ? { borderColor: 'var(--mo-border-default)' } : undefined}
+                    >
                       {section.title && (
                         <div
                           className="px-2 pb-1 text-[10px] font-medium tracking-wide"

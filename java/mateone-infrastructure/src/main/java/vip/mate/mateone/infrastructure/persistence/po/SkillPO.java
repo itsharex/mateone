@@ -17,6 +17,7 @@ public class SkillPO {
     private String author;
     private long downloads;
     private long createdAt;
+    private String ownerAccountId;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -36,4 +37,6 @@ public class SkillPO {
     public void setDownloads(long downloads) { this.downloads = downloads; }
     public long getCreatedAt() { return createdAt; }
     public void setCreatedAt(long createdAt) { this.createdAt = createdAt; }
+    public String getOwnerAccountId() { return ownerAccountId; }
+    public void setOwnerAccountId(String ownerAccountId) { this.ownerAccountId = ownerAccountId; }
 }

@@ -49,6 +49,17 @@ public class ScopedApiKeyRepositoryAdapter implements ScopedApiKeyRepository {
     }
 
     @Override
+    public Optional<ScopedApiKey> findByKeyHash(String keyHash) {
+        if (keyHash == null || keyHash.isBlank()) {
+            return Optional.empty();
+        }
+        ScopedApiKeyPO po = mapper.selectOne(new LambdaQueryWrapper<ScopedApiKeyPO>()
+                .eq(ScopedApiKeyPO::getKeyHash, keyHash.trim())
+                .last("LIMIT 1"));
+        return Optional.ofNullable(po).map(ScopedApiKeyRepositoryAdapter::toDomain);
+    }
+
+    @Override
     public List<ScopedApiKey> findByTenantId(String tenantId) {
         return mapper.selectList(new LambdaQueryWrapper<ScopedApiKeyPO>()
                         .eq(ScopedApiKeyPO::getTenantId, tenantId)

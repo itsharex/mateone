@@ -1,6 +1,11 @@
 import { getStoredToken, tryRefreshAccessToken } from './api';
 import { getConnectionConfig, resolveBackendUrl } from './connection';
 import { syncEnterpriseGovernanceIfNeeded } from './enterpriseSync';
+import {
+  pollAndExecuteDeviceCommands,
+  syncClientBootstrapIfNeeded,
+  syncHarnessCapabilitiesIfNeeded,
+} from './harnessControlSync';
 import { shouldUseLocalWorkspaceStore } from './localWorkspaceStore';
 
 export interface EnterpriseRealtimeEvent {
@@ -97,6 +102,16 @@ function dispatchRealtimeEvent(frame: ParsedSseFrame): void {
   if (topic === 'enterprise.governance.updated') {
     const tenantId = typeof payload.tenantId === 'string' ? payload.tenantId : undefined;
     void syncEnterpriseGovernanceIfNeeded(tenantId);
+  } else if (topic === 'enterprise.models.updated') {
+    const tenantId = typeof payload.tenantId === 'string' ? payload.tenantId : undefined;
+    void syncClientBootstrapIfNeeded(tenantId, true);
+  } else if (topic === 'enterprise.harness.bundle.updated') {
+    const tenantId = typeof payload.tenantId === 'string' ? payload.tenantId : undefined;
+    void syncHarnessCapabilitiesIfNeeded({ tenantId, force: true });
+  } else if (topic === 'device.command.dispatched') {
+    const tenantId = typeof payload.tenantId === 'string' ? payload.tenantId : undefined;
+    const deviceId = typeof payload.deviceId === 'string' ? payload.deviceId : undefined;
+    void pollAndExecuteDeviceCommands({ deviceId, tenantId });
   }
 }
 
@@ -109,6 +124,7 @@ export function startEnterpriseEventStream(): () => void {
   let backoffMs = 1500;
   let retryTimer: number | null = null;
   let activeController: AbortController | null = null;
+  let lastEventId: string | null = null;
 
   const scheduleReconnect = () => {
     if (stopped) return;
@@ -129,13 +145,17 @@ export function startEnterpriseEventStream(): () => void {
     activeController = controller;
 
     try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'text/event-stream',
+        'Cache-Control': 'no-cache',
+      };
+      if (lastEventId) {
+        headers['Last-Event-ID'] = lastEventId;
+      }
       const response = await fetch(resolveBackendUrl('/api/v1/events/stream'), {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        },
+        headers,
         signal: controller.signal,
       });
 
@@ -171,6 +191,9 @@ export function startEnterpriseEventStream(): () => void {
         for (const raw of chunks) {
           const parsed = parseSseFrame(raw);
           if (parsed) {
+            if (parsed.id) {
+              lastEventId = parsed.id;
+            }
             dispatchRealtimeEvent(parsed);
           }
         }
@@ -180,6 +203,9 @@ export function startEnterpriseEventStream(): () => void {
       if (!stopped && trailing) {
         const parsed = parseSseFrame(trailing);
         if (parsed) {
+          if (parsed.id) {
+            lastEventId = parsed.id;
+          }
           dispatchRealtimeEvent(parsed);
         }
       }

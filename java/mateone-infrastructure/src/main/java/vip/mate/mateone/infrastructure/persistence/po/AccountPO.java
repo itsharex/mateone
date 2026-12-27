@@ -22,6 +22,7 @@ public class AccountPO {
     private String role;
     private long createdAt;
     private long updatedAt;
+    private int tokenVersion = 1;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -51,4 +52,6 @@ public class AccountPO {
     public void setCreatedAt(long createdAt) { this.createdAt = createdAt; }
     public long getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(long updatedAt) { this.updatedAt = updatedAt; }
+    public int getTokenVersion() { return tokenVersion; }
+    public void setTokenVersion(int tokenVersion) { this.tokenVersion = tokenVersion; }
 }

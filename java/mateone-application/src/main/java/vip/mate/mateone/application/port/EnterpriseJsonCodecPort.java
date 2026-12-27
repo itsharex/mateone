@@ -15,4 +15,12 @@ public interface EnterpriseJsonCodecPort {
     String writeStringList(List<String> values);
 
     List<String> readStringList(String json);
+
+    default java.util.Map<String, String> readStringMap(String json) {
+        return java.util.Map.of();
+    }
+
+    default <T> List<T> readList(String json, Class<T> elementType) {
+        return List.of();
+    }
 }

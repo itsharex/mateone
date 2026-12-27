@@ -1,8 +1,11 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
+import { CheckCircle2, Loader2, Play, XCircle } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { apiRequest } from '../../lib/api';
 import { UiButton, UiInput, UiModal, UiSelect } from '../../components/ui';
 import type { ManagedCloudModelView } from '../models/types';
-import { SCOPE_PRESETS, type Tenant } from './adminTypes';
+import { SCOPE_PRESETS, type ProbeModelResult, type Tenant } from './adminTypes';
+import { CLOUD_PROVIDER_PRESETS, normalizeUpstreamBaseUrl } from './cloudProviderPresets';
 
 export interface AdminModalsProps {
   t?: (key: string) => string;
@@ -73,12 +76,45 @@ export interface AdminModalsProps {
   setCmOutRate: (v: string) => void;
   cmContext: string;
   setCmContext: (v: string) => void;
+  cmThinking: boolean;
+  setCmThinking: (v: boolean) => void;
+  cmVision: boolean;
+  setCmVision: (v: boolean) => void;
+  cmEnabled: boolean;
+  setCmEnabled: (v: boolean) => void;
   handleSaveCloudModel: (e?: FormEvent) => Promise<void>;
 }
 
 export function AdminModals(p: AdminModalsProps) {
   const { t } = useI18n();
   const { selectedTenant, submitting } = p;
+  const [modalTest, setModalTest] = useState<{ status: 'testing' | 'ok' | 'error'; text: string } | null>(null);
+  const normalizedCmUrl = normalizeUpstreamBaseUrl(p.cmBaseUrl);
+  const cmUrlChanged = p.cmBaseUrl.trim().length > 0 && normalizedCmUrl !== p.cmBaseUrl.trim().replace(/\/+$/, '');
+
+  async function handleModalLiveTest() {
+    if (!normalizedCmUrl || !p.cmModelId.trim()) return;
+    setModalTest({ status: 'testing', text: '' });
+    try {
+      const res = await apiRequest<ProbeModelResult>('/api/v1/billing/managed-models/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          modelId: p.editingCloudModel?.modelId || undefined,
+          protocolType: p.cmProtocol,
+          upstreamBaseUrl: normalizedCmUrl,
+          apiKey: p.cmApiKey.trim() || undefined,
+          upstreamModelId: p.cmModelId.trim(),
+        }),
+      });
+      setModalTest(
+        res.ok
+          ? { status: 'ok', text: `OK · ${res.latencyMs}ms${res.replyPreview ? ` · ${res.replyPreview}` : ''}` }
+          : { status: 'error', text: res.errorMessage || `HTTP ${res.httpStatus}` },
+      );
+    } catch (err) {
+      setModalTest({ status: 'error', text: err instanceof Error ? err.message : 'Test failed' });
+    }
+  }
   return (
     <>
       <UiModal
@@ -384,27 +420,100 @@ export function AdminModals(p: AdminModalsProps) {
 
       <UiModal
         open={p.saasModalOpen}
-        onClose={() => p.setSaasModalOpen(false)}
+        onClose={() => {
+          setModalTest(null);
+          p.setSaasModalOpen(false);
+        }}
         size="lg"
         title={p.editingCloudModel ? t('admin.modalCloudConfigure') : t('admin.modalCloudAdd')}
         subtitle={t('admin.modalCloudSub')}
         footer={
-          <>
-            <UiButton variant="secondary" size="sm" onClick={() => p.setSaasModalOpen(false)}>
-              {t('common.cancel')}
-            </UiButton>
-            <UiButton
-              variant="primary"
-              size="sm"
-              disabled={submitting || !p.cmModelId.trim() || !p.cmBaseUrl.trim()}
-              onClick={() => void p.handleSaveCloudModel()}
-            >
-              {t('common.save')}
-            </UiButton>
-          </>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UiButton
+                variant="pill"
+                disabled={modalTest?.status === 'testing' || !normalizedCmUrl || !p.cmModelId.trim()}
+                onClick={() => void handleModalLiveTest()}
+              >
+                {modalTest?.status === 'testing' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                <span>{t('admin.cloudImportTestBtn')}</span>
+              </UiButton>
+              {modalTest?.status === 'ok' && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-500">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{modalTest.text}</span>
+                </span>
+              )}
+              {modalTest?.status === 'error' && (
+                <span className="inline-flex max-w-[220px] items-center gap-1 truncate text-[11px] text-red-500" title={modalTest.text}>
+                  <XCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{modalTest.text}</span>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <UiButton
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setModalTest(null);
+                  p.setSaasModalOpen(false);
+                }}
+              >
+                {t('common.cancel')}
+              </UiButton>
+              <UiButton
+                variant="primary"
+                size="sm"
+                disabled={submitting || !p.cmModelId.trim() || !p.cmBaseUrl.trim()}
+                onClick={() => void p.handleSaveCloudModel()}
+              >
+                {t('common.save')}
+              </UiButton>
+            </div>
+          </div>
         }
       >
         <form onSubmit={(e) => void p.handleSaveCloudModel(e)} className="space-y-3 text-xs">
+          {!p.editingCloudModel && (
+            <label className="block space-y-1">
+              <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
+                {t('admin.cloudCatalogPresetQuickFill')}
+              </span>
+              <UiSelect
+                variant="field"
+                ariaLabel="Preset"
+                value=""
+                onChange={(presetId) => {
+                  const found = CLOUD_PROVIDER_PRESETS.find((x) => x.id === presetId);
+                  if (!found) return;
+                  p.setCmVendor(found.vendor);
+                  p.setCmProtocol(found.defaultProtocol);
+                  p.setCmBaseUrl(found.defaultBaseUrl);
+                  if (found.models[0]) {
+                    p.setCmModelId(found.models[0].modelId);
+                    p.setCmDisplayName(found.models[0].displayName);
+                    p.setCmInRate(String(found.models[0].inputPerMtok));
+                    p.setCmOutRate(String(found.models[0].outputPerMtok));
+                    p.setCmContext(String(found.models[0].contextWindow));
+                    p.setCmThinking(found.models[0].supportsThinking);
+                    p.setCmVision(found.models[0].supportsVision);
+                  }
+                }}
+                options={[
+                  { value: '', label: t('admin.cloudCatalogPresetPlaceholder') },
+                  ...CLOUD_PROVIDER_PRESETS.filter((x) => x.id !== 'custom').map((x) => ({
+                    value: x.id,
+                    label: `${x.name} (${x.defaultProtocol})`,
+                  })),
+                ]}
+              />
+            </label>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
@@ -448,6 +557,11 @@ export function AdminModals(p: AdminModalsProps) {
               Upstream Base URL
             </span>
             <UiInput value={p.cmBaseUrl} onChange={(e) => p.setCmBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" className="font-mono" />
+            {cmUrlChanged && (
+              <div className="text-[10px] text-emerald-500">
+                {t('admin.cloudImportNormalizedHint', { url: normalizedCmUrl })}
+              </div>
+            )}
           </label>
           <label className="block space-y-1">
             <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
@@ -479,6 +593,20 @@ export function AdminModals(p: AdminModalsProps) {
                 Context Window
               </span>
               <UiInput value={p.cmContext} onChange={(e) => p.setCmContext(e.target.value)} className="font-mono" />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <label className="flex cursor-pointer items-center gap-1.5" style={{ color: 'var(--mo-fg-secondary)' }}>
+              <input type="checkbox" checked={p.cmThinking} onChange={(e) => p.setCmThinking(e.target.checked)} />
+              <span>Thinking</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5" style={{ color: 'var(--mo-fg-secondary)' }}>
+              <input type="checkbox" checked={p.cmVision} onChange={(e) => p.setCmVision(e.target.checked)} />
+              <span>Vision</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5" style={{ color: 'var(--mo-fg-secondary)' }}>
+              <input type="checkbox" checked={p.cmEnabled} onChange={(e) => p.setCmEnabled(e.target.checked)} />
+              <span>{t('admin.enableBtn')}</span>
             </label>
           </div>
         </form>

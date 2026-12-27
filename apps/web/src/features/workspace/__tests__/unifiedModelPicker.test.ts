@@ -5,12 +5,15 @@ import {
   assessModelSwitchWindow,
   buildModelPickerRailItems,
   classifyModelOption,
+  compareModelNames,
+  extractBrandTabsForOptions,
   readFavoriteModels,
   readRecentModels,
   recordRecentModel,
   resolveOptionRailKey,
   toggleFavoriteModel,
 } from '../modelPickerState';
+import { buildModelSourceOptions } from '../workspaceRouting';
 import { hasProviderLogoBrand, resolveCliBrandKey } from '../../models/ProviderLogo';
 
 function createMemoryStorage(): Storage {
@@ -250,5 +253,142 @@ describe('modelPickerState', () => {
     for (const brand of expectedBrands) {
       expect(hasProviderLogoBrand(brand), `missing SVG brand mark for "${brand}"`).toBe(true);
     }
+  });
+
+  it('sorts model names by family ascending and version descending (Cindy-style)', () => {
+    const models = [
+      { value: 'cloud::gpt-4.1', label: 'GPT-4.1' },
+      { value: 'cloud::deepseek-v3', label: 'DeepSeek V3' },
+      { value: 'cloud::gpt-5.4', label: 'GPT-5.4' },
+      { value: 'cloud::claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+      { value: 'cloud::deepseek-v4.1', label: 'DeepSeek V4.1' },
+      { value: 'cloud::gpt-5.3', label: 'GPT-5.3' },
+    ];
+    expect(models.sort(compareModelNames).map((m) => m.label)).toEqual([
+      'Claude Sonnet 4.6',
+      'DeepSeek V4.1',
+      'DeepSeek V3',
+      'GPT-5.4',
+      'GPT-5.3',
+      'GPT-4.1',
+    ]);
+  });
+
+  it('extracts deduplicated sorted brand filter tabs when at least 2 brands exist', () => {
+    expect(
+      extractBrandTabsForOptions([
+        { value: 'cloud::deepseek-flash', label: 'DeepSeek Flash', brandKey: 'deepseek', brandLabel: 'DeepSeek' },
+        { value: 'cloud::deepseek-v3', label: 'DeepSeek V3', brandKey: 'deepseek', brandLabel: 'DeepSeek' },
+      ]),
+    ).toEqual([]);
+
+    const tabs = extractBrandTabsForOptions([
+      { value: 'auto', label: 'Auto', brandKey: 'mateone' },
+      { value: 'local::magpie::http://127.0.0.1:3425::glm-5', label: 'GLM 5', brandKey: 'zhipu', brandLabel: 'Zhipu GLM' },
+      { value: 'local::magpie::http://127.0.0.1:3425::deepseek-r1', label: 'DeepSeek R1', brandKey: 'deepseek', brandLabel: 'DeepSeek' },
+      { value: 'local::magpie::http://127.0.0.1:3425::deepseek-v3', label: 'DeepSeek V3', brandKey: 'deepseek', brandLabel: 'DeepSeek' },
+    ]);
+    expect(tabs).toEqual([
+      { key: 'deepseek', label: 'DeepSeek', brand: 'deepseek', count: 2 },
+      { key: 'zhipu', label: 'Zhipu GLM', brand: 'zhipu', count: 1 },
+    ]);
+  });
+
+  it('filters unconfigured cloud models, drops wallet balance noise, and orders sources cloud->magpie->local->cli', () => {
+    const opts = buildModelSourceOptions({
+      t: (k) => k,
+      locale: 'zh-CN',
+      cloudModels: [
+        {
+          id: 'mcm_1',
+          modelId: 'gpt-5.4',
+          displayName: 'GPT-5.4',
+          vendor: 'openai',
+          protocolType: 'openai-responses',
+          upstreamBaseUrl: 'https://api.openai.com/v1',
+          configured: false,
+          inputCostPerMtokMicros: 2_500_000,
+          outputCostPerMtokMicros: 15_000_000,
+          contextWindow: 272_000,
+          supportsThinking: true,
+          supportsVision: true,
+          enabled: true,
+          sortOrder: 10,
+        },
+        {
+          id: 'mcm_2',
+          modelId: 'deepseek-flash',
+          displayName: 'DeepSeek Flash',
+          vendor: 'deepseek',
+          protocolType: 'openai-chat',
+          upstreamBaseUrl: 'https://api.deepseek.com/v1',
+          configured: true,
+          inputCostPerMtokMicros: 100_000,
+          outputCostPerMtokMicros: 400_000,
+          contextWindow: 128_000,
+          supportsThinking: false,
+          supportsVision: false,
+          enabled: true,
+          sortOrder: 100,
+        },
+      ],
+      wallet: {
+        accountId: 'acc_1',
+        planTier: 'starter',
+        balanceUsdMicros: 5_000_000,
+        monthlyGrantUsdMicros: 5_000_000,
+        totalSpentUsdMicros: 0,
+        totalRechargedUsdMicros: 0,
+        updatedAt: 0,
+      },
+      cliHarnesses: [
+        {
+          kind: 'codex',
+          displayName: 'Codex CLI',
+          binary: 'codex',
+          available: true,
+          loggedIn: true,
+          region: 'global',
+        },
+      ],
+      cliPrefsMap: {},
+      localModels: [
+        {
+          id: 'glm-5.3',
+          displayName: 'GLM 5.3',
+          runtime: 'magpie',
+          baseUrl: 'http://127.0.0.1:3425/v1',
+          ownedBy: 'zhipu',
+        },
+        {
+          id: 'qwen3.5:9b',
+          displayName: 'Qwen 3.5 9B',
+          runtime: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+        },
+      ],
+      hiddenModelMap: {},
+      providers: [],
+    });
+
+    const values = opts.map((o) => o.value);
+    expect(values).not.toContain('cloud::gpt-5.4');
+    expect(values).toContain('cloud::deepseek-flash');
+
+    const cloudOpt = opts.find((o) => o.value === 'cloud::deepseek-flash');
+    expect(cloudOpt?.description).not.toContain('$5.00');
+    expect(cloudOpt?.brandKey).toBe('deepseek');
+
+    const cloudIdx = values.indexOf('cloud::deepseek-flash');
+    const magpieIdx = values.findIndex((v) => v.startsWith('local::magpie::'));
+    const ollamaIdx = values.findIndex((v) => v.startsWith('local::ollama::'));
+    const cliIdx = values.indexOf('cli::codex');
+    const autoIdx = values.indexOf('auto');
+    const noneIdx = values.indexOf('none');
+    expect(cloudIdx).toBeLessThan(magpieIdx);
+    expect(magpieIdx).toBeLessThan(ollamaIdx);
+    expect(ollamaIdx).toBeLessThan(cliIdx);
+    expect(cliIdx).toBeLessThan(autoIdx);
+    expect(autoIdx).toBeLessThan(noneIdx);
   });
 });

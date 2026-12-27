@@ -51,4 +51,25 @@ public class JacksonEnterpriseJsonCodec implements EnterpriseJsonCodecPort {
         }
         return out;
     }
+
+    @Override
+    public java.util.Map<String, String> readStringMap(String json) {
+        if (json == null || json.isBlank()) {
+            return java.util.Map.of();
+        }
+        var type = objectMapper.getTypeFactory()
+                .constructMapType(java.util.LinkedHashMap.class, String.class, String.class);
+        java.util.Map<String, String> parsed = objectMapper.readValue(json, type);
+        return parsed != null ? parsed : java.util.Map.of();
+    }
+
+    @Override
+    public <T> List<T> readList(String json, Class<T> elementType) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        var type = objectMapper.getTypeFactory().constructCollectionType(ArrayList.class, elementType);
+        List<T> parsed = objectMapper.readValue(json, type);
+        return parsed != null ? parsed : List.of();
+    }
 }

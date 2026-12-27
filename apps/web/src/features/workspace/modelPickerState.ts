@@ -208,6 +208,99 @@ export interface ModelSwitchWindowAssessment {
   targetLimit: number;
 }
 
+export interface ModelBrandTab {
+  key: string;
+  label: string;
+  brand: string;
+  count: number;
+}
+
+const modelNameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+function normalizeModelSortName(name: string): string {
+  return name
+    .normalize('NFKC')
+    .replace(/([a-z])(?=\d)/gi, '$1 ')
+    .replace(/[-_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function compareModelNames(
+  a: { value?: string; id?: string; label?: string; name?: string },
+  b: { value?: string; id?: string; label?: string; name?: string },
+): number {
+  const an = normalizeModelSortName(a.label || a.name || a.id || a.value || '');
+  const bn = normalizeModelSortName(b.label || b.name || b.id || b.value || '');
+  const family = (s: string) => s.split(/\d/, 1)[0]?.trim() ?? s;
+  const aid = a.id || a.value || '';
+  const bid = b.id || b.value || '';
+  return (
+    modelNameCollator.compare(family(an), family(bn)) ||
+    modelNameCollator.compare(bn, an) ||
+    modelNameCollator.compare(aid, bid)
+  );
+}
+
+const BRAND_DISPLAY_MAP: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  google: 'Google',
+  gemini: 'Google',
+  zhipu: 'Zhipu GLM',
+  glm: 'Zhipu GLM',
+  moonshot: 'Moonshot',
+  kimi: 'Kimi',
+  alibaba: 'Qwen',
+  qwen: 'Qwen',
+  volcengine: 'Volcengine',
+  doubao: 'Doubao',
+  minimax: 'MiniMax',
+  stepfun: 'StepFun',
+  xai: 'xAI',
+  meta: 'Meta',
+  mistral: 'Mistral',
+  ollama: 'Ollama',
+  magpie: 'Magpie',
+  openrouter: 'OpenRouter',
+  siliconflow: 'SiliconFlow',
+};
+
+export function formatBrandDisplayLabel(brandKey: string): string {
+  const low = brandKey.trim().toLowerCase();
+  if (!low) return 'Other';
+  return BRAND_DISPLAY_MAP[low] ?? brandKey.charAt(0).toUpperCase() + brandKey.slice(1);
+}
+
+export function extractBrandTabsForOptions(
+  options: readonly UiSelectOption[],
+  minBrands = 2,
+): ModelBrandTab[] {
+  const map = new Map<string, ModelBrandTab>();
+  for (const opt of options) {
+    if (!isTrackableModelSelection(opt.value)) continue;
+    const rawKey = opt.brandKey?.trim().toLowerCase();
+    if (!rawKey) continue;
+    const existing = map.get(rawKey);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    map.set(rawKey, {
+      key: rawKey,
+      label: opt.brandLabel?.trim() || formatBrandDisplayLabel(rawKey),
+      brand: rawKey,
+      count: 1,
+    });
+  }
+  if (map.size < minBrands) return [];
+  return Array.from(map.values()).sort((a, b) =>
+    modelNameCollator.compare(a.label, b.label),
+  );
+}
+
 export function assessModelSwitchWindow(
   currentTokens: number,
   targetSelection: string,

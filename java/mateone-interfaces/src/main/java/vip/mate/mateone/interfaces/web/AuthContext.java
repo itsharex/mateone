@@ -2,7 +2,23 @@ package vip.mate.mateone.interfaces.web;
 
 public final class AuthContext {
 
-    public record Principal(String accountId, String username, String role, boolean localSkip) {
+    public record Principal(
+            String accountId,
+            String username,
+            String role,
+            boolean localSkip,
+            String authMethod,
+            String apiKeyId,
+            String apiKeyTenantId,
+            String apiKeyScopes
+    ) {
+        public Principal(String accountId, String username, String role, boolean localSkip) {
+            this(accountId, username, role, localSkip, "jwt", null, null, null);
+        }
+
+        public boolean isAdmin() {
+            return "admin".equalsIgnoreCase(role);
+        }
     }
 
     private static final ThreadLocal<Principal> CURRENT = new ThreadLocal<>();

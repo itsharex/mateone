@@ -2,9 +2,11 @@ import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, ty
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './theme';
 import { RemoteUnlockGate } from './features/devices/RemoteUnlockGate';
-import { apiRequest, clearStoredAuthTokens, getStoredToken, type AccountProfile } from './lib/api';
+import { apiRequest, clearStoredAuthTokens, getStoredToken, logoutSession, type AccountProfile } from './lib/api';
 import {
   reportLocalFinOpsTelemetryIfNeeded,
+  setActiveDeviceId,
+  syncAllControlPlaneState,
   syncDesktopRuntimePorts,
   syncEnterpriseGovernanceIfNeeded,
 } from './lib/enterpriseSync';
@@ -248,7 +250,10 @@ function WorkspaceRoot() {
     apiRequest<AccountProfile>('/api/v1/auth/me')
       .then((p) => {
         setProfile(p);
+        const primaryDeviceId = p.devices?.[0]?.id ?? null;
+        setActiveDeviceId(primaryDeviceId);
         void syncEnterpriseGovernanceIfNeeded();
+        void syncAllControlPlaneState({ deviceId: primaryDeviceId });
         void reportLocalFinOpsTelemetryIfNeeded();
       })
       .catch(() => {
@@ -341,8 +346,11 @@ function WorkspaceRoot() {
       <AuthView
         onAuthenticated={(p) => {
           setProfile(p);
+          const primaryDeviceId = p.devices?.[0]?.id ?? null;
+          setActiveDeviceId(primaryDeviceId);
           void syncDesktopRuntimePorts();
           void syncEnterpriseGovernanceIfNeeded();
+          void syncAllControlPlaneState({ deviceId: primaryDeviceId });
           void reportLocalFinOpsTelemetryIfNeeded();
         }}
       />
@@ -536,7 +544,8 @@ function WorkspaceRoot() {
       hideTopHeader={section === 'chat'}
       fullBleed={section === 'chat'}
       onSignOut={() => {
-        clearStoredAuthTokens();
+        setActiveDeviceId(null);
+        void logoutSession();
         setProfile(null);
       }}
     >

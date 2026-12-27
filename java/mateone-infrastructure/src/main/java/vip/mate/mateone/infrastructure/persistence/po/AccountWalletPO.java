@@ -14,6 +14,7 @@ public class AccountWalletPO {
     private long monthlyGrantUsdMicros;
     private long totalSpentUsdMicros;
     private long totalRechargedUsdMicros;
+    private long reservedUsdMicros;
     private long updatedAt;
 
     public String getAccountId() { return accountId; }
@@ -28,6 +29,8 @@ public class AccountWalletPO {
     public void setTotalSpentUsdMicros(long totalSpentUsdMicros) { this.totalSpentUsdMicros = totalSpentUsdMicros; }
     public long getTotalRechargedUsdMicros() { return totalRechargedUsdMicros; }
     public void setTotalRechargedUsdMicros(long totalRechargedUsdMicros) { this.totalRechargedUsdMicros = totalRechargedUsdMicros; }
+    public long getReservedUsdMicros() { return reservedUsdMicros; }
+    public void setReservedUsdMicros(long reservedUsdMicros) { this.reservedUsdMicros = reservedUsdMicros; }
     public long getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(long updatedAt) { this.updatedAt = updatedAt; }
 }

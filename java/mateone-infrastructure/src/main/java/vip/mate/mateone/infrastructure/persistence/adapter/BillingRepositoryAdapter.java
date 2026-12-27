@@ -58,6 +58,30 @@ public class BillingRepositoryAdapter implements BillingRepository {
     }
 
     @Override
+    public boolean atomicReserveCredits(String accountId, long reserveMicros, long updatedAt) {
+        return walletMapper.atomicReserveCredits(accountId, reserveMicros, updatedAt) > 0;
+    }
+
+    @Override
+    public void atomicReleaseReservation(String accountId, long reserveMicros, long updatedAt) {
+        walletMapper.atomicReleaseReservation(accountId, reserveMicros, updatedAt);
+    }
+
+    @Override
+    public long atomicSettleDebit(String accountId, long reservedMicros, long actualCostMicros, long updatedAt) {
+        walletMapper.atomicSettleDebit(accountId, reservedMicros, actualCostMicros, updatedAt);
+        AccountWalletPO latest = walletMapper.selectById(accountId);
+        return latest != null ? latest.getBalanceUsdMicros() : 0L;
+    }
+
+    @Override
+    public AccountWallet atomicCreditWallet(String accountId, long amountMicros, String nextPlanTier, long updatedAt) {
+        walletMapper.atomicCreditWallet(accountId, amountMicros, nextPlanTier, updatedAt);
+        AccountWalletPO latest = walletMapper.selectById(accountId);
+        return latest != null ? toDomain(latest) : null;
+    }
+
+    @Override
     public CreditLedgerEntry saveLedgerEntry(CreditLedgerEntry e) {
         CreditLedgerEntryPO po = new CreditLedgerEntryPO();
         po.setId(e.id());

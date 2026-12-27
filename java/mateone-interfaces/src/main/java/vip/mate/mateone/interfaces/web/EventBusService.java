@@ -35,6 +35,10 @@ public class EventBusService {
     private final ConcurrentHashMap<String, Deque<RealtimeEvent>> recent = new ConcurrentHashMap<>();
 
     public SseEmitter subscribe(String accountId) {
+        return subscribe(accountId, null);
+    }
+
+    public SseEmitter subscribe(String accountId, String lastEventId) {
         SseEmitter emitter = new SseEmitter(0L);
         emitters.computeIfAbsent(accountId, ignored -> new CopyOnWriteArrayList<>()).add(emitter);
         emitter.onCompletion(() -> removeEmitter(accountId, emitter));
@@ -44,10 +48,44 @@ public class EventBusService {
             emitter.send(SseEmitter.event()
                     .name("connected")
                     .data("{\"status\":\"connected\"}"));
+            if (lastEventId != null && !lastEventId.isBlank()) {
+                for (RealtimeEvent missed : eventsAfter(accountId, lastEventId.trim())) {
+                    emitter.send(SseEmitter.event()
+                            .id(missed.id())
+                            .name(missed.topic())
+                            .data(missed, MediaType.APPLICATION_JSON));
+                }
+            }
         } catch (IOException ignored) {
             removeEmitter(accountId, emitter);
         }
         return emitter;
+    }
+
+    public List<RealtimeEvent> eventsAfter(String accountId, String lastEventId) {
+        if (lastEventId == null || lastEventId.isBlank()) {
+            return List.of();
+        }
+        Deque<RealtimeEvent> deque = recent.get(accountId);
+        if (deque == null) {
+            return List.of();
+        }
+        synchronized (deque) {
+            List<RealtimeEvent> snapshot = new ArrayList<>(deque);
+            int foundIdx = -1;
+            for (int i = 0; i < snapshot.size(); i++) {
+                if (lastEventId.equals(snapshot.get(i).id())) {
+                    foundIdx = i;
+                    break;
+                }
+            }
+            if (foundIdx >= 0) {
+                return foundIdx + 1 < snapshot.size()
+                        ? new ArrayList<>(snapshot.subList(foundIdx + 1, snapshot.size()))
+                        : List.of();
+            }
+            return snapshot;
+        }
     }
 
     public RealtimeEvent publish(String accountId, String topic, String payloadJson) {

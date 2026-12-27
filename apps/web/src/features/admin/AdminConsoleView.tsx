@@ -5,7 +5,10 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Download,
+  Eye,
   KeyRound,
+  Loader2,
   Network,
   Pencil,
   Plus,
@@ -13,12 +16,14 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Sparkles,
   Trash2,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/enterpriseEventStream';
 import { shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
-import { probeProviderDualPlane } from '../../lib/localRuntime';
 import { useI18n } from '../../i18n';
 import type { AccountWalletView, ManagedCloudModelView } from '../models/types';
 import {
@@ -29,9 +34,12 @@ import {
   UiSegmentedControl,
   UiSelect,
 } from '../../components/ui';
+import { AdminCloudRoutingPanels } from './AdminCloudRoutingPanels';
 import { AdminGovernanceTab } from './AdminGovernanceTab';
 import { AdminGraphTab } from './AdminGraphTab';
+import { AdminHarnessTab } from './AdminHarnessTab';
 import { AdminModals } from './AdminModals';
+import { CloudProviderImportModal } from './CloudProviderImportModal';
 import { ExecutiveRoiTab } from './ExecutiveRoiTab';
 import type {
   ApiKeyView,
@@ -39,6 +47,7 @@ import type {
   AuditVerificationResult,
   MemoryEdge,
   MemoryNode,
+  ProbeModelResult,
   Tenant,
   WorkspaceMember,
 } from './adminTypes';
@@ -46,10 +55,10 @@ import type {
 export function AdminConsoleView() {
   const { t } = useI18n();
 
-  const [tab, setTab] = useState<'roi' | 'governance' | 'rbac' | 'saas' | 'audit' | 'graph'>(() => {
+  const [tab, setTab] = useState<'roi' | 'governance' | 'rbac' | 'saas' | 'harness' | 'audit' | 'graph'>(() => {
     if (typeof window !== 'undefined') {
       const q = new URLSearchParams(window.location.search).get('tab');
-      if (q === 'roi' || q === 'governance' || q === 'rbac' || q === 'saas' || q === 'audit' || q === 'graph') {
+      if (q === 'roi' || q === 'governance' || q === 'rbac' || q === 'saas' || q === 'harness' || q === 'audit' || q === 'graph') {
         return q;
       }
     }
@@ -59,7 +68,7 @@ export function AdminConsoleView() {
   useEffect(() => {
     const syncTabFromUrl = () => {
       const q = new URLSearchParams(window.location.search).get('tab');
-      if (q === 'roi' || q === 'governance' || q === 'rbac' || q === 'saas' || q === 'audit' || q === 'graph') {
+      if (q === 'roi' || q === 'governance' || q === 'rbac' || q === 'saas' || q === 'harness' || q === 'audit' || q === 'graph') {
         setTab(q);
       }
     };
@@ -81,6 +90,7 @@ export function AdminConsoleView() {
   const [wallet, setWallet] = useState<AccountWalletView | null>(null);
   const [saasProbeMsg, setSaasProbeMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshCounter, setRefreshCounter] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   // Modals
@@ -90,7 +100,12 @@ export function AdminConsoleView() {
   const [auditModalOpen, setAuditModalOpen] = useState(false);
   const [edgeModalOpen, setEdgeModalOpen] = useState(false);
   const [saasModalOpen, setSaasModalOpen] = useState(false);
+  const [providerImportOpen, setProviderImportOpen] = useState(false);
   const [editingCloudModel, setEditingCloudModel] = useState<ManagedCloudModelView | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogVendor, setCatalogVendor] = useState('__all__');
+  const [catalogStatus, setCatalogStatus] = useState<'all' | 'ready' | 'needs_key' | 'disabled'>('all');
+  const [modelTests, setModelTests] = useState<Record<string, { status: 'testing' | 'ok' | 'error'; latencyMs?: number; text?: string }>>({});
 
   // Form states
   const [slug, setSlug] = useState('');
@@ -117,6 +132,7 @@ export function AdminConsoleView() {
   const [cmOutRate, setCmOutRate] = useState('15.0');
   const [cmContext, setCmContext] = useState('272000');
   const [cmThinking, setCmThinking] = useState(true);
+  const [cmVision, setCmVision] = useState(true);
   const [cmEnabled, setCmEnabled] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -186,6 +202,7 @@ export function AdminConsoleView() {
   const refreshAll = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setRefreshCounter((c) => c + 1);
     try {
       await Promise.all([loadTenants(), loadGraph(), loadSaasCloud()]);
       if (selectedTenantId) {
@@ -199,6 +216,17 @@ export function AdminConsoleView() {
   useEffect(() => {
     void refreshAll();
   }, [loadTenants, loadGraph, loadSaasCloud]);
+
+  useEffect(() => {
+    const onEnterpriseEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<EnterpriseRealtimeEvent>).detail;
+      if (detail?.topic === 'enterprise.models.updated') {
+        void loadSaasCloud();
+      }
+    };
+    window.addEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
+    return () => window.removeEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
+  }, [loadSaasCloud]);
 
   useEffect(() => {
     if (selectedTenantId) {
@@ -365,6 +393,7 @@ export function AdminConsoleView() {
       setCmOutRate((model.outputCostPerMtokMicros / 1_000_000).toString());
       setCmContext(String(model.contextWindow));
       setCmThinking(model.supportsThinking);
+      setCmVision(model.supportsVision);
       setCmEnabled(model.enabled);
     } else {
       setCmModelId('');
@@ -377,6 +406,7 @@ export function AdminConsoleView() {
       setCmOutRate('15.0');
       setCmContext('272000');
       setCmThinking(true);
+      setCmVision(true);
       setCmEnabled(true);
     }
     setSaasModalOpen(true);
@@ -402,7 +432,7 @@ export function AdminConsoleView() {
           outputCostPerMtokMicros: Math.round((Number(cmOutRate) || 0) * 1_000_000),
           contextWindow: Number(cmContext) || 128000,
           supportsThinking: cmThinking,
-          supportsVision: true,
+          supportsVision: cmVision,
           enabled: cmEnabled,
           sortOrder: editingCloudModel?.sortOrder ?? 100,
         }),
@@ -440,29 +470,77 @@ export function AdminConsoleView() {
   }
 
   async function handleProbeCloudModel(m: ManagedCloudModelView) {
-    setSaasProbeMsg(t('admin.noticeProbing', { url: m.upstreamBaseUrl }));
-    const { result } = await probeProviderDualPlane({
-      baseUrl: m.upstreamBaseUrl,
-      protocol: m.protocolType,
-    });
-    setSaasProbeMsg(
-      result.reachable
-        ? `${m.displayName}: ${t('admin.probeReachable')} (HTTP ${result.statusCode ?? 200})`
-        : `${m.displayName}: ${t('admin.probeNeedsKey')} (${result.detectedProtocol})`,
-    );
+    setModelTests((prev) => ({ ...prev, [m.id]: { status: 'testing' } }));
+    try {
+      const res = await apiRequest<ProbeModelResult>('/api/v1/billing/managed-models/test', {
+        method: 'POST',
+        body: JSON.stringify({ modelId: m.modelId }),
+      });
+      if (res.ok) {
+        setModelTests((prev) => ({
+          ...prev,
+          [m.id]: { status: 'ok', latencyMs: res.latencyMs, text: res.replyPreview || 'OK' },
+        }));
+        setSaasProbeMsg(`${m.displayName}: OK · ${res.latencyMs}ms (HTTP ${res.httpStatus})`);
+      } else {
+        const msg = res.errorMessage || `HTTP ${res.httpStatus}`;
+        setModelTests((prev) => ({
+          ...prev,
+          [m.id]: { status: 'error', latencyMs: res.latencyMs, text: msg },
+        }));
+        setSaasProbeMsg(`${m.displayName}: ${msg}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Test failed';
+      setModelTests((prev) => ({ ...prev, [m.id]: { status: 'error', text: msg } }));
+      setSaasProbeMsg(`${m.displayName}: ${msg}`);
+    }
   }
 
+  const catalogVendors = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of managedModels) {
+      if (m.vendor) set.add(m.vendor.toLowerCase());
+    }
+    return Array.from(set).sort();
+  }, [managedModels]);
+
+  const filteredManagedModels = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return managedModels.filter((m) => {
+      if (catalogVendor !== '__all__' && m.vendor.toLowerCase() !== catalogVendor) return false;
+      if (catalogStatus === 'ready' && !m.configured) return false;
+      if (catalogStatus === 'needs_key' && m.configured) return false;
+      if (catalogStatus === 'disabled' && m.enabled) return false;
+      if (q) {
+        return (
+          m.modelId.toLowerCase().includes(q) ||
+          m.displayName.toLowerCase().includes(q) ||
+          m.vendor.toLowerCase().includes(q) ||
+          m.upstreamBaseUrl.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [managedModels, catalogSearch, catalogVendor, catalogStatus]);
+
   const primaryAction =
-    tab === 'roi' || tab === 'governance' ? null : tab === 'rbac' ? (
+    tab === 'roi' || tab === 'governance' || tab === 'harness' ? null : tab === 'rbac' ? (
       <UiButton variant="primary" size="sm" onClick={() => setTenantModalOpen(true)}>
         <Plus className="h-3.5 w-3.5" />
         <span>{t('admin.newTenantBtn')}</span>
       </UiButton>
     ) : tab === 'saas' ? (
-      <UiButton variant="primary" size="sm" onClick={() => openSaasModal(null)}>
-        <Plus className="h-3.5 w-3.5" />
-        <span>{t('admin.addCloudModelBtn')}</span>
-      </UiButton>
+      <div className="flex flex-wrap items-center gap-2">
+        <UiButton variant="secondary" size="sm" onClick={() => openSaasModal(null)}>
+          <Plus className="h-3.5 w-3.5" />
+          <span>{t('admin.addCloudModelBtn')}</span>
+        </UiButton>
+        <UiButton variant="primary" size="sm" onClick={() => setProviderImportOpen(true)}>
+          <Download className="h-3.5 w-3.5" />
+          <span>{t('admin.cloudImportOpenBtn')}</span>
+        </UiButton>
+      </div>
     ) : tab === 'audit' ? (
       <UiButton
         variant="primary"
@@ -542,7 +620,7 @@ export function AdminConsoleView() {
         <UiSegmentedControl
           value={tab}
           onChange={(next) => {
-            const nextTab = next as 'roi' | 'governance' | 'rbac' | 'saas' | 'audit' | 'graph';
+            const nextTab = next as 'roi' | 'governance' | 'rbac' | 'saas' | 'harness' | 'audit' | 'graph';
             setTab(nextTab);
             if (typeof window !== 'undefined') {
               const url = new URL(window.location.href);
@@ -555,6 +633,7 @@ export function AdminConsoleView() {
             { id: 'governance', label: t('admin.tabGovernance'), testId: 'admin-tab-governance' },
             { id: 'rbac', label: t('admin.tabRbac'), count: tenants.length },
             { id: 'saas', label: t('admin.tabSaas'), count: managedModels.length },
+            { id: 'harness', label: t('admin.tabHarness'), testId: 'admin-tab-harness' },
             { id: 'audit', label: t('admin.tabAudit'), count: auditLogs.length },
             { id: 'graph', label: t('admin.tabGraph'), count: graphNodes.length },
           ]}
@@ -875,10 +954,64 @@ export function AdminConsoleView() {
                   {t('admin.saasCatalogDesc')}
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
+                  <UiInput
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder={t('admin.cloudCatalogSearchPlaceholder')}
+                    className="w-48 pl-8"
+                  />
+                </div>
+                <UiSelect
+                  variant="field"
+                  ariaLabel="Status Filter"
+                  value={catalogStatus}
+                  onChange={(v) => setCatalogStatus(v as 'all' | 'ready' | 'needs_key' | 'disabled')}
+                  options={[
+                    { value: 'all', label: t('admin.cloudCatalogFilterAll') },
+                    { value: 'ready', label: t('admin.keyReady') },
+                    { value: 'needs_key', label: t('admin.needsApiKey') },
+                    { value: 'disabled', label: t('admin.cloudCatalogFilterDisabled') },
+                  ]}
+                />
+              </div>
             </div>
 
+            {catalogVendors.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['__all__', ...catalogVendors].map((v) => {
+                  const active = catalogVendor === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setCatalogVendor(v)}
+                      className="cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-medium uppercase transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--mo-accent-primary)' : 'var(--mo-pill-bg)',
+                        color: active ? '#fff' : 'var(--mo-fg-secondary)',
+                      }}
+                    >
+                      {v === '__all__' ? t('admin.cloudCatalogFilterAll') : v}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="space-y-2">
-              {managedModels.map((m) => (
+              {filteredManagedModels.length === 0 ? (
+                <div
+                  className="rounded-xl border px-4 py-8 text-center text-xs"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                >
+                  {t('admin.cloudCatalogEmpty')}
+                </div>
+              ) : filteredManagedModels.map((m) => {
+                const test = modelTests[m.id];
+                return (
                 <div
                   key={m.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
@@ -900,8 +1033,26 @@ export function AdminConsoleView() {
                         className="rounded-full px-2 py-0.5 text-[10px] font-medium uppercase"
                         style={{ backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-secondary)' }}
                       >
+                        {m.vendor}
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-medium uppercase"
+                        style={{ backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-secondary)' }}
+                      >
                         {m.protocolType}
                       </span>
+                      {m.supportsThinking && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] text-violet-400">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          Thinking
+                        </span>
+                      )}
+                      {m.supportsVision && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-500">
+                          <Eye className="h-2.5 w-2.5" />
+                          Vision
+                        </span>
+                      )}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                           m.configured
@@ -913,6 +1064,24 @@ export function AdminConsoleView() {
                           ? t('admin.keyReady')
                           : t('admin.needsApiKey')}
                       </span>
+                      {test?.status === 'ok' && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-500"
+                          title={test.text}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {test.latencyMs}ms
+                        </span>
+                      )}
+                      {test?.status === 'error' && (
+                        <span
+                          className="inline-flex max-w-[180px] items-center gap-0.5 truncate rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] font-medium text-red-500"
+                          title={test.text}
+                        >
+                          <XCircle className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{test.text}</span>
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
                       <span className="truncate">{m.upstreamBaseUrl}</span>
@@ -927,9 +1096,17 @@ export function AdminConsoleView() {
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    <UiButton variant="pill" onClick={() => void handleProbeCloudModel(m)}>
-                      <Radar className="h-3 w-3" />
-                      <span>{t('admin.probeBtn')}</span>
+                    <UiButton
+                      variant="pill"
+                      disabled={test?.status === 'testing'}
+                      onClick={() => void handleProbeCloudModel(m)}
+                    >
+                      {test?.status === 'testing' ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Radar className="h-3 w-3" />
+                      )}
+                      <span>{t('admin.cloudImportTestBtn')}</span>
                     </UiButton>
                     <UiButton variant="pill" onClick={() => openSaasModal(m)}>
                       <Pencil className="h-3 w-3" />
@@ -951,10 +1128,27 @@ export function AdminConsoleView() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
+
+          <AdminCloudRoutingPanels
+            managedModels={managedModels}
+            tenants={tenants}
+            isLocalOffline={isLocalOffline}
+            refreshToken={refreshCounter}
+          />
         </div>
+      )}
+
+      {/* TAB 2.5: HARNESS CAPABILITY BUNDLES & FLEET COMPLIANCE */}
+      {tab === 'harness' && (
+        <AdminHarnessTab
+          selectedTenantId={selectedTenantId}
+          isLocalOffline={isLocalOffline}
+          refreshToken={refreshCounter}
+        />
       )}
 
       {/* TAB 3: AUDIT CHAIN */}
@@ -1128,7 +1322,28 @@ export function AdminConsoleView() {
         setCmOutRate={setCmOutRate}
         cmContext={cmContext}
         setCmContext={setCmContext}
+        cmThinking={cmThinking}
+        setCmThinking={setCmThinking}
+        cmVision={cmVision}
+        setCmVision={setCmVision}
+        cmEnabled={cmEnabled}
+        setCmEnabled={setCmEnabled}
         handleSaveCloudModel={handleSaveCloudModel}
+      />
+
+      <CloudProviderImportModal
+        open={providerImportOpen}
+        onClose={() => setProviderImportOpen(false)}
+        onImported={async (res) => {
+          await loadSaasCloud();
+          setRefreshCounter((c) => c + 1);
+          setSaasProbeMsg(
+            t('admin.cloudImportDoneNotice', {
+              models: res.importedModels,
+              channels: res.createdChannels + res.updatedChannels,
+            }),
+          );
+        }}
       />
     </div>
   );

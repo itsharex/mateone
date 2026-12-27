@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: mateone-control-plane
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: false
   datasource:
     url: jdbc:h2:file:./data/mateone;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
     driver-class-name: org.h2.Driver
@@ -24,6 +27,14 @@ mateone:
     allowed-origin-patterns: ${MATEONE_CORS_ALLOWED_ORIGINS:*}
   security:
     local-skip-enabled: ${MATEONE_LOCAL_SKIP_ENABLED:true}
+    allow-demo-self-recharge: ${MATEONE_ALLOW_DEMO_SELF_RECHARGE:}
+    allow-local-workspace-fallback: ${MATEONE_ALLOW_LOCAL_WORKSPACE_FALLBACK:}
+    expose-reset-token-in-dev: ${MATEONE_EXPOSE_RESET_TOKEN_IN_DEV:}
+    bootstrap-admin-usernames: ${MATEONE_BOOTSTRAP_ADMIN_USERNAMES:}
+    auth-rate-limit-capacity: ${MATEONE_AUTH_RATE_LIMIT_CAPACITY:20.0}
+    auth-rate-limit-refill-per-second: ${MATEONE_AUTH_RATE_LIMIT_REFILL_PER_SEC:0.5}
+    login-max-failed-attempts: ${MATEONE_LOGIN_MAX_FAILED_ATTEMPTS:5}
+    login-lockout-seconds: ${MATEONE_LOGIN_LOCKOUT_SECONDS:900}
   jwt:
     secret: ${MATEONE_JWT_SECRET:mateone-dev-jwt-secret-change-in-production-256bit-key!}
     access-ttl-seconds: 86400

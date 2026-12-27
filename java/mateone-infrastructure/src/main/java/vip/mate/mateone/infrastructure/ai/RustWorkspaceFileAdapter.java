@@ -1,5 +1,7 @@
 package vip.mate.mateone.infrastructure.ai;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -43,10 +45,23 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
     private final HttpClient execHttpClient;
     private final ObjectMapper objectMapper;
     private final String runtimeBaseUrl;
+    private final MateOneProperties properties;
+    private final Environment environment;
 
     public RustWorkspaceFileAdapter(MateOneProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, null);
+    }
+
+    @Autowired
+    public RustWorkspaceFileAdapter(
+            MateOneProperties properties,
+            ObjectMapper objectMapper,
+            Environment environment
+    ) {
         this.objectMapper = objectMapper;
-        this.runtimeBaseUrl = properties.getRust().getRuntimeUrl();
+        this.properties = properties != null ? properties : new MateOneProperties();
+        this.environment = environment;
+        this.runtimeBaseUrl = this.properties.getRust().getRuntimeUrl();
         SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
         rf.setConnectTimeout(Duration.ofMillis(400));
         rf.setReadTimeout(Duration.ofMillis(1500));
@@ -57,6 +72,17 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         this.execHttpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .build();
+    }
+
+    private void requireLocalFallbackAllowed() {
+        String[] activeProfiles = environment != null ? environment.getActiveProfiles() : new String[0];
+        if (!properties.isLocalWorkspaceFallbackAllowed(activeProfiles)) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    "error.workspace.remote_host_exec_disabled",
+                    "Server-side local workspace access is disabled in backend deployment mode"
+            );
+        }
     }
 
     @Override
@@ -87,6 +113,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback to confined local walk
         }
+        requireLocalFallbackAllowed();
 
         List<FileEntry> out = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(canonicalRoot, Math.max(1, maxDepth))) {
@@ -149,6 +176,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback to confined local read
         }
+        requireLocalFallbackAllowed();
 
         try {
             byte[] all = Files.readAllBytes(target);
@@ -192,6 +220,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback
         }
+        requireLocalFallbackAllowed();
         String q = query == null ? "" : query.trim().toLowerCase();
         return listTree(root, 6, 500).stream()
                 .filter(e -> !e.isDir() && (q.isEmpty() || e.relativePath().toLowerCase().contains(q)))
@@ -229,6 +258,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback
         }
+        requireLocalFallbackAllowed();
         return new GitContextInfo(canonicalRoot.toString(), "main", "local", false, List.of());
     }
 
@@ -252,6 +282,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback to local git diff
         }
+        requireLocalFallbackAllowed();
         try {
             List<String> cmd = staged
                     ? List.of("git", "diff", "--cached")
@@ -306,6 +337,7 @@ public class RustWorkspaceFileAdapter implements WorkspaceFilePort {
         } catch (Exception ignored) {
             // fallback to guarded local execution if Rust daemon is offline
         }
+        requireLocalFallbackAllowed();
         return execGuardedLocally(canonicalRoot, command.trim(), timeout);
     }
 

@@ -82,6 +82,7 @@ public class SkillRepositoryAdapter implements SkillRepository {
         po.setAuthor(skill.author());
         po.setDownloads(skill.downloads());
         po.setCreatedAt(skill.createdAt());
+        po.setOwnerAccountId(skill.ownerAccountId());
         return po;
     }
 
@@ -95,7 +96,8 @@ public class SkillRepositoryAdapter implements SkillRepository {
                 po.getTagsJson(),
                 po.getAuthor(),
                 po.getDownloads(),
-                po.getCreatedAt()
+                po.getCreatedAt(),
+                po.getOwnerAccountId()
         );
     }
 }

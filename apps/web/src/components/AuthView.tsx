@@ -21,6 +21,7 @@ import {
 } from '../lib/api';
 import {
   getConnectionConfig,
+  isTauriDesktop,
   normalizeEndpointUrl,
   saveConnectionConfig,
 } from '../lib/connection';
@@ -104,8 +105,14 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const resolveInitialBackendUrl = () => {
+    const saved = getConnectionConfig().backendUrl;
+    if (saved) return saved;
+    return isTauriDesktop() ? 'http://127.0.0.1:18080' : '';
+  };
+
   const [connOpen, setConnOpen] = useState(false);
-  const [backendUrlInput, setBackendUrlInput] = useState(() => getConnectionConfig().backendUrl);
+  const [backendUrlInput, setBackendUrlInput] = useState(resolveInitialBackendUrl);
   const [backendProbe, setBackendProbe] = useState<BackendHealthProbe | null>(null);
   const [probing, setProbing] = useState(false);
   const [localRuntimeOk, setLocalRuntimeOk] = useState(false);
@@ -119,7 +126,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   };
 
   useEffect(() => {
-    void checkBackend(getConnectionConfig().backendUrl);
+    void checkBackend(resolveInitialBackendUrl());
     const runtimeUrl = getConnectionConfig().localRuntimeUrl;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 1500);
@@ -136,17 +143,31 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   }, []);
 
   const handleApplyServer = async () => {
+    setError(null);
     const clean = normalizeEndpointUrl(backendUrlInput);
     saveConnectionConfig({ backendUrl: clean });
-    await checkBackend(clean);
+    const res = await checkBackend(clean);
+    if (res.ok && getConnectionConfig().mode === 'local') {
+      saveConnectionConfig({ backendUrl: clean, mode: 'hybrid' });
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    const cleanUrl = normalizeEndpointUrl(backendUrlInput);
+    if (isTauriDesktop() && !cleanUrl) {
+      setConnOpen(true);
+      setError('Please configure the remote Java backend URL (e.g., http://127.0.0.1:18080) first.');
+      return;
+    }
     setBusy(true);
     try {
-      saveConnectionConfig({ backendUrl: normalizeEndpointUrl(backendUrlInput) });
+      const currentMode = getConnectionConfig().mode;
+      saveConnectionConfig({
+        backendUrl: cleanUrl,
+        ...(currentMode === 'local' ? { mode: 'hybrid' } : {}),
+      });
       const path = mode === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register';
       const body =
         mode === 'login'
@@ -239,6 +260,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             type="button"
             onClick={() => {
               setMode('login');
+              setError(null);
               setShowPassword(false);
             }}
             className="cursor-pointer rounded-md py-1.5 transition-colors"
@@ -253,6 +275,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
             type="button"
             onClick={() => {
               setMode('register');
+              setError(null);
               setShowPassword(false);
             }}
             className="cursor-pointer rounded-md py-1.5 transition-colors"

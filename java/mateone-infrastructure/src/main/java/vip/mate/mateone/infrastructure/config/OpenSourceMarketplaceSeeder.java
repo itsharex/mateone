@@ -49,6 +49,7 @@ public class OpenSourceMarketplaceSeeder implements ApplicationRunner {
                 try {
                     String tagsJson = objectMapper.writeValueAsString(skill.tags());
                     marketplaceService.publishSkill(
+                            "system-seed",
                             skill.author(),
                             new MarketplaceApplicationService.PublishSkillCommand(
                                     skill.slug(),

@@ -51,7 +51,7 @@ class ModelAccessControllerTest {
                 .andExpect(jsonPath("$.data.builtinProviders.length()", greaterThanOrEqualTo(55)))
                 .andExpect(jsonPath("$.data.builtinProviders[*].id", hasItem("magpie")))
                 .andExpect(jsonPath("$.data.builtinProviders[*].id", hasItem("openai")))
-                .andExpect(jsonPath("$.data.harnesses.length()").value(5));
+                .andExpect(jsonPath("$.data.harnesses.length()").value(10));
 
         mockMvc.perform(post("/api/v1/models/providers/probe")
                         .header("Authorization", "Bearer " + token)

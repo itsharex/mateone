@@ -35,7 +35,12 @@ public class AgentScopeHarnessAdapter implements AgentHarnessPort {
                 new HarnessDescriptor("codex", "Codex", "rust-agent-runtime", true, true, "ready"),
                 new HarnessDescriptor("pi", "Pi", "rust-agent-runtime", true, true, "ready"),
                 new HarnessDescriptor("acp", "ACP Protocol", "rust-agent-runtime", true, true, "ready"),
-                new HarnessDescriptor("agentscope", "AgentScope Java (" + AGENTSCOPE_CLASS + ")", "spring-ai-2.1 / " + SPRING_AI_CLASS, true, true, "ready")
+                new HarnessDescriptor("agentscope", "AgentScope Java (" + AGENTSCOPE_CLASS + ")", "spring-ai-2.1 / " + SPRING_AI_CLASS, true, true, "ready"),
+                new HarnessDescriptor("opencode", "OpenCode", "rust-agent-runtime", true, true, "ready"),
+                new HarnessDescriptor("gemini-cli", "Gemini CLI", "rust-agent-runtime", true, true, "ready"),
+                new HarnessDescriptor("kimi-cli", "Kimi CLI", "rust-agent-runtime", true, true, "ready"),
+                new HarnessDescriptor("aider", "Aider", "rust-agent-runtime", true, true, "ready"),
+                new HarnessDescriptor("native", "MateOne Native", "rust-agent-runtime", true, true, "ready")
         );
     }
 

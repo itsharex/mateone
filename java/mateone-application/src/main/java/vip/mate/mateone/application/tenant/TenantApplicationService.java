@@ -240,19 +240,20 @@ public class TenantApplicationService {
 
     public void revokeScopedApiKey(String actorAccountId, String tenantId, String keyId) {
         WorkspaceMember actor = requireMember(tenantId, actorAccountId);
-        if (!RbacGuard.checkPermission(actor.role(), WorkspaceRole.Permission.MEMBER_MANAGE)
-                && !actorAccountId.equals(actor.accountId())) {
-            throw new DomainException(
-                    ErrorCode.FORBIDDEN,
-                    "error.tenant.api_key_revoke_forbidden",
-                    "Not allowed to revoke API key");
-        }
         ScopedApiKey existing = apiKeyRepository.findByIdAndTenantId(keyId, tenantId)
                 .orElseThrow(() -> new DomainException(
                         ErrorCode.NOT_FOUND,
                         "error.tenant.api_key_not_found",
                         Map.of("keyId", String.valueOf(keyId)),
                         "API key not found: " + keyId));
+        boolean canManageMembers = RbacGuard.checkPermission(actor.role(), WorkspaceRole.Permission.MEMBER_MANAGE);
+        boolean isKeyOwner = actorAccountId.equals(existing.accountId());
+        if (!canManageMembers && !isKeyOwner) {
+            throw new DomainException(
+                    ErrorCode.FORBIDDEN,
+                    "error.tenant.api_key_revoke_forbidden",
+                    "Not allowed to revoke API key");
+        }
         apiKeyRepository.save(existing.withRevoked(true));
     }
 
@@ -272,8 +273,9 @@ public class TenantApplicationService {
         if (cmd != null && cmd.keyId() != null && !cmd.keyId().isBlank()) {
             ScopedApiKey key = apiKeyRepository.findByIdAndTenantId(cmd.keyId().trim(), tenantId)
                     .orElse(null);
-            if (key == null || key.revoked()) {
-                return new RbacCheckResult(false, actor.role(), "API key is missing or revoked");
+            long now = Instant.now().toEpochMilli();
+            if (key == null || key.revoked() || (key.expiresAt() != null && key.expiresAt() <= now)) {
+                return new RbacCheckResult(false, actor.role(), "API key is missing, revoked, or expired");
             }
             if (!RbacGuard.checkScope(key.scopesJson(), cmd.requiredScope())) {
                 return new RbacCheckResult(false, actor.role(), "API key lacks required scope " + cmd.requiredScope());

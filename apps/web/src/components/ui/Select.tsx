@@ -17,6 +17,8 @@ export interface UiSelectOption {
   railBrand?: string;
   railKind?: 'provider' | 'cli';
   railRouteBadge?: boolean;
+  brandKey?: string;
+  brandLabel?: string;
 }
 
 export type UiSelectVariant = 'toolbar' | 'outline-pill' | 'pill' | 'field';

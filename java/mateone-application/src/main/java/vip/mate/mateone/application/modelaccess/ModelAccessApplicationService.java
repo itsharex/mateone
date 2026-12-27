@@ -280,6 +280,31 @@ public class ModelAccessApplicationService {
             throw new DomainException(ErrorCode.FORBIDDEN, "error.models.provider_not_shared", "Provider is not shared with caller");
         }
         String effectiveModel = (modelId == null || modelId.isBlank()) ? "default" : modelId.trim();
+        if (llmBridge != null && provider.baseUrl() != null && !provider.baseUrl().isBlank()) {
+            String apiKey = (provider.apiKeyEncrypted() != null && !provider.apiKeyEncrypted().isBlank())
+                    ? secretVault.decrypt(provider.apiKeyEncrypted())
+                    : "";
+            LlmBridgePort.ChatCompletionResult chatRes = llmBridge.completeChat(
+                    new LlmBridgePort.ChatCompletionRequest(
+                            provider.protocolType(),
+                            provider.baseUrl(),
+                            apiKey == null ? "" : apiKey,
+                            effectiveModel,
+                            List.of(new LlmBridgePort.ChatMessage("user", prompt.trim()))
+                    )
+            );
+            if (chatRes != null && chatRes.live() && chatRes.content() != null && !chatRes.content().isBlank()) {
+                return new SharedInvokeResult(
+                        provider.id(),
+                        provider.accountId(),
+                        callerAccountId,
+                        effectiveModel,
+                        provider.protocolType(),
+                        chatRes.content(),
+                        !isOwner
+                );
+            }
+        }
         AgentHarnessPort.TurnExecutionResult exec = harnessPort.executeTurn(new AgentHarnessPort.TurnExecutionRequest(
                 "shared_" + provider.id(),
                 "native",

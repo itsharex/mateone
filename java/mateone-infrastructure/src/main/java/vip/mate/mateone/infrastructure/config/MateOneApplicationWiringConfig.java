@@ -11,10 +11,12 @@ import vip.mate.mateone.application.automation.SchedulerApplicationService;
 import vip.mate.mateone.application.bot.BotApplicationService;
 import vip.mate.mateone.application.bot.BotGroupApplicationService;
 import vip.mate.mateone.application.device.DeviceApplicationService;
+import vip.mate.mateone.application.harness.HarnessCapabilityApplicationService;
 import vip.mate.mateone.application.im.ImGatewayApplicationService;
 import vip.mate.mateone.application.marketplace.MarketplaceApplicationService;
 import vip.mate.mateone.application.media.MediaApplicationService;
 import vip.mate.mateone.application.memory.MemoryApplicationService;
+import vip.mate.mateone.application.modelaccess.CloudModelGatewayApplicationService;
 import vip.mate.mateone.application.modelaccess.ModelAccessApplicationService;
 import vip.mate.mateone.application.modelaccess.SaasBillingApplicationService;
 import vip.mate.mateone.application.orca.OrcaApplicationService;
@@ -30,6 +32,7 @@ import vip.mate.mateone.application.tenant.ExecutiveRoiApplicationService;
 import vip.mate.mateone.application.tenant.TenantApplicationService;
 import vip.mate.mateone.application.workflow.WorkflowApplicationService;
 import vip.mate.mateone.application.port.AgentHarnessPort;
+import vip.mate.mateone.application.port.CloudLlmProxyPort;
 import vip.mate.mateone.application.port.ComputeOffloadExecutorPort;
 import vip.mate.mateone.application.port.EnterpriseJsonCodecPort;
 import vip.mate.mateone.application.port.GitHostingPort;
@@ -50,8 +53,12 @@ import vip.mate.mateone.domain.bot.BotProfileRepository;
 import vip.mate.mateone.domain.device.CloudComputerRepository;
 import vip.mate.mateone.domain.device.SshHostRepository;
 import vip.mate.mateone.domain.enterprise.EnterpriseStateRepository;
+import vip.mate.mateone.domain.harness.DeviceControlRepository;
+import vip.mate.mateone.domain.harness.HarnessCapabilityBundleRepository;
 import vip.mate.mateone.domain.identity.AccountRepository;
 import vip.mate.mateone.domain.identity.DeviceRepository;
+import vip.mate.mateone.domain.identity.PasswordResetTokenRepository;
+import vip.mate.mateone.domain.identity.RefreshTokenRepository;
 import vip.mate.mateone.domain.identity.ScopedApiKeyRepository;
 import vip.mate.mateone.domain.im.ImGatewayRepository;
 import vip.mate.mateone.domain.marketplace.CustomMcpServerRepository;
@@ -65,7 +72,9 @@ import vip.mate.mateone.domain.memory.MemoryEntryRepository;
 import vip.mate.mateone.domain.modelaccess.BillingRepository;
 import vip.mate.mateone.domain.modelaccess.CustomProviderRepository;
 import vip.mate.mateone.domain.modelaccess.DailyModelUsageRepository;
+import vip.mate.mateone.domain.modelaccess.ModelDistributionPolicyRepository;
 import vip.mate.mateone.domain.modelaccess.ModelFavoriteRepository;
+import vip.mate.mateone.domain.modelaccess.ModelUpstreamChannelRepository;
 import vip.mate.mateone.domain.modelaccess.SubscriptionAccountRepository;
 import vip.mate.mateone.domain.orca.OrcaRepository;
 import vip.mate.mateone.domain.pr.PrFollowupRepository;
@@ -88,14 +97,40 @@ public class MateOneApplicationWiringConfig {
             DeviceRepository deviceRepository,
             AppearancePreferenceRepository appearanceRepository,
             PasswordHasherPort passwordHasher,
-            TokenIssuerPort tokenIssuer
+            TokenIssuerPort tokenIssuer,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            AuditApplicationService auditService,
+            MateOneProperties properties,
+            org.springframework.core.env.Environment environment
     ) {
+        String rawAdmins = properties.getSecurity() != null
+                ? properties.getSecurity().getBootstrapAdminUsernames()
+                : "";
+        java.util.Set<String> bootstrapAdmins = java.util.Arrays.stream(
+                        (rawAdmins == null ? "" : rawAdmins).split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(s -> s.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        String[] activeProfiles = environment != null ? environment.getActiveProfiles() : new String[0];
+        var policy = new AuthApplicationService.AuthPolicyConfig(
+                bootstrapAdmins,
+                properties.getSecurity() != null ? properties.getSecurity().getLoginMaxFailedAttempts() : 5,
+                properties.getSecurity() != null ? properties.getSecurity().getLoginLockoutSeconds() : 900L,
+                properties.isExposeResetTokenInDev(activeProfiles),
+                properties.getJwt() != null ? properties.getJwt().getRefreshTtlSeconds() : 2_592_000L
+        );
         return new AuthApplicationService(
                 accountRepository,
                 deviceRepository,
                 appearanceRepository,
                 passwordHasher,
-                tokenIssuer
+                tokenIssuer,
+                refreshTokenRepository,
+                passwordResetTokenRepository,
+                auditService,
+                policy
         );
     }
 
@@ -132,13 +167,73 @@ public class MateOneApplicationWiringConfig {
             BillingRepository billingRepo,
             DailyModelUsageRepository usageRepo,
             SecretVaultPort secretVault,
-            MateOneProperties properties
+            MateOneProperties properties,
+            ModelUpstreamChannelRepository channelRepo,
+            ModelDistributionPolicyRepository policyRepo,
+            ObjectProvider<RealtimeEventPublisherPort> eventPublisherProvider,
+            ObjectProvider<CloudLlmProxyPort> cloudLlmProxyProvider
     ) {
         return new SaasBillingApplicationService(
                 billingRepo,
                 usageRepo,
                 secretVault,
-                properties.getSaasCloud().getDemoGrantUsdMicros()
+                properties.getSaasCloud().getDemoGrantUsdMicros(),
+                channelRepo,
+                policyRepo,
+                eventPublisherProvider.getIfAvailable(),
+                cloudLlmProxyProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    public HarnessCapabilityApplicationService harnessCapabilityApplicationService(
+            HarnessCapabilityBundleRepository bundleRepo,
+            DeviceControlRepository deviceControlRepo,
+            DeviceRepository deviceRepo,
+            SkillRepository skillRepo,
+            TenantRepository tenantRepo,
+            EnterpriseJsonCodecPort jsonCodec,
+            ObjectProvider<RealtimeEventPublisherPort> eventPublisherProvider,
+            ObjectProvider<AuditApplicationService> auditServiceProvider
+    ) {
+        return new HarnessCapabilityApplicationService(
+                bundleRepo,
+                deviceControlRepo,
+                deviceRepo,
+                skillRepo,
+                tenantRepo,
+                jsonCodec,
+                eventPublisherProvider.getIfAvailable(),
+                auditServiceProvider.getIfAvailable()
+        );
+    }
+
+    @Bean
+    public CloudModelGatewayApplicationService cloudModelGatewayApplicationService(
+            BillingRepository billingRepo,
+            ModelUpstreamChannelRepository channelRepo,
+            ModelDistributionPolicyRepository policyRepo,
+            DailyModelUsageRepository usageRepo,
+            AccountRepository accountRepo,
+            SaasBillingApplicationService saasBilling,
+            EnterpriseGovernanceApplicationService governanceService,
+            SecretVaultPort secretVault,
+            CloudLlmProxyPort proxyPort,
+            ObjectProvider<AuditApplicationService> auditServiceProvider,
+            ObjectProvider<HarnessCapabilityApplicationService> harnessCapabilityServiceProvider
+    ) {
+        return new CloudModelGatewayApplicationService(
+                billingRepo,
+                channelRepo,
+                policyRepo,
+                usageRepo,
+                accountRepo,
+                saasBilling,
+                governanceService,
+                secretVault,
+                proxyPort,
+                auditServiceProvider.getIfAvailable(),
+                harnessCapabilityServiceProvider.getIfAvailable()
         );
     }
 

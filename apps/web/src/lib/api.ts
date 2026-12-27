@@ -104,6 +104,28 @@ export function clearStoredAuthTokens(): void {
   setStoredRefreshToken(null);
 }
 
+export async function logoutSession(allSessions = false): Promise<void> {
+  const token = getStoredToken();
+  const refreshToken = getStoredRefreshToken();
+  try {
+    if (token && !shouldUseLocalWorkspaceStore()) {
+      await fetch(resolveApiUrl('/api/v1/auth/logout'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': currentLocale,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ refreshToken, allSessions }),
+      });
+    }
+  } catch {
+    // Best-effort server revocation; always clear local tokens
+  } finally {
+    clearStoredAuthTokens();
+  }
+}
+
 export function resolveApiUrl(path: string): string {
   return resolveBackendUrl(path);
 }
@@ -306,7 +328,7 @@ export async function probeBackendHealth(targetBaseUrl?: string): Promise<Backen
       ? resolveBackendUrl('/api/v1/health', base)
       : resolveApiUrl('/api/v1/health');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 5000);
   const t0 = performance.now();
   try {
     const res = await fetch(url, {
@@ -342,11 +364,18 @@ export async function probeBackendHealth(targetBaseUrl?: string): Promise<Backen
     };
   } catch (err) {
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+    const rawMsg = err instanceof Error ? err.message : 'Network error';
+    const isAbort =
+      controller.signal.aborted ||
+      (err instanceof Error && err.name === 'AbortError') ||
+      /abort/i.test(rawMsg);
     return {
       ok: false,
       latencyMs,
       url,
-      error: err instanceof Error ? err.message : 'Network error',
+      error: isAbort
+        ? `Connection timed out (${url}) — verify backend is running and localhost is bypassed by system proxy`
+        : rawMsg,
     };
   } finally {
     clearTimeout(timer);

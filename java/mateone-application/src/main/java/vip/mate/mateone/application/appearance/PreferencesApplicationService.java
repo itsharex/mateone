@@ -113,7 +113,7 @@ public class PreferencesApplicationService {
                     account.id(), account.username(), account.email(), account.passwordHash(),
                     account.displayName(), region, account.locale(), account.themeMode(),
                     account.themeId(), account.skipLoginLocal(), account.status(), account.role(),
-                    account.createdAt(), now
+                    account.createdAt(), now, account.tokenVersion()
             ));
         }
 

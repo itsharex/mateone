@@ -1,10 +1,12 @@
 package vip.mate.mateone.infrastructure.config;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 import vip.mate.mateone.application.modelaccess.SaasBillingApplicationService;
 import vip.mate.mateone.domain.modelaccess.BillingRepository;
+import vip.mate.mateone.domain.modelaccess.ModelUpstreamChannelRepository;
 
 import java.util.List;
 
@@ -34,15 +36,27 @@ public class SaasCloudModelSeeder implements ApplicationRunner {
     private final BillingRepository billingRepository;
     private final SaasBillingApplicationService billingService;
     private final MateOneProperties properties;
+    private final ModelUpstreamChannelRepository channelRepository;
 
     public SaasCloudModelSeeder(
             BillingRepository billingRepository,
             SaasBillingApplicationService billingService,
             MateOneProperties properties
     ) {
+        this(billingRepository, billingService, properties, null);
+    }
+
+    @Autowired
+    public SaasCloudModelSeeder(
+            BillingRepository billingRepository,
+            SaasBillingApplicationService billingService,
+            MateOneProperties properties,
+            ModelUpstreamChannelRepository channelRepository
+    ) {
         this.billingRepository = billingRepository;
         this.billingService = billingService;
         this.properties = properties;
+        this.channelRepository = channelRepository;
     }
 
     @Override
@@ -75,6 +89,9 @@ public class SaasCloudModelSeeder implements ApplicationRunner {
         for (SeedSpec spec : specs) {
             var existing = billingRepository.findManagedModelByModelId(spec.modelId());
             boolean hasEnvKey = spec.apiKey() != null && !spec.apiKey().isBlank();
+            if (properties.isBackendMode() && !hasEnvKey) {
+                continue;
+            }
             if (existing.isEmpty() || hasEnvKey) {
                 billingService.upsertManagedModel(new SaasBillingApplicationService.UpsertManagedModelCommand(
                         existing.map(m -> m.id()).orElse(null),
@@ -91,6 +108,23 @@ public class SaasCloudModelSeeder implements ApplicationRunner {
                         spec.supportsVision(),
                         true,
                         spec.sortOrder()
+                ));
+            }
+            if (hasEnvKey && channelRepository != null && channelRepository.findByModelId(spec.modelId()).isEmpty()) {
+                billingService.upsertChannel(new SaasBillingApplicationService.UpsertChannelCommand(
+                        null,
+                        spec.modelId(),
+                        spec.displayName() + " Primary",
+                        spec.vendor(),
+                        spec.protocolType(),
+                        spec.baseUrl(),
+                        spec.modelId(),
+                        spec.apiKey(),
+                        100,
+                        10,
+                        "global",
+                        0,
+                        true
                 ));
             }
         }
