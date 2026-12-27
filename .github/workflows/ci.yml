@@ -96,3 +96,33 @@ jobs:
         working-directory: rust
         run: |
           cargo test -p mateone-ops-platform -p mateone-ssh-core -p mateone-ssh-audit -p mateone-ssh-agent-tools
+
+  automation-cross-platform-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Run automation cross-platform static gate
+        run: python scripts/check_automation_cross_platform.py
+      - name: Check & test agent-runtime automation modules
+        working-directory: rust
+        run: |
+          cargo check -p mateone-agent-runtime --all-targets
+          cargo test -p mateone-agent-runtime --lib
+      - name: Test Chrome extension bridge helpers
+        run: node --test apps/chrome-extension/tests/extension.test.mjs

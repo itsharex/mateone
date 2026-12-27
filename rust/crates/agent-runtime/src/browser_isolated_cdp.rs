@@ -72,6 +72,7 @@ pub fn discover_browser_executable() -> Option<BrowserBinaryInfo> {
             (r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe", "Google Chrome"),
             (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "Microsoft Edge"),
             (r"C:\Program Files\Microsoft\Edge\Application\msedge.exe", "Microsoft Edge"),
+            (r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", "Brave"),
         ]
     } else {
         &[
@@ -80,6 +81,9 @@ pub fn discover_browser_executable() -> Option<BrowserBinaryInfo> {
             ("/usr/bin/chromium", "Chromium"),
             ("/usr/bin/chromium-browser", "Chromium"),
             ("/usr/bin/microsoft-edge", "Microsoft Edge"),
+            ("/usr/bin/brave-browser", "Brave"),
+            ("/snap/bin/chromium", "Chromium"),
+            ("/var/lib/flatpak/exports/bin/com.google.Chrome", "Google Chrome"),
         ]
     };
 
@@ -89,6 +93,49 @@ pub fn discover_browser_executable() -> Option<BrowserBinaryInfo> {
                 executable_path: (*path).to_string(),
                 browser_name: (*label).to_string(),
             });
+        }
+    }
+
+    if cfg!(target_os = "windows") {
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let base = PathBuf::from(local_app);
+            for (rel, label) in [
+                (r"Google\Chrome\Application\chrome.exe", "Google Chrome"),
+                (r"Microsoft\Edge\Application\msedge.exe", "Microsoft Edge"),
+                (r"BraveSoftware\Brave-Browser\Application\brave.exe", "Brave"),
+            ] {
+                let p = base.join(rel);
+                if p.is_file() {
+                    return Some(BrowserBinaryInfo {
+                        executable_path: p.to_string_lossy().to_string(),
+                        browser_name: label.to_string(),
+                    });
+                }
+            }
+        }
+        for (bin, label) in [("chrome", "Google Chrome"), ("msedge", "Microsoft Edge"), ("brave", "Brave")] {
+            if let Some(p) = crate::computer_platform::find_in_path(bin) {
+                return Some(BrowserBinaryInfo {
+                    executable_path: p.to_string_lossy().to_string(),
+                    browser_name: label.to_string(),
+                });
+            }
+        }
+    } else if cfg!(not(target_os = "macos")) {
+        for (bin, label) in [
+            ("google-chrome", "Google Chrome"),
+            ("google-chrome-stable", "Google Chrome"),
+            ("chromium", "Chromium"),
+            ("chromium-browser", "Chromium"),
+            ("microsoft-edge", "Microsoft Edge"),
+            ("brave-browser", "Brave"),
+        ] {
+            if let Some(p) = crate::computer_platform::find_in_path(bin) {
+                return Some(BrowserBinaryInfo {
+                    executable_path: p.to_string_lossy().to_string(),
+                    browser_name: label.to_string(),
+                });
+            }
         }
     }
     None

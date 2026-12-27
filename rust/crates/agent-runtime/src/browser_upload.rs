@@ -43,11 +43,7 @@ fn infer_mime_type(path: &Path) -> &'static str {
 
 fn is_sensitive_upload_path(path: &Path) -> bool {
     let lower = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
+    let name = lower.rsplit('/').next().unwrap_or_default().to_string();
 
     let blocked_segments = [
         "/.ssh/",
@@ -57,6 +53,11 @@ fn is_sensitive_upload_path(path: &Path) -> bool {
         "/etc/shadow",
         "/etc/passwd",
         "/etc/sudoers",
+        "/library/keychains/",
+        "/appdata/local/google/chrome/user data/",
+        "/appdata/local/microsoft/edge/user data/",
+        "/appdata/roaming/microsoft/credentials/",
+        "/windows/system32/config/sam",
     ];
     if blocked_segments.iter().any(|seg| lower.contains(seg)) {
         return true;
@@ -74,6 +75,7 @@ fn is_sensitive_upload_path(path: &Path) -> bool {
         ".netrc",
         ".git-credentials",
         "credentials",
+        "ntuser.dat",
         "browser-ext-state.json",
         "ssh-secrets.vault.json",
         ".ssh-vault.key",
@@ -188,6 +190,10 @@ mod tests {
             let err = prepare_upload_files(&[blocked.to_string_lossy().to_string()]).unwrap_err();
             assert!(err.starts_with("UPLOAD_BLOCKED"), "expected blocked for {blocked:?}, got {err}");
         }
+        assert!(is_sensitive_upload_path(Path::new(r"C:\Users\demo\AppData\Local\Google\Chrome\User Data\Default\Cookies")));
+        assert!(is_sensitive_upload_path(Path::new(r"C:\Users\demo\AppData\Roaming\Microsoft\Credentials\DFBE70")));
+        assert!(is_sensitive_upload_path(Path::new(r"C:\Users\demo\NTUSER.DAT")));
+        assert!(is_sensitive_upload_path(Path::new("/Users/demo/Library/Keychains/login.keychain-db")));
         assert!(prepare_upload_files(&["relative.txt".to_string()]).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);

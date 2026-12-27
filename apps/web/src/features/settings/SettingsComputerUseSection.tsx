@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   MonitorCog,
   PauseCircle,
@@ -22,6 +24,8 @@ export interface ComputerPermissionsDto {
   notes: string;
   accessibilitySettingsUrl?: string | null;
   screenRecordingSettingsUrl?: string | null;
+  displayServer?: string | null;
+  installHint?: string | null;
 }
 
 export interface ComputerUseStatusDto {
@@ -71,6 +75,7 @@ export function SettingsComputerUseSection() {
   const [adbDraft, setAdbDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedHint, setCopiedHint] = useState(false);
   const [windows, setWindows] = useState<DesktopWindowPreviewDto[] | null>(null);
   const [capturePreview, setCapturePreview] = useState<{
     captureId: string;
@@ -214,6 +219,35 @@ export function SettingsComputerUseSection() {
     );
   };
 
+  const platform = cuStatus?.permissions?.platform || '';
+  const platformLabel =
+    platform === 'windows' ? 'Windows' : platform === 'linux' ? 'Linux' : platform === 'macos' ? 'macOS' : platform.toUpperCase();
+  const displayServer = cuStatus?.permissions?.displayServer;
+  const installHint = cuStatus?.permissions?.installHint;
+  const inputPermLabel =
+    platform === 'windows'
+      ? t('settings.computerUse.permWinInput')
+      : platform === 'linux'
+        ? t('settings.computerUse.permLinuxInput')
+        : t('settings.computerUse.permAccessibility');
+  const capturePermLabel =
+    platform === 'windows'
+      ? t('settings.computerUse.permWinCapture')
+      : platform === 'linux'
+        ? t('settings.computerUse.permLinuxCapture')
+        : t('settings.computerUse.permScreenRecording');
+
+  const handleCopyInstallHint = async () => {
+    if (!installHint) return;
+    try {
+      await navigator.clipboard.writeText(installHint);
+      setCopiedHint(true);
+      window.setTimeout(() => setCopiedHint(false), 1600);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
   return (
     <div className="space-y-4">
       {error && (
@@ -228,9 +262,17 @@ export function SettingsComputerUseSection() {
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+            <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
               <MonitorCog className="h-4 w-4" style={{ color: 'var(--mo-accent-primary)' }} />
               <span>{t('settings.computerUse.title')}</span>
+              {platformLabel && (
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)', backgroundColor: 'var(--mo-bg-surface)' }}
+                >
+                  {displayServer ? `${platformLabel} · ${displayServer}` : platformLabel}
+                </span>
+              )}
             </h3>
             <p className="text-xs" style={{ color: 'var(--mo-fg-muted)' }}>{t('settings.computerUse.subtitle')}</p>
           </div>
@@ -259,10 +301,10 @@ export function SettingsComputerUseSection() {
         <div className="divide-y rounded-xl border" style={{ backgroundColor: 'var(--mo-bg-surface)', borderColor: 'var(--mo-border-default)' }}>
           <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.computerUse.permAccessibility')}</span>
+              <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{inputPermLabel}</span>
               {renderPermissionBadge(cuStatus?.permissions?.accessibility)}
             </div>
-            {cuStatus?.permissions?.platform === 'macos' && (
+            {platform === 'macos' && (
               <UiButton variant="secondary" size="sm" onClick={() => void openPermissionPane('accessibility')}>
                 <ExternalLink className="h-3 w-3" />
                 <span>{t('settings.computerUse.openSettingsBtn')}</span>
@@ -272,16 +314,31 @@ export function SettingsComputerUseSection() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs" style={{ borderColor: 'var(--mo-border-default)' }}>
             <div className="flex items-center gap-2">
-              <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.computerUse.permScreenRecording')}</span>
+              <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{capturePermLabel}</span>
               {renderPermissionBadge(cuStatus?.permissions?.screenRecording)}
             </div>
-            {cuStatus?.permissions?.platform === 'macos' && (
+            {platform === 'macos' && (
               <UiButton variant="secondary" size="sm" onClick={() => void openPermissionPane('screen_recording')}>
                 <ExternalLink className="h-3 w-3" />
                 <span>{t('settings.computerUse.openSettingsBtn')}</span>
               </UiButton>
             )}
           </div>
+
+          {installHint && (
+            <div className="space-y-1.5 p-3.5 text-xs" style={{ borderColor: 'var(--mo-border-default)' }}>
+              <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                {t('settings.computerUse.installHintLabel')}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}>
+                <code className="font-mono text-[11px]" style={{ color: 'var(--mo-fg-primary)' }}>{installHint}</code>
+                <UiButton variant="secondary" size="sm" onClick={() => void handleCopyInstallHint()}>
+                  {copiedHint ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedHint ? t('settings.computerUse.copiedHintBtn') : t('settings.computerUse.copyHintBtn')}</span>
+                </UiButton>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs" style={{ borderColor: 'var(--mo-border-default)' }}>
             <div className="space-y-0.5">
@@ -365,6 +422,7 @@ export function SettingsComputerUseSection() {
         status={androidStatus}
         adbDraft={adbDraft}
         busy={busy}
+        platform={platform}
         onAdbDraftChange={setAdbDraft}
         onPatch={(patch) => void patchAndroid(patch)}
         onRefresh={() => void loadAll()}

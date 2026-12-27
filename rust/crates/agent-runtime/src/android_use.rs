@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
 
+use crate::computer_platform::{apply_hidden_window, find_in_path};
+
 const MAX_UI_XML_BYTES: usize = 64 * 1024;
 const MAX_UI_NODES: usize = 120;
 
@@ -139,6 +141,16 @@ pub fn discover_adb(custom_path: Option<&str>) -> (Option<String>, &'static str)
             }
         }
     }
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let candidate = PathBuf::from(local_app)
+            .join("Android")
+            .join("Sdk")
+            .join("platform-tools")
+            .join(if cfg!(target_os = "windows") { "adb.exe" } else { "adb" });
+        if candidate.is_file() {
+            return (Some(candidate.to_string_lossy().to_string()), "sdk");
+        }
+    }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         let exe = if cfg!(target_os = "windows") { "adb.exe" } else { "adb" };
         for rel in [
@@ -152,18 +164,16 @@ pub fn discover_adb(custom_path: Option<&str>) -> (Option<String>, &'static str)
             }
         }
     }
-    if let Ok(out) = Command::new(if cfg!(target_os = "windows") { "where" } else { "which" })
-        .arg("adb")
-        .output()
-    {
-        if out.status.success() {
-            let line = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
-            if !line.is_empty() && Path::new(&line).is_file() {
-                return (Some(line), "path");
-            }
-        }
+    if let Some(found) = find_in_path("adb") {
+        return (Some(found.to_string_lossy().to_string()), "path");
     }
     (None, "missing")
+}
+
+fn adb_cmd(bin: &str) -> Command {
+    let mut cmd = Command::new(bin);
+    apply_hidden_window(&mut cmd);
+    cmd
 }
 
 pub fn parse_adb_devices_output(stdout: &str) -> Vec<AndroidDeviceView> {
@@ -247,7 +257,7 @@ impl AndroidUseManager {
         let (adb_path, adb_source, devices) = tokio::task::spawn_blocking(move || {
             let (p, src) = discover_adb(custom.as_deref());
             let devs = if let Some(ref bin) = p {
-                Command::new(bin)
+                adb_cmd(bin)
                     .args(["devices", "-l"])
                     .output()
                     .ok()
@@ -310,7 +320,7 @@ impl AndroidUseManager {
             let serial = if let Some(s) = req_s {
                 s
             } else {
-                let out = Command::new(&adb)
+                let out = adb_cmd(&adb)
                     .args(["devices", "-l"])
                     .output()
                     .map_err(|e| format!("adb devices failed: {e}"))?;
@@ -350,7 +360,7 @@ impl AndroidUseManager {
         match action {
             "get_state" => {
                 tokio::task::spawn_blocking(move || {
-                    let png = Command::new(&adb)
+                    let png = adb_cmd(&adb)
                         .args(["-s", &serial, "exec-out", "screencap", "-p"])
                         .output()
                         .map_err(|e| format!("adb screencap failed: {e}"))?;
@@ -359,7 +369,7 @@ impl AndroidUseManager {
                     }
                     let encoded = if png.stdout.len() <= 200_000 { Some(B64.encode(&png.stdout)) } else { None };
                     // Optional bounded UI hierarchy dump; gracefully omitted if unavailable.
-                    let ui_tree = Command::new(&adb)
+                    let ui_tree = adb_cmd(&adb)
                         .args(["-s", &serial, "shell", "uiautomator dump /sdcard/mateone_ui.xml >/dev/null 2>&1 && cat /sdcard/mateone_ui.xml; rm -f /sdcard/mateone_ui.xml"])
                         .output()
                         .ok()
@@ -385,7 +395,7 @@ impl AndroidUseManager {
                     return Err("INVALID_COORDS: x and y must be 0..=10000.".to_string());
                 }
                 tokio::task::spawn_blocking(move || {
-                    let out = Command::new(&adb)
+                    let out = adb_cmd(&adb)
                         .args(["-s", &serial, "shell", "input", "tap", &x.to_string(), &y.to_string()])
                         .output()
                         .map_err(|e| format!("adb tap failed: {e}"))?;
@@ -405,7 +415,7 @@ impl AndroidUseManager {
                     return Err("INVALID_COORDS: swipe coordinates must be 0..=10000.".to_string());
                 }
                 tokio::task::spawn_blocking(move || {
-                    let out = Command::new(&adb)
+                    let out = adb_cmd(&adb)
                         .args(["-s", &serial, "shell", "input", "swipe", &x1.to_string(), &y1.to_string(), &x2.to_string(), &y2.to_string(), &dur.to_string()])
                         .output()
                         .map_err(|e| format!("adb swipe failed: {e}"))?;
@@ -422,7 +432,7 @@ impl AndroidUseManager {
                     return Err("INVALID_TEXT: adb input text supports shell-safe ASCII characters only.".to_string());
                 }
                 tokio::task::spawn_blocking(move || {
-                    let out = Command::new(&adb)
+                    let out = adb_cmd(&adb)
                         .args(["-s", &serial, "shell", "input", "text", &safe])
                         .output()
                         .map_err(|e| format!("adb text failed: {e}"))?;
@@ -438,7 +448,7 @@ impl AndroidUseManager {
                     return Err(format!("INVALID_KEYEVENT: '{key}'"));
                 }
                 tokio::task::spawn_blocking(move || {
-                    let out = Command::new(&adb)
+                    let out = adb_cmd(&adb)
                         .args(["-s", &serial, "shell", "input", "keyevent", &key])
                         .output()
                         .map_err(|e| format!("adb keyevent failed: {e}"))?;

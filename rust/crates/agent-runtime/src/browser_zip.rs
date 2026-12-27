@@ -32,13 +32,25 @@ pub fn resolve_chrome_extension_dir() -> Option<PathBuf> {
         }
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-        candidates.push(
-            PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("mateone")
-                .join("chrome-extension"),
-        );
+        let h = PathBuf::from(home);
+        candidates.push(h.join(".local").join("share").join("mateone").join("chrome-extension"));
+        if cfg!(target_os = "macos") {
+            candidates.push(
+                h.join("Library")
+                    .join("Application Support")
+                    .join("MateOne")
+                    .join("chrome-extension"),
+            );
+        }
+    }
+    if cfg!(target_os = "windows") {
+        for var in ["LOCALAPPDATA", "APPDATA"] {
+            if let Ok(base) = std::env::var(var) {
+                candidates.push(PathBuf::from(base).join("MateOne").join("chrome-extension"));
+            }
+        }
+    } else if cfg!(not(target_os = "macos")) {
+        candidates.push(PathBuf::from("/usr/share/mateone/chrome-extension"));
     }
 
     candidates

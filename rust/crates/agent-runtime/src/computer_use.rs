@@ -28,6 +28,10 @@ use crate::computer_platform::{
     list_os_apps, list_os_windows, normalize_key_name, perform_os_hotkey, perform_os_key_press,
     perform_os_pointer, perform_os_scroll, perform_os_type_text, set_os_window_frame,
 };
+#[cfg(target_os = "windows")]
+use crate::computer_platform::apply_hidden_window;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+use crate::computer_platform::{detect_linux_display_server, find_in_path};
 
 const CAPTURE_TTL: Duration = Duration::from_secs(120);
 const MAX_RUN_STEPS: usize = 16;
@@ -61,6 +65,10 @@ pub struct ComputerPermissionsView {
     pub notes: String,
     pub accessibility_settings_url: Option<&'static str>,
     pub screen_recording_settings_url: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -179,6 +187,19 @@ pub fn is_blocked_hotkey(keys: &[String]) -> Option<&'static str> {
     if set.contains("ctrl") && set.contains("alt") && set.contains("del") {
         return Some("Secure attention sequence (Ctrl+Alt+Del) is blocked.");
     }
+    if set.contains("ctrl") && set.contains("alt") && set.contains("backspace") {
+        return Some("X11 server kill shortcut (Ctrl+Alt+Backspace) is blocked.");
+    }
+    if set.contains("ctrl")
+        && set.contains("alt")
+        && set.iter().any(|k| {
+            k.strip_prefix('f')
+                .and_then(|n| n.parse::<u8>().ok())
+                .is_some_and(|n| (1..=12).contains(&n))
+        })
+    {
+        return Some("Linux virtual console switch shortcut (Ctrl+Alt+F1..F12) is blocked.");
+    }
     if set.contains("cmd") && set.contains("l") && set.len() == 2 {
         return Some("Session lock shortcut (Win/Meta+L) is blocked.");
     }
@@ -269,7 +290,7 @@ pub fn check_os_permissions() -> ComputerPermissionsView {
                 "missing"
             }
         };
-        return ComputerPermissionsView {
+        ComputerPermissionsView {
             platform: "macos",
             accessibility,
             screen_recording,
@@ -277,35 +298,62 @@ pub fn check_os_permissions() -> ComputerPermissionsView {
             notes: "macOS requires Accessibility and Screen Recording permissions for Computer Use.".to_string(),
             accessibility_settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
             screen_recording_settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
-        };
+            display_server: Some("quartz".to_string()),
+            install_hint: None,
+        }
     }
     #[cfg(target_os = "windows")]
     {
-        let ps_ok = Command::new("powershell").args(["-NoProfile", "-Command", "$PSVersionTable.PSVersion.Major"]).output().is_ok_and(|o| o.status.success());
+        let mut cmd = Command::new("powershell");
+        apply_hidden_window(&mut cmd);
+        let ps_ok = cmd
+            .args(["-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.Major"])
+            .output()
+            .is_ok_and(|o| o.status.success());
         return ComputerPermissionsView {
             platform: "windows",
             accessibility: if ps_ok { "granted" } else { "missing" },
             screen_recording: if ps_ok { "granted" } else { "missing" },
             driver_ready: ps_ok,
-            notes: "Windows uses PowerShell Win32/UIAutomation input and capture APIs.".to_string(),
+            notes: "Windows uses DPI-aware Win32/UIAutomation input and capture APIs via hidden PowerShell.".to_string(),
             accessibility_settings_url: None,
             screen_recording_settings_url: None,
+            display_server: Some("win32".to_string()),
+            install_hint: if ps_ok { None } else { Some("Ensure PowerShell is available in PATH.".to_string()) },
         };
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let has_display = std::env::var("DISPLAY").is_ok() || std::env::var("WAYLAND_DISPLAY").is_ok();
-        let has_xdotool = Command::new("which").arg("xdotool").output().is_ok_and(|o| o.status.success());
-        let has_capture = Command::new("which").arg("scrot").output().is_ok_and(|o| o.status.success())
-            || Command::new("which").arg("grim").output().is_ok_and(|o| o.status.success());
+        let _ = apply_hidden_window;
+        let server = detect_linux_display_server();
+        let has_display = server != "headless";
+        let has_input = if server == "wayland" {
+            find_in_path("ydotool").is_some() || find_in_path("wtype").is_some() || find_in_path("xdotool").is_some()
+        } else {
+            find_in_path("xdotool").is_some()
+        };
+        let has_capture = if server == "wayland" {
+            find_in_path("grim").is_some() || find_in_path("gnome-screenshot").is_some() || find_in_path("spectacle").is_some()
+        } else {
+            find_in_path("scrot").is_some() || find_in_path("gnome-screenshot").is_some() || find_in_path("spectacle").is_some()
+        };
+        let install_hint = if has_input && has_capture {
+            None
+        } else if server == "wayland" {
+            Some("sudo apt install grim ydotool wtype".to_string())
+        } else {
+            Some("sudo apt install xdotool wmctrl scrot".to_string())
+        };
         ComputerPermissionsView {
             platform: "linux",
-            accessibility: if has_display && has_xdotool { "granted" } else { "missing" },
+            accessibility: if has_display && has_input { "granted" } else { "missing" },
             screen_recording: if has_display && has_capture { "granted" } else { "missing" },
-            driver_ready: has_display && has_xdotool && has_capture,
-            notes: "Linux requires DISPLAY/WAYLAND_DISPLAY plus wmctrl/xdotool and scrot/grim.".to_string(),
+            driver_ready: has_display && has_input && has_capture,
+            notes: format!("Linux ({server}) uses xdotool/wmctrl/scrot on X11 or ydotool/wtype/grim on Wayland."),
             accessibility_settings_url: None,
             screen_recording_settings_url: None,
+            display_server: Some(server.to_string()),
+            install_hint,
         }
     }
 }
@@ -319,7 +367,7 @@ pub fn open_permission_settings(kind: &str) -> Result<(), String> {
             other => return Err(format!("Unknown permission kind: {other}")),
         };
         Command::new("open").arg(url).spawn().map_err(|e| format!("Failed to open System Settings: {e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -366,6 +414,8 @@ impl ComputerUseManager {
             notes: "Permission probe failed.".to_string(),
             accessibility_settings_url: None,
             screen_recording_settings_url: None,
+            display_server: None,
+            install_hint: None,
         });
         ComputerUseStatusResponse {
             enabled: cfg.enabled,
@@ -606,6 +656,8 @@ mod tests {
         assert!(is_blocked_hotkey(&["cmd".into(), "shift".into(), "q".into()]).is_some());
         assert!(is_blocked_hotkey(&["win".into(), "l".into()]).is_some());
         assert!(is_blocked_hotkey(&["ctrl".into(), "alt".into(), "del".into()]).is_some());
+        assert!(is_blocked_hotkey(&["ctrl".into(), "alt".into(), "backspace".into()]).is_some());
+        assert!(is_blocked_hotkey(&["ctrl".into(), "alt".into(), "f2".into()]).is_some());
         assert!(is_blocked_hotkey(&["alt".into(), "f4".into()]).is_some());
         assert!(is_blocked_hotkey(&["cmd".into(), "c".into()]).is_none());
 

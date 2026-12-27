@@ -7,15 +7,24 @@ interface SettingsAndroidUseCardProps {
   status: AndroidUseStatusDto | null;
   adbDraft: string;
   busy: boolean;
+  platform?: string;
   onAdbDraftChange: (next: string) => void;
   onPatch: (patch: Partial<{ enabled: boolean; adbPath: string; defaultSerial: string }>) => void;
   onRefresh: () => void;
+}
+
+function defaultAdbPlaceholder(platform?: string): string {
+  const p = (platform || (typeof navigator !== 'undefined' ? navigator.platform : '')).toLowerCase();
+  if (p.includes('win')) return 'C:\\Users\\you\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe';
+  if (p.includes('mac') || p.includes('darwin')) return '~/Library/Android/sdk/platform-tools/adb';
+  return '~/Android/Sdk/platform-tools/adb';
 }
 
 export function SettingsAndroidUseCard({
   status,
   adbDraft,
   busy,
+  platform,
   onAdbDraftChange,
   onPatch,
   onRefresh,
@@ -64,7 +73,7 @@ export function SettingsAndroidUseCard({
           <UiInput
             value={adbDraft}
             onChange={(e) => onAdbDraftChange(e.target.value)}
-            placeholder="/path/to/platform-tools/adb"
+            placeholder={defaultAdbPlaceholder(platform)}
             className="font-mono"
           />
         </label>
