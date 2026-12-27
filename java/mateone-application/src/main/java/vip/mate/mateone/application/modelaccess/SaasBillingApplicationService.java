@@ -47,8 +47,29 @@ public class SaasBillingApplicationService {
             boolean supportsThinking,
             boolean supportsVision,
             boolean enabled,
-            int sortOrder
+            int sortOrder,
+            int priceMultiplierBps
     ) {
+        public ManagedCloudModelView(
+                String id,
+                String modelId,
+                String displayName,
+                String vendor,
+                String protocolType,
+                String upstreamBaseUrl,
+                boolean configured,
+                long inputCostPerMtokMicros,
+                long outputCostPerMtokMicros,
+                int contextWindow,
+                boolean supportsThinking,
+                boolean supportsVision,
+                boolean enabled,
+                int sortOrder
+        ) {
+            this(id, modelId, displayName, vendor, protocolType, upstreamBaseUrl, configured,
+                    inputCostPerMtokMicros, outputCostPerMtokMicros, contextWindow,
+                    supportsThinking, supportsVision, enabled, sortOrder, 10_000);
+        }
     }
 
     public record UpsertManagedModelCommand(
@@ -404,6 +425,25 @@ public class SaasBillingApplicationService {
     }
 
     public List<ManagedCloudModelView> listManagedModels(boolean includeDisabled, boolean onlyConfigured) {
+        return listManagedModelsForAccount(null, null, includeDisabled, onlyConfigured);
+    }
+
+    public List<ManagedCloudModelView> listManagedModelsForAccount(
+            String accountId,
+            String tenantId,
+            boolean includeDisabled,
+            boolean onlyConfigured
+    ) {
+        String planTier = "starter";
+        if (accountId != null && !accountId.isBlank()) {
+            planTier = billingRepo.findWalletByAccountId(accountId)
+                    .map(AccountWallet::planTier)
+                    .filter(p -> p != null && !p.isBlank())
+                    .orElse("starter");
+        }
+        String effectivePlanTier = planTier;
+        List<ModelDistributionPolicy> policies = policyRepo != null ? policyRepo.findAll() : List.of();
+
         Set<String> channelConfiguredModels = new HashSet<>();
         if (channelRepo != null) {
             for (ModelUpstreamChannel ch : channelRepo.findAll()) {
@@ -423,9 +463,15 @@ public class SaasBillingApplicationService {
                             || isKeylessLocalEndpoint(m.upstreamBaseUrl());
                     boolean effectiveConfigured = directConfigured
                             || channelConfiguredModels.contains(m.modelId().toLowerCase(Locale.ROOT));
-                    return toView(m, effectiveConfigured);
+                    ModelDistributionPolicy eff = ModelDistributionPolicy.resolveEffective(
+                            policies, tenantId, effectivePlanTier, m.modelId()
+                    );
+                    if (onlyConfigured && !eff.allowed()) {
+                        return null;
+                    }
+                    return toView(m, effectiveConfigured, eff.priceMultiplierBps());
                 })
-                .filter(v -> !onlyConfigured || v.configured())
+                .filter(v -> v != null && (!onlyConfigured || v.configured()))
                 .sorted(Comparator.comparing(ManagedCloudModelView::configured).reversed()
                         .thenComparingInt(ManagedCloudModelView::sortOrder)
                         .thenComparing(ManagedCloudModelView::modelId))
@@ -1214,10 +1260,14 @@ public class SaasBillingApplicationService {
     public static ManagedCloudModelView toView(ManagedCloudModel m) {
         boolean configured = (m.apiKeyEncrypted() != null && !m.apiKeyEncrypted().isBlank())
                 || isKeylessLocalEndpoint(m.upstreamBaseUrl());
-        return toView(m, configured);
+        return toView(m, configured, 10_000);
     }
 
     public static ManagedCloudModelView toView(ManagedCloudModel m, boolean effectivelyConfigured) {
+        return toView(m, effectivelyConfigured, 10_000);
+    }
+
+    public static ManagedCloudModelView toView(ManagedCloudModel m, boolean effectivelyConfigured, int priceMultiplierBps) {
         return new ManagedCloudModelView(
                 m.id(),
                 m.modelId(),
@@ -1232,7 +1282,8 @@ public class SaasBillingApplicationService {
                 m.supportsThinking(),
                 m.supportsVision(),
                 m.enabled(),
-                m.sortOrder()
+                m.sortOrder(),
+                Math.max(0, priceMultiplierBps)
         );
     }
 

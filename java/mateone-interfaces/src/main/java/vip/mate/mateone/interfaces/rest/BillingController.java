@@ -95,10 +95,21 @@ public class BillingController {
     @GetMapping("/managed-models")
     public ApiResponse<List<SaasBillingApplicationService.ManagedCloudModelView>> listManagedModels(
             @RequestParam(value = "includeDisabled", defaultValue = "false") boolean includeDisabled,
-            @RequestParam(value = "onlyConfigured", defaultValue = "false") boolean onlyConfigured
+            @RequestParam(value = "onlyConfigured", defaultValue = "false") boolean onlyConfigured,
+            @RequestParam(value = "tenantId", required = false) String tenantId
     ) {
-        AuthContext.requireAccountId();
-        return ApiResponse.ok(billingService.listManagedModels(includeDisabled, onlyConfigured));
+        AuthContext.Principal principal = AuthContext.require();
+        String effectiveTenantId = (tenantId != null && !tenantId.isBlank())
+                ? tenantId.trim()
+                : (principal.apiKeyTenantId() != null && !principal.apiKeyTenantId().isBlank()
+                ? principal.apiKeyTenantId()
+                : "*");
+        return ApiResponse.ok(billingService.listManagedModelsForAccount(
+                principal.accountId(),
+                effectiveTenantId,
+                includeDisabled,
+                onlyConfigured
+        ));
     }
 
     @PostMapping("/managed-models")

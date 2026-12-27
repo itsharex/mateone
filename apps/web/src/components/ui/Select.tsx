@@ -22,6 +22,14 @@ export interface UiSelectOption {
   engineBadge?: 'cli' | 'cloud' | 'magpie' | 'local' | 'custom';
   effortLabel?: string;
   railQuotaPct?: number;
+  discountPct?: number;
+  contextWindow?: number;
+  inputCostPerMtok?: number;
+  outputCostPerMtok?: number;
+  supportsThinking?: boolean;
+  supportsVision?: boolean;
+  supportedEfforts?: string[];
+  sourceSummary?: string;
 }
 
 export type UiSelectVariant = 'toolbar' | 'outline-pill' | 'pill' | 'field';

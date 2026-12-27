@@ -476,5 +476,44 @@ describe('modelPickerState', () => {
     expect(r1?.engineBadge).toBe('cloud');
     expect(r1?.effortLabel).toBe('高');
     expect(r1?.railQuotaPct).toBe(80);
+    expect(r1?.contextWindow).toBe(128_000);
+    expect(r1?.sourceSummary).toBe('STARTER · $4.00');
+    expect(r1?.supportedEfforts).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('computes Cindy-style policy discount badge and effective pricing', () => {
+    const opts = buildModelSourceOptions({
+      t: (k) => k,
+      locale: 'zh-CN',
+      cloudModels: [
+        {
+          id: 'mcm_d1',
+          modelId: 'glm-5.3-flash',
+          displayName: 'GLM 5.3 Flash',
+          vendor: 'zhipu',
+          protocolType: 'openai-chat',
+          upstreamBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+          configured: true,
+          inputCostPerMtokMicros: 1_000_000,
+          outputCostPerMtokMicros: 4_000_000,
+          contextWindow: 200_000,
+          supportsThinking: true,
+          supportsVision: false,
+          enabled: true,
+          sortOrder: 10,
+          priceMultiplierBps: 7500,
+        },
+      ],
+      wallet: null,
+      cliHarnesses: [],
+      cliPrefsMap: {},
+      localModels: [],
+      hiddenModelMap: {},
+      providers: [],
+    });
+    const glm = opts.find((o) => o.value === 'cloud::glm-5.3-flash');
+    expect(glm?.discountPct).toBe(25);
+    expect(glm?.inputCostPerMtok).toBeCloseTo(0.75);
+    expect(glm?.outputCostPerMtok).toBeCloseTo(3.0);
   });
 });

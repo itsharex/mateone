@@ -129,6 +129,7 @@ export interface ManagedCloudModelView {
   supportsVision: boolean;
   enabled: boolean;
   sortOrder: number;
+  priceMultiplierBps?: number;
 }
 
 export interface ModelCatalogView {

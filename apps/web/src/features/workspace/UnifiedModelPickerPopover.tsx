@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Server,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Terminal,
@@ -19,6 +20,11 @@ import {
 import { useI18n } from '../../i18n';
 import type { UiSelectOption } from '../../components/ui';
 import { ProviderLogo } from '../models/ProviderLogo';
+import {
+  readEffortStorageMap,
+  writeEffortForSelection,
+  type ReasoningEffortLevel,
+} from './ComposerEffortControl';
 import {
   MODEL_PICKER_PREFS_EVENT,
   buildModelPickerRailItems,
@@ -109,6 +115,21 @@ function renderEngineGlyph(kind?: UiSelectOption['engineBadge']) {
   return null;
 }
 
+function formatContextCompact(ctx?: number): string | null {
+  if (!ctx || !Number.isFinite(ctx) || ctx <= 0) return null;
+  if (ctx >= 1_000_000) {
+    const m = ctx / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  return `${Math.round(ctx / 1000)}K`;
+}
+
+function formatPriceInline(cost?: number): string | null {
+  if (cost === undefined || cost === null || !Number.isFinite(cost)) return null;
+  if (cost === 0) return '$0';
+  return cost < 0.1 ? `$${cost.toFixed(3)}` : `$${cost.toFixed(2)}`;
+}
+
 function renderOptionIcon(opt: UiSelectOption | undefined, sizeClass = 'h-3.5 w-3.5') {
   if (opt?.icon) {
     return (
@@ -147,13 +168,16 @@ export function UnifiedModelPickerPopover({
   onOpenModelsSettings,
   className = '',
 }: UnifiedModelPickerPopoverProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZhLocale = locale.toLowerCase().startsWith('zh');
   const [open, setOpen] = useState(false);
   const [railId, setRailId] = useState<string>('all');
   const [activeBrand, setActiveBrand] = useState<string>('all');
   const [subTab, setSubTab] = useState<SubTabId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [expandedConfigValue, setExpandedConfigValue] = useState<string | null>(null);
+  const [hoveredRail, setHoveredRail] = useState<{ label: string; meta: string; top: number } | null>(null);
   const [favorites, setFavorites] = useState<string[]>(() => readFavoriteModels());
   const [recents, setRecents] = useState<string[]>(() => readRecentModels());
   const [coords, setCoords] = useState<FloatingCoords | null>(null);
@@ -214,6 +238,7 @@ export function UnifiedModelPickerPopover({
 
   useEffect(() => {
     setActiveBrand('all');
+    setExpandedConfigValue(null);
   }, [railId, open]);
 
   const railOptions = useMemo(
@@ -454,6 +479,13 @@ export function UnifiedModelPickerPopover({
 
   const activeRailItem =
     railItems.find((item) => item.id === railId) ?? railItems[0];
+  const cloudSourceSummary = useMemo(
+    () =>
+      railId === 'cloud'
+        ? railOptions.find((o) => o.sourceSummary)?.sourceSummary ?? null
+        : null,
+    [railId, railOptions],
+  );
   const showTopHeader =
     railId === 'all' ||
     brandTabs.length >= 2 ||
@@ -535,6 +567,18 @@ export function UnifiedModelPickerPopover({
                       title={`${item.label} (${item.count})`}
                       aria-label={`${item.label} (${item.count})`}
                       aria-pressed={active}
+                      onMouseEnter={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setHoveredRail({
+                          label: item.label,
+                          meta:
+                            typeof item.quotaPct === 'number'
+                              ? `${item.count} · ${item.quotaPct}%`
+                              : `${item.count}`,
+                          top: rect.top + rect.height / 2,
+                        });
+                      }}
+                      onMouseLeave={() => setHoveredRail(null)}
                       onClick={() => {
                         setRailId(item.id);
                         setFocusedIndex(0);
@@ -726,6 +770,40 @@ export function UnifiedModelPickerPopover({
               </div>
               )}
 
+              {/* Cloud Plan & Balance Strip (Cindy-style compact header) */}
+              {railId === 'cloud' && cloudSourceSummary && (
+                <div
+                  className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-[10.5px]"
+                  style={{
+                    borderColor: 'var(--mo-border-default)',
+                    backgroundColor: 'var(--mo-bg-canvas)',
+                  }}
+                >
+                  <span className="font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
+                    {activeRailItem?.label}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono tabular-nums" style={{ color: 'var(--mo-fg-muted)' }}>
+                      {cloudSourceSummary}
+                    </span>
+                    {typeof activeRailItem?.quotaPct === 'number' && (
+                      <span
+                        className="h-1.5 w-12 overflow-hidden rounded-full"
+                        style={{ backgroundColor: 'rgba(128,128,128,0.22)' }}
+                      >
+                        <span
+                          className="block h-full rounded-full"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, activeRailItem.quotaPct))}%`,
+                            backgroundColor: 'var(--mo-accent-primary)',
+                          }}
+                        />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Scrollable Model List */}
               <div
                 role="listbox"
@@ -773,10 +851,35 @@ export function UnifiedModelPickerPopover({
                         const isFav = favoriteSet.has(opt.value);
                         const trackable = isTrackableModelSelection(opt.value);
                         const canQuickPk = Boolean(onQuickCompare && trackable && opt.value !== value);
+                        const hasQuickConfig = Boolean(
+                          trackable &&
+                            (opt.contextWindow ||
+                              opt.inputCostPerMtok !== undefined ||
+                              opt.supportedEfforts?.length ||
+                              opt.supportsThinking ||
+                              opt.supportsVision),
+                        );
+                        const isConfigExpanded = expandedConfigValue === opt.value;
+                        const ctxText = formatContextCompact(opt.contextWindow);
+                        const inPrice = formatPriceInline(opt.inputCostPerMtok);
+                        const outPrice = formatPriceInline(opt.outputCostPerMtok);
+                        const storedEffort = readEffortStorageMap()[opt.value] ?? 'auto';
+                        const effortLevels: ReasoningEffortLevel[] = (() => {
+                          const raw = opt.supportedEfforts;
+                          if (raw && raw.length > 0) {
+                            const filtered = raw
+                              .map((e) => e.toLowerCase())
+                              .filter((e): e is ReasoningEffortLevel =>
+                                ['low', 'medium', 'high', 'xhigh', 'max'].includes(e),
+                              );
+                            if (filtered.length > 0) return ['auto', ...Array.from(new Set(filtered))];
+                          }
+                          return opt.supportsThinking ? ['auto', 'low', 'medium', 'high'] : [];
+                        })();
 
                         return (
+                          <div key={`${section.key}:${opt.value}`} className="space-y-1">
                           <div
-                            key={`${section.key}:${opt.value}`}
                             ref={(el) => {
                               rowRefs.current[rowIndex] = el;
                             }}
@@ -812,6 +915,17 @@ export function UnifiedModelPickerPopover({
                                     {opt.priceTier}
                                   </span>
                                 )}
+                                {typeof opt.discountPct === 'number' && opt.discountPct > 0 && (
+                                  <span
+                                    className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium leading-none tabular-nums"
+                                    style={{
+                                      backgroundColor: 'var(--mo-pill-bg)',
+                                      color: 'var(--mo-fg-secondary)',
+                                    }}
+                                  >
+                                    ↓{opt.discountPct}%
+                                  </span>
+                                )}
                                 {opt.badge && (
                                   <span
                                     className="hidden max-w-[96px] shrink-0 truncate rounded px-1 py-0.5 text-[9.5px] leading-none sm:inline"
@@ -845,6 +959,32 @@ export function UnifiedModelPickerPopover({
                                   {renderEngineGlyph(opt.engineBadge)}
                                   {opt.effortLabel && <span>{opt.effortLabel}</span>}
                                 </span>
+                              )}
+                              {hasQuickConfig && (
+                                <button
+                                  type="button"
+                                  data-testid={`model-picker-cfg-${opt.value}`}
+                                  title={isZhLocale ? '模型详情与强度' : 'Details & effort'}
+                                  aria-label={isZhLocale ? '模型详情与强度' : 'Details & effort'}
+                                  onMouseDown={(e) => {
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                  }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedConfigValue((cur) => (cur === opt.value ? null : opt.value));
+                                  }}
+                                  className={`mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-opacity ${
+                                    isConfigExpanded || isFocused
+                                      ? 'opacity-100'
+                                      : 'opacity-0 group-hover:opacity-80'
+                                  }`}
+                                  style={{
+                                    color: isConfigExpanded ? 'var(--mo-accent-primary)' : 'var(--mo-fg-muted)',
+                                  }}
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                                </button>
                               )}
                               {trackable && (
                                 <button
@@ -906,6 +1046,73 @@ export function UnifiedModelPickerPopover({
                               )}
                             </div>
                           </div>
+                          {isConfigExpanded && (
+                            <div
+                              className="mx-2 mb-1 space-y-2 rounded-xl border px-3 py-2 text-[10.5px]"
+                              style={{
+                                borderColor: 'var(--mo-border-default)',
+                                backgroundColor: 'var(--mo-bg-canvas)',
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex flex-wrap items-center gap-2 font-mono" style={{ color: 'var(--mo-fg-muted)' }}>
+                                {ctxText && <span>{ctxText} ctx</span>}
+                                {inPrice && outPrice && (
+                                  <span>
+                                    In {inPrice}/M · Out {outPrice}/M
+                                    {opt.discountPct ? ` (↓${opt.discountPct}%)` : ''}
+                                  </span>
+                                )}
+                                {opt.supportsThinking && (
+                                  <span className="rounded px-1 py-0.5 text-[9.5px]" style={{ backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-secondary)' }}>
+                                    Thinking
+                                  </span>
+                                )}
+                                {opt.supportsVision && (
+                                  <span className="rounded px-1 py-0.5 text-[9.5px]" style={{ backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-secondary)' }}>
+                                    Vision
+                                  </span>
+                                )}
+                              </div>
+                              {effortLevels.length > 0 && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span style={{ color: 'var(--mo-fg-secondary)' }}>
+                                    {isZhLocale ? '思考强度' : 'Effort'}
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    {effortLevels.map((lvl) => {
+                                      const activeLvl = storedEffort === lvl;
+                                      const lbl =
+                                        lvl === 'auto'
+                                          ? isZhLocale ? '自动' : 'Auto'
+                                          : lvl === 'low'
+                                            ? isZhLocale ? '低' : 'Low'
+                                            : lvl === 'medium'
+                                              ? isZhLocale ? '中' : 'Med'
+                                              : lvl === 'high'
+                                                ? isZhLocale ? '高' : 'High'
+                                                : isZhLocale ? '极高' : 'Max';
+                                      return (
+                                        <button
+                                          key={lvl}
+                                          type="button"
+                                          onClick={() => writeEffortForSelection(opt.value, lvl)}
+                                          className="cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors"
+                                          style={{
+                                            backgroundColor: activeLvl ? 'var(--mo-accent-primary)' : 'var(--mo-pill-bg)',
+                                            color: activeLvl ? '#fff' : 'var(--mo-fg-secondary)',
+                                          }}
+                                        >
+                                          {lbl}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          </div>
                         );
                       })}
                     </div>
@@ -943,6 +1150,27 @@ export function UnifiedModelPickerPopover({
                 </span>
               </div>
             </div>
+          </div>,
+          document.body,
+        )}
+
+      {open &&
+        hoveredRail &&
+        coords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            aria-hidden
+            className="pointer-events-none fixed z-[90] -translate-y-1/2 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium shadow-lg"
+            style={{
+              left: `${coords.left + 54}px`,
+              top: `${hoveredRail.top}px`,
+              backgroundColor: 'var(--mo-fg-primary)',
+              color: 'var(--mo-bg-canvas)',
+            }}
+          >
+            {hoveredRail.label}
+            <span className="ml-1.5 opacity-65 tabular-nums">{hoveredRail.meta}</span>
           </div>,
           document.body,
         )}

@@ -625,4 +625,80 @@ class CloudProviderImportAndDiscoveryTest {
         assertThat(resolvedLocal.configured()).isTrue();
         assertThat(resolvedLocal.upstreamModelId()).isEqualTo(localId);
     }
+
+    @Test
+    void listManagedModelsForAccountAppliesPolicyDiscountAndAllowedFilter() throws Exception {
+        String adminToken = getOrRegisterAdminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String discountedId = "pol-disc-" + suffix;
+        String blockedId = "pol-block-" + suffix;
+
+        for (String id : List.of(discountedId, blockedId)) {
+            mockMvc.perform(post("/api/v1/billing/managed-models")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "modelId": "%s",
+                                      "displayName": "%s",
+                                      "vendor": "deepseek",
+                                      "protocolType": "openai-chat",
+                                      "upstreamBaseUrl": "https://api.deepseek.com/v1",
+                                      "apiKey": "test-policy-key",
+                                      "enabled": true,
+                                      "sortOrder": 100
+                                    }
+                                    """.formatted(id, id)))
+                    .andExpect(status().isOk());
+        }
+
+        // 25% discount policy for discountedId
+        mockMvc.perform(post("/api/v1/billing/distribution-policies")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "tenantId": "*",
+                                  "planTier": "*",
+                                  "modelId": "%s",
+                                  "allowed": true,
+                                  "priceMultiplierBps": 7500
+                                }
+                                """.formatted(discountedId)))
+                .andExpect(status().isOk());
+
+        // Block policy for blockedId
+        mockMvc.perform(post("/api/v1/billing/distribution-policies")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "tenantId": "*",
+                                  "planTier": "*",
+                                  "modelId": "%s",
+                                  "allowed": false
+                                }
+                                """.formatted(blockedId)))
+                .andExpect(status().isOk());
+
+        String body = mockMvc.perform(get("/api/v1/billing/managed-models?onlyConfigured=true")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(body).contains(discountedId);
+        assertThat(body).doesNotContain(blockedId);
+
+        JsonNode data = objectMapper.readTree(body).path("data");
+        boolean verifiedDiscount = false;
+        for (JsonNode item : data) {
+            if (discountedId.equals(item.path("modelId").asText())) {
+                assertThat(item.path("priceMultiplierBps").asInt()).isEqualTo(7500);
+                verifiedDiscount = true;
+            }
+        }
+        assertThat(verifiedDiscount).isTrue();
+    }
 }

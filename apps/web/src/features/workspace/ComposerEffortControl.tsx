@@ -41,7 +41,7 @@ export function readEffortStorageMap(): Record<string, ReasoningEffortLevel> {
   }
 }
 
-function writeEffortForSelection(selection: string, effort: ReasoningEffortLevel): void {
+export function writeEffortForSelection(selection: string, effort: ReasoningEffortLevel): void {
   try {
     const map = readEffortStorageMap();
     if (effort === 'auto') {

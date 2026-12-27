@@ -232,6 +232,9 @@ export function buildModelSourceOptions(params: {
         ? 100
         : 0
     : undefined;
+  const cloudSourceSummary = wallet
+    ? `${(wallet.planTier || 'starter').toUpperCase()} · $${(wallet.balanceUsdMicros / 1_000_000).toFixed(2)}`
+    : undefined;
 
   const opts: UiSelectOption[] = [
     ...cloudModels
@@ -245,11 +248,13 @@ export function buildModelSourceOptions(params: {
       .map((cm): UiSelectOption => {
         const cleanLabel = formatModelShort(cm.displayName || cm.modelId, effLocale);
         const brandKey = inferModelBrandKey(cm.modelId, cleanLabel, cm.vendor, 'cloud');
-        const tier = resolvePriceTier(
-          cm.inputCostPerMtokMicros / 1_000_000,
-          cm.outputCostPerMtokMicros / 1_000_000,
-          false,
-        );
+        const bps = typeof cm.priceMultiplierBps === 'number' && cm.priceMultiplierBps >= 0
+          ? cm.priceMultiplierBps
+          : 10_000;
+        const discountPct = bps < 10_000 ? Math.round((10_000 - bps) / 100) : undefined;
+        const effInCost = (cm.inputCostPerMtokMicros / 1_000_000) * (bps / 10_000);
+        const effOutCost = (cm.outputCostPerMtokMicros / 1_000_000) * (bps / 10_000);
+        const tier = resolvePriceTier(effInCost, effOutCost, false);
         const selVal = `cloud::${cm.modelId}`;
         return {
           value: selVal,
@@ -257,6 +262,14 @@ export function buildModelSourceOptions(params: {
           sublabel: cm.modelId !== cleanLabel ? cm.modelId : undefined,
           description: t('modelPicker.railCloud'),
           priceTier: tier ?? undefined,
+          discountPct,
+          contextWindow: cm.contextWindow,
+          inputCostPerMtok: effInCost,
+          outputCostPerMtok: effOutCost,
+          supportsThinking: cm.supportsThinking,
+          supportsVision: cm.supportsVision,
+          supportedEfforts: cm.supportsThinking ? ['low', 'medium', 'high'] : undefined,
+          sourceSummary: cloudSourceSummary,
           engineBadge: 'cloud',
           effortLabel: resolveEffortLabel(selVal, `mateone-personal::${cm.modelId}`, cm.supportsThinking),
           railQuotaPct: cloudQuotaPct,
@@ -303,6 +316,10 @@ export function buildModelSourceOptions(params: {
             sublabel: m.id !== cleanLabel ? m.id : undefined,
             description: supplierText || 'Magpie',
             priceTier: tier ?? undefined,
+            contextWindow: m.contextWindow ?? undefined,
+            inputCostPerMtok: m.inputCostPerMtok ?? undefined,
+            outputCostPerMtok: m.outputCostPerMtok ?? undefined,
+            supportedEfforts: m.supportedEfforts ?? undefined,
             engineBadge: execTarget?.mode === 'cli' ? 'cli' : 'magpie',
             effortLabel: resolveEffortLabel(selVal, `${m.runtime}::${m.id}`, Boolean(m.supportedEfforts?.length)),
             brandKey,
@@ -337,6 +354,10 @@ export function buildModelSourceOptions(params: {
             sublabel: m.id !== cleanLabel ? m.id : undefined,
             description: translate(effLocale, 'ws.route.localReady'),
             priceTier: 'Free',
+            contextWindow: m.contextWindow ?? undefined,
+            inputCostPerMtok: 0,
+            outputCostPerMtok: 0,
+            supportedEfforts: m.supportedEfforts ?? undefined,
             engineBadge: 'local',
             effortLabel: resolveEffortLabel(selVal, `${m.runtime}::${m.id}`, Boolean(m.supportedEfforts?.length)),
             brandKey,
