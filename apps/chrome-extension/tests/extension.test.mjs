@@ -69,11 +69,12 @@ import {
   collectDomSnapshot,
   ensurePageObserver,
   extractStructuredData,
+  mountAutomationIndicator,
   performDomAction,
   uploadFilesToInput,
 } from '../lib/dom_snapshot.js';
 
-test('dom_snapshot exports all self-contained snapshot, wait, upload, and observer helpers', () => {
+test('dom_snapshot exports all self-contained snapshot, wait, upload, observer, and indicator helpers', () => {
   for (const fn of [
     collectDomSnapshot,
     performDomAction,
@@ -81,6 +82,7 @@ test('dom_snapshot exports all self-contained snapshot, wait, upload, and observ
     checkWaitCondition,
     uploadFilesToInput,
     ensurePageObserver,
+    mountAutomationIndicator,
   ]) {
     assert.equal(typeof fn, 'function');
   }

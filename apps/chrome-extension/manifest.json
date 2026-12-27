@@ -26,7 +26,8 @@
     "scripting",
     "storage",
     "alarms",
-    "activeTab"
+    "activeTab",
+    "contextMenus"
   ],
   "host_permissions": [
     "http://*/*",

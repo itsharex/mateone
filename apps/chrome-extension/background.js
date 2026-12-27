@@ -13,6 +13,7 @@ import {
   collectDomSnapshot,
   ensurePageObserver,
   extractStructuredData,
+  mountAutomationIndicator,
   performDomAction,
   uploadFilesToInput,
 } from './lib/dom_snapshot.js';
@@ -361,6 +362,74 @@ async function installObserver(tabId) {
   } catch {
     // Ignore tabs where MAIN-world injection is unavailable
   }
+  if (agentTabIds.has(tabId)) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: mountAutomationIndicator,
+      });
+    } catch {
+      // Ignore indicator failures on restricted pages
+    }
+  }
+}
+
+async function sendPageClip({ tab, op = 'send_to_chat', selection = '' }) {
+  if (!state.paired || !state.sessionToken || !state.clientId) {
+    throw new Error('Pair MateOne Browser Bridge before clipping pages.');
+  }
+  const url = String(tab?.url || '');
+  if (!isAllowedHttpUrl(url)) {
+    throw new Error('Only http:// and https:// pages can be clipped.');
+  }
+  let pageText = '';
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => (document.body?.innerText || '').trim().slice(0, 20000),
+    });
+    pageText = String(res?.result || '');
+  } catch {
+    pageText = '';
+  }
+  const runtimeUrl = normalizeRuntimeUrl(state.runtimeUrl);
+  const resp = await fetch(`${runtimeUrl}/api/local/browser-ext/clip`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-mateone-client-id': state.clientId,
+      Authorization: `Bearer ${state.sessionToken}`,
+    },
+    body: JSON.stringify({
+      op,
+      url: redactSensitiveUrl(url),
+      title: String(tab?.title || ''),
+      selection: String(selection || '').slice(0, 16000),
+      pageText,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.message || `Clip failed (${resp.status})`);
+  }
+  return data.clip;
+}
+
+function registerContextMenus() {
+  if (!chrome.contextMenus?.create) return;
+  const isZh = (chrome.i18n?.getUILanguage?.() || navigator.language || '').toLowerCase().startsWith('zh');
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'mateone-summarize-page',
+      title: isZh ? '用 MateOne 总结此页面' : 'Summarize page with MateOne',
+      contexts: ['page'],
+    });
+    chrome.contextMenus.create({
+      id: 'mateone-send-selection',
+      title: isZh ? '发送选中文本到 MateOne' : 'Send selection to MateOne',
+      contexts: ['selection'],
+    });
+  });
 }
 
 async function runConditionWait(tabId, payload) {
@@ -819,6 +888,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           connectWs();
           sendResponse({ ok: true, state: getPublicState() });
           break;
+        case 'clipActiveTab': {
+          const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!activeTab) {
+            sendResponse({ ok: false, error: 'NO_ACTIVE_TAB' });
+            break;
+          }
+          const clip = await sendPageClip({
+            tab: activeTab,
+            op: message.op || 'summarize',
+            selection: '',
+          });
+          sendResponse({ ok: true, clip });
+          break;
+        }
         default:
           sendResponse({ ok: false, error: 'UNKNOWN_MESSAGE' });
       }
@@ -852,10 +935,26 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });
+  registerContextMenus();
 });
+
+if (chrome.contextMenus?.onClicked) {
+  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    await initPromise;
+    if (!tab?.id) return;
+    try {
+      const op = info.menuItemId === 'mateone-send-selection' ? 'send_to_chat' : 'summarize';
+      await sendPageClip({ tab, op, selection: info.selectionText || '' });
+    } catch (err) {
+      state.lastError = String(err?.message || err);
+      updateBadge();
+    }
+  });
+}
 
 const initPromise = loadState().then(() => {
   chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });
+  registerContextMenus();
   updateBadge();
   if (state.paired) {
     connectWs();

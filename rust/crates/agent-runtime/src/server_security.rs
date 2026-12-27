@@ -13,7 +13,9 @@ use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 fn is_browser_ext_client_path(path: &str) -> bool {
     matches!(
         path,
-        "/api/local/browser-ext/pair" | "/api/local/browser-ext/ws"
+        "/api/local/browser-ext/pair"
+            | "/api/local/browser-ext/ws"
+            | "/api/local/browser-ext/clip"
     )
 }
 
@@ -184,6 +186,7 @@ mod tests {
         assert_eq!(blocked_exec.status(), axum::http::StatusCode::FORBIDDEN);
 
         let pair_bad_code = app
+            .clone()
             .oneshot(
                 axum::http::Request::builder()
                     .method(Method::POST)
@@ -205,5 +208,21 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some(ext_origin)
         );
+
+        let clip_unauth = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/local/browser-ext/clip")
+                    .header("origin", ext_origin)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        r#"{"op":"summarize","url":"https://example.com","title":"Ex"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(clip_unauth.status(), axum::http::StatusCode::UNAUTHORIZED);
     }
 }

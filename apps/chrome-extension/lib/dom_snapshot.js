@@ -555,3 +555,33 @@ export function ensurePageObserver() {
   window.__mateoneObsV1 = store;
   return { ok: true, alreadyInstalled: false };
 }
+
+export function mountAutomationIndicator() {
+  const HOST_ID = 'mateone-automation-pill-host';
+  if (document.getElementById(HOST_ID)) return { ok: true, mounted: true };
+  const host = document.createElement('div');
+  host.id = HOST_ID;
+  host.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483647;pointer-events:auto;';
+  const shadow = host.attachShadow({ mode: 'closed' });
+  const isZh = (navigator.language || '').toLowerCase().startsWith('zh');
+  const pill = document.createElement('button');
+  pill.type = 'button';
+  pill.textContent = isZh ? '● MateOne 自动化运行中（点击隐藏）' : '● MateOne automation active (click to hide)';
+  pill.style.cssText = [
+    'all:initial',
+    'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif',
+    'font-size:11px',
+    'font-weight:600',
+    'color:#ecfdf5',
+    'background:rgba(15,23,42,0.88)',
+    'border:1px solid rgba(16,185,129,0.55)',
+    'border-radius:999px',
+    'padding:5px 10px',
+    'cursor:pointer',
+    'box-shadow:0 4px 14px rgba(0,0,0,0.22)',
+  ].join(';');
+  pill.addEventListener('click', () => host.remove());
+  shadow.appendChild(pill);
+  (document.documentElement || document.body)?.appendChild(host);
+  return { ok: true, mounted: true };
+}

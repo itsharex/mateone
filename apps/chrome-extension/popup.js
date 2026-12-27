@@ -15,6 +15,9 @@ const copy = isZh
       tabsLabel: '受控标签页',
       pauseBtn: '暂停 Agent 控制',
       resumeBtn: '恢复 Agent 控制',
+      clipBtn: '剪藏当前页到 MateOne',
+      clipping: '正在发送…',
+      clippedOk: '已发送到 MateOne 设置 → 自动操作',
       reconnectBtn: '重新连接',
       unpairBtn: '断开配对',
       footer: '新页面将在后台独立窗口打开，不会抢占当前焦点。',
@@ -33,6 +36,9 @@ const copy = isZh
       tabsLabel: 'Managed Tabs',
       pauseBtn: 'Pause Agent Control',
       resumeBtn: 'Resume Agent Control',
+      clipBtn: 'Clip Page to MateOne',
+      clipping: 'Sending…',
+      clippedOk: 'Sent to MateOne Settings → Automation',
       reconnectBtn: 'Reconnect',
       unpairBtn: 'Unpair',
       footer: 'New pages open in a background window without stealing focus.',
@@ -47,6 +53,7 @@ function applyI18n() {
   el('pair-btn').textContent = copy.pairBtn;
   el('lbl-profile-name').textContent = copy.profileLabel;
   el('lbl-tabs').textContent = copy.tabsLabel;
+  el('clip-btn').textContent = copy.clipBtn;
   el('reconnect-btn').textContent = copy.reconnectBtn;
   el('unpair-btn').textContent = copy.unpairBtn;
   el('footer-hint').textContent = copy.footer;
@@ -119,6 +126,24 @@ el('pair-btn').addEventListener('click', async () => {
   }
   el('pair-code').value = '';
   renderState(resp.state);
+});
+
+el('clip-btn').addEventListener('click', async () => {
+  const btn = el('clip-btn');
+  btn.disabled = true;
+  btn.textContent = copy.clipping;
+  showError('');
+  const resp = await send({ type: 'clipActiveTab', op: 'summarize' });
+  btn.disabled = false;
+  if (!resp?.ok) {
+    btn.textContent = copy.clipBtn;
+    showError(resp?.error || 'Clip failed');
+    return;
+  }
+  btn.textContent = copy.clippedOk;
+  setTimeout(() => {
+    btn.textContent = copy.clipBtn;
+  }, 2200);
 });
 
 el('pause-btn').addEventListener('click', async () => {

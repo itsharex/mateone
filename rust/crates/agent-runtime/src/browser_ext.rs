@@ -33,6 +33,22 @@ const MAX_UPLOAD_FILES: usize = 10;
 const MAX_UPLOAD_FILE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_UPLOAD_BATCH_BYTES: u64 = 30 * 1024 * 1024;
 const MAX_PAIRED_CLIENTS: usize = 16;
+const MAX_CLIPS: usize = 30;
+const MAX_CLIP_SELECTION_CHARS: usize = 16_000;
+const MAX_CLIP_PAGE_TEXT_CHARS: usize = 20_000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserClipItem {
+    pub id: String,
+    pub client_id: String,
+    pub op: String,
+    pub title: String,
+    pub url: String,
+    pub selection: String,
+    pub page_text: String,
+    pub created_at: DateTime<Utc>,
+}
 
 const READ_ACTIONS: &[&str] = &[
     "tabs",
@@ -684,6 +700,7 @@ pub struct BrowserExtManager {
     pair_failures: RwLock<VecDeque<Instant>>,
     live_conns: RwLock<HashMap<String, LiveExtensionConn>>,
     pending_jobs: RwLock<HashMap<String, PendingJob>>,
+    clips: RwLock<VecDeque<BrowserClipItem>>,
 }
 
 impl BrowserExtManager {
@@ -708,7 +725,55 @@ impl BrowserExtManager {
             pair_failures: RwLock::new(VecDeque::new()),
             live_conns: RwLock::new(HashMap::new()),
             pending_jobs: RwLock::new(HashMap::new()),
+            clips: RwLock::new(VecDeque::new()),
         }
+    }
+
+    pub async fn add_clip(
+        &self,
+        client_id: &str,
+        op: &str,
+        url: &str,
+        title: &str,
+        selection: &str,
+        page_text: &str,
+    ) -> Result<BrowserClipItem, String> {
+        let policy = self.persisted.read().await.config.policy.clone();
+        validate_action_and_url("extract", Some(url), &policy)?;
+        let clean_op = match op.trim().to_ascii_lowercase().as_str() {
+            "summarize" | "explain" | "translate" | "send_to_chat" => op.trim().to_ascii_lowercase(),
+            _ => "send_to_chat".to_string(),
+        };
+        let (sel_cap, _) = truncate_chars(selection.trim(), MAX_CLIP_SELECTION_CHARS);
+        let (text_cap, _) = truncate_chars(page_text.trim(), MAX_CLIP_PAGE_TEXT_CHARS);
+        let (title_cap, _) = truncate_chars(title.trim(), 240);
+        let item = BrowserClipItem {
+            id: Uuid::new_v4().to_string(),
+            client_id: client_id.to_string(),
+            op: clean_op,
+            title: title_cap,
+            url: redact_sensitive_url(url.trim()),
+            selection: sel_cap,
+            page_text: text_cap,
+            created_at: Utc::now(),
+        };
+        let mut guard = self.clips.write().await;
+        guard.push_front(item.clone());
+        while guard.len() > MAX_CLIPS {
+            guard.pop_back();
+        }
+        Ok(item)
+    }
+
+    pub async fn list_clips(&self) -> Vec<BrowserClipItem> {
+        self.clips.read().await.iter().cloned().collect()
+    }
+
+    pub async fn delete_clip(&self, id: &str) -> bool {
+        let mut guard = self.clips.write().await;
+        let before = guard.len();
+        guard.retain(|c| c.id != id);
+        guard.len() != before
     }
 
     fn save_snapshot(&self, snapshot: &PersistedState) {
@@ -1738,6 +1803,37 @@ mod tests {
         assert_eq!(san["truncated"], true);
         assert_eq!(san["requests"].as_array().unwrap().len(), 200);
         assert_eq!(san["requests"][0]["url"], "https://api.example.com/0?token=[REDACTED]");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn clip_ring_buffer_redacts_url_and_caps_at_thirty() {
+        let (mgr, dir) = make_browser_ext_manager_for_test();
+        assert!(mgr
+            .add_clip("c1", "summarize", "file:///etc/passwd", "Bad", "", "")
+            .await
+            .is_err());
+
+        for i in 0..35 {
+            let clip = mgr
+                .add_clip(
+                    "c1",
+                    "summarize",
+                    &format!("https://example.com/p/{i}?token=sec{i}"),
+                    &format!("Page {i}"),
+                    "hello",
+                    "body",
+                )
+                .await
+                .unwrap();
+            assert!(clip.url.contains("token=[REDACTED]"));
+        }
+        let all = mgr.list_clips().await;
+        assert_eq!(all.len(), MAX_CLIPS);
+        assert_eq!(all[0].title, "Page 34");
+        assert!(mgr.delete_clip(&all[0].id).await);
+        assert_eq!(mgr.list_clips().await.len(), MAX_CLIPS - 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -80,6 +80,29 @@ interface TestedTabPreview {
   owner?: string;
 }
 
+export interface BrowserClipItemDto {
+  id: string;
+  clientId: string;
+  op: string;
+  title: string;
+  url: string;
+  selection: string;
+  pageText: string;
+  createdAt: string;
+}
+
+export function formatClipPrompt(clip: BrowserClipItemDto): string {
+  const header = clip.title ? `${clip.title}\n${clip.url}` : clip.url;
+  const body = clip.selection?.trim() || clip.pageText?.trim() || '';
+  return body ? `${header}\n\n${body}` : header;
+}
+
+export function formatHeartbeatAge(ms?: number | null): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 export function SettingsBrowserAutomationSection() {
   const { t } = useI18n();
   const [status, setStatus] = useState<BrowserExtStatusDto | null>(null);
@@ -93,6 +116,21 @@ export function SettingsBrowserAutomationSection() {
   const [interactBlockDraft, setInteractBlockDraft] = useState('');
   const [readBlockDraft, setReadBlockDraft] = useState('');
   const [testedTabs, setTestedTabs] = useState<TestedTabPreview[] | null>(null);
+  const [clips, setClips] = useState<BrowserClipItemDto[]>([]);
+  const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
+
+  const loadClips = useCallback(async () => {
+    try {
+      const resp = await fetch(buildBrowserExtApiUrl('/api/local/browser-ext/clips'));
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { ok?: boolean; clips?: BrowserClipItemDto[] };
+      if (data.ok && Array.isArray(data.clips)) {
+        setClips(data.clips);
+      }
+    } catch {
+      // Ignore optional clip polling errors
+    }
+  }, []);
 
   const loadStatus = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -117,7 +155,8 @@ export function SettingsBrowserAutomationSection() {
 
   useEffect(() => {
     void loadStatus(false);
-  }, [loadStatus]);
+    void loadClips();
+  }, [loadStatus, loadClips]);
 
   // Gently poll while waiting for the user to pair Chrome/Edge extension
   useEffect(() => {
@@ -246,6 +285,30 @@ export function SettingsBrowserAutomationSection() {
     },
     [loadStatus],
   );
+
+  const handleDeleteClip = useCallback(
+    async (id: string) => {
+      try {
+        await fetch(buildBrowserExtApiUrl(`/api/local/browser-ext/clips/${encodeURIComponent(id)}`), {
+          method: 'DELETE',
+        });
+        setClips((prev) => prev.filter((c) => c.id !== id));
+      } catch {
+        // Ignore delete error
+      }
+    },
+    [],
+  );
+
+  const handleCopyClip = useCallback(async (clip: BrowserClipItemDto) => {
+    try {
+      await navigator.clipboard.writeText(formatClipPrompt(clip));
+      setCopiedClipId(clip.id);
+      window.setTimeout(() => setCopiedClipId(null), 1600);
+    } catch {
+      // Ignore clipboard failure
+    }
+  }, []);
 
   const handleSavePolicy = useCallback(async () => {
     if (!status) return;
@@ -489,6 +552,11 @@ export function SettingsBrowserAutomationSection() {
                               : t('settings.browserAutomation.offline'),
                             tabs: client.agentTabCount,
                           })}
+                          {client.connected && client.lastHeartbeatAgeMs != null && (
+                            <span className="ml-2 font-mono text-[10px] opacity-80">
+                              · {formatHeartbeatAge(client.lastHeartbeatAgeMs)}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <UiButton
@@ -524,9 +592,86 @@ export function SettingsBrowserAutomationSection() {
                 )}
               </div>
             )}
+
+            {/* Compact capability badges */}
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {[
+                'settings.browserAutomation.capNoDebugger',
+                'settings.browserAutomation.capBackgroundWin',
+                'settings.browserAutomation.capSnapshot',
+                'settings.browserAutomation.capWaits',
+                'settings.browserAutomation.capUpload',
+                'settings.browserAutomation.capObservability',
+              ].map((key) => (
+                <span
+                  key={key}
+                  className="rounded-full border px-2 py-0.5 text-[10px]"
+                  style={{
+                    borderColor: 'var(--mo-border-default)',
+                    color: 'var(--mo-fg-muted)',
+                    backgroundColor: 'var(--mo-bg-elevated)',
+                  }}
+                >
+                  {t(key)}
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Recent webpage clips from Chrome/Edge context menu or popup */}
+      {clips.length > 0 && (
+        <div
+          className="space-y-2 rounded-xl border p-4"
+          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+              {t('settings.browserAutomation.clipsTitle', { count: clips.length })}
+            </div>
+            <UiButton variant="secondary" size="sm" onClick={() => void loadClips()}>
+              <RefreshCw className="h-3 w-3" />
+              <span>{t('settings.browserAutomation.refreshClipsBtn')}</span>
+            </UiButton>
+          </div>
+          <div className="space-y-1.5">
+            {clips.slice(0, 6).map((clip) => (
+              <div
+                key={clip.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
+                    {clip.title || clip.url}
+                  </div>
+                  <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    {clip.url}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <UiButton variant="secondary" size="sm" onClick={() => void handleCopyClip(clip)}>
+                    {copiedClipId === clip.id ? (
+                      <Check className="h-3 w-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>
+                      {copiedClipId === clip.id
+                        ? t('settings.browserAutomation.copied')
+                        : t('settings.browserAutomation.copyClipBtn')}
+                    </span>
+                  </UiButton>
+                  <UiButton variant="secondary" size="sm" onClick={() => void handleDeleteClip(clip.id)}>
+                    <Trash2 className="h-3 w-3 text-red-500" />
+                  </UiButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Domain Policy */}
       <div className="space-y-2">

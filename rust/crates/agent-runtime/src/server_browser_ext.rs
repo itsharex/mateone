@@ -36,6 +36,9 @@ pub fn browser_ext_routes() -> Router<RuntimeAppState> {
         )
         .route("/api/local/browser-ext/ws", get(ws_upgrade))
         .route("/api/local/browser-ext/actions", post(dispatch_action))
+        .route("/api/local/browser-ext/clip", post(submit_clip))
+        .route("/api/local/browser-ext/clips", get(list_clips))
+        .route("/api/local/browser-ext/clips/{id}", delete(delete_clip))
         .route("/api/local/browser-ext/open-dir", post(open_extension_dir))
         .route(
             "/api/local/browser-ext/download.zip",
@@ -478,6 +481,84 @@ async fn dispatch_action(
                 })),
             )
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClipRequest {
+    #[serde(default)]
+    op: String,
+    url: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    selection: String,
+    #[serde(default)]
+    page_text: String,
+}
+
+async fn submit_clip(
+    State(state): State<RuntimeAppState>,
+    headers: HeaderMap,
+    Json(req): Json<ClipRequest>,
+) -> impl IntoResponse {
+    let client_id = headers
+        .get("x-mateone-client-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim();
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
+        .unwrap_or("")
+        .trim();
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+
+    if client_id.is_empty() || token.is_empty() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "ok": false, "error": "UNAUTHORIZED", "message": "Missing paired browser credentials." })),
+        );
+    }
+
+    if let Err(msg) = state.browser_ext.authenticate_ws(client_id, token, origin).await {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "ok": false, "error": "UNAUTHORIZED", "message": msg })),
+        );
+    }
+
+    match state
+        .browser_ext
+        .add_clip(client_id, &req.op, &req.url, &req.title, &req.selection, &req.page_text)
+        .await
+    {
+        Ok(item) => (StatusCode::OK, Json(json!({ "ok": true, "clip": item }))),
+        Err(err) => (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "POLICY_DENIED", "message": err })),
+        ),
+    }
+}
+
+async fn list_clips(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    Json(json!({ "ok": true, "clips": state.browser_ext.list_clips().await }))
+}
+
+async fn delete_clip(
+    State(state): State<RuntimeAppState>,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    let removed = state.browser_ext.delete_clip(&id).await;
+    if removed {
+        (StatusCode::OK, Json(json!({ "ok": true, "id": id })))
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "NOT_FOUND", "message": "Clip not found." })),
+        )
     }
 }
 
