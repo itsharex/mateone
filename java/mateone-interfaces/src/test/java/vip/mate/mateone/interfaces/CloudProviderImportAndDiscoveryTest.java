@@ -52,6 +52,9 @@ class CloudProviderImportAndDiscoveryTest {
     @Autowired
     private ModelUpstreamChannelRepository channelRepo;
 
+    @Autowired
+    private SaasBillingApplicationService billingService;
+
     @BeforeAll
     static void startMockUpstream() throws IOException {
         mockUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -551,5 +554,75 @@ class CloudProviderImportAndDiscoveryTest {
             }
         }
         assertThat(foundChannelConfigured).isTrue();
+    }
+
+    @Test
+    void resolveManagedModelForInvocationHonorsUpstreamChannelsAliasesAndKeylessLocal() throws Exception {
+        String adminToken = getOrRegisterAdminToken();
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String aliasId = "alias-glm-" + suffix;
+        String localId = "local-magpie-" + suffix;
+
+        // 1. Model with blank direct key backed by enabled channel with alias upstreamModelId
+        mockMvc.perform(post("/api/v1/billing/managed-models")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "modelId": "%s",
+                                  "displayName": "Alias GLM",
+                                  "vendor": "zhipu",
+                                  "protocolType": "openai-chat",
+                                  "upstreamBaseUrl": "https://open.bigmodel.cn/api/paas/v4",
+                                  "enabled": true,
+                                  "sortOrder": 100
+                                }
+                                """.formatted(aliasId)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/billing/channels")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "modelId": "%s",
+                                  "channelName": "GLM Coding Primary",
+                                  "vendor": "zhipu",
+                                  "protocolType": "openai-chat",
+                                  "upstreamBaseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+                                  "upstreamModelId": "glm-4.7",
+                                  "apiKey": "test-channel-alias-key",
+                                  "priority": 10,
+                                  "weight": 100,
+                                  "enabled": true
+                                }
+                                """.formatted(aliasId)))
+                .andExpect(status().isOk());
+
+        var resolvedAlias = billingService.resolveManagedModelForInvocation(aliasId);
+        assertThat(resolvedAlias.configured()).isTrue();
+        assertThat(resolvedAlias.modelId()).isEqualTo(aliasId);
+        assertThat(resolvedAlias.upstreamModelId()).isEqualTo("glm-4.7");
+        assertThat(resolvedAlias.baseUrl()).isEqualTo("https://open.bigmodel.cn/api/coding/paas/v4");
+        assertThat(resolvedAlias.apiKey()).isEqualTo("test-channel-alias-key");
+
+        // 2. Keyless local Magpie endpoint resolves configured=true
+        mockMvc.perform(post("/api/v1/billing/managed-models")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "modelId": "%s",
+                                  "displayName": "Local Magpie",
+                                  "vendor": "magpie",
+                                  "protocolType": "openai-chat",
+                                  "upstreamBaseUrl": "http://host.docker.internal:3425/v1",
+                                  "enabled": true,
+                                  "sortOrder": 100
+                                }
+                                """.formatted(localId)))
+                .andExpect(status().isOk());
+        var resolvedLocal = billingService.resolveManagedModelForInvocation(localId);
+        assertThat(resolvedLocal.configured()).isTrue();
+        assertThat(resolvedLocal.upstreamModelId()).isEqualTo(localId);
     }
 }

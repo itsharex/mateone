@@ -9,7 +9,8 @@ import {
   type LocalCliHarnessInfo,
 } from '../../lib/localRuntime';
 import { getLocalCustomProviderRuntime, shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
-import type { LocalCliPeerPref } from '../models/modelPrefs';
+import { PREF_EFFORT_KEY, readJsonMap, type LocalCliPeerPref } from '../models/modelPrefs';
+import { readEffortStorageMap } from './ComposerEffortControl';
 import { ProviderLogo, resolveCliBrandKey } from '../models/ProviderLogo';
 import {
   parseModelsJsonArray,
@@ -201,9 +202,46 @@ export function buildModelSourceOptions(params: {
   const freeGroup = translate(effLocale, 'ws.route.localFreeGroup');
   const customGroup = translate(effLocale, 'ws.route.customProvidersGroup');
   const selectedGroup = translate(effLocale, 'ws.route.selectedModelGroup');
+  const effortStorage = readEffortStorageMap();
+  const modelEffortMap = readJsonMap<Record<string, string>>(PREF_EFFORT_KEY, {});
+  const isZhLocale = effLocale.toLowerCase().startsWith('zh');
+  const formatEffortBadge = (raw?: string | null): string | undefined => {
+    const v = (raw || '').trim().toLowerCase();
+    if (!v || v === 'auto') return undefined;
+    if (v === 'low' || v === 'minimal') return isZhLocale ? '低' : 'Low';
+    if (v === 'medium') return isZhLocale ? '中' : 'Med';
+    if (v === 'high') return isZhLocale ? '高' : 'High';
+    if (v === 'xhigh' || v === 'max') return isZhLocale ? '极高' : 'Max';
+    return undefined;
+  };
+  const resolveEffortLabel = (
+    selectionVal: string,
+    prefKey: string | undefined,
+    supportsThinking?: boolean,
+  ): string | undefined => {
+    const fromComposer = effortStorage[selectionVal];
+    if (fromComposer && fromComposer !== 'auto') return formatEffortBadge(fromComposer);
+    if (prefKey && modelEffortMap[prefKey]) return formatEffortBadge(modelEffortMap[prefKey]);
+    if (supportsThinking) return formatEffortBadge('high');
+    return undefined;
+  };
+  const cloudQuotaPct = wallet
+    ? wallet.monthlyGrantUsdMicros > 0
+      ? Math.min(100, Math.max(0, Math.round((wallet.balanceUsdMicros / wallet.monthlyGrantUsdMicros) * 100)))
+      : wallet.balanceUsdMicros > 0
+        ? 100
+        : 0
+    : undefined;
+
   const opts: UiSelectOption[] = [
     ...cloudModels
-      .filter((cm) => cm.enabled !== false && cm.configured === true)
+      .filter(
+        (cm) =>
+          cm.enabled !== false &&
+          cm.configured === true &&
+          !hiddenModelMap[`mateone-personal::${cm.modelId}`] &&
+          !hiddenModelMap[`cloud::${cm.modelId}`],
+      )
       .map((cm): UiSelectOption => {
         const cleanLabel = formatModelShort(cm.displayName || cm.modelId, effLocale);
         const brandKey = inferModelBrandKey(cm.modelId, cleanLabel, cm.vendor, 'cloud');
@@ -212,13 +250,16 @@ export function buildModelSourceOptions(params: {
           cm.outputCostPerMtokMicros / 1_000_000,
           false,
         );
+        const selVal = `cloud::${cm.modelId}`;
         return {
-          value: `cloud::${cm.modelId}`,
+          value: selVal,
           label: cleanLabel,
           sublabel: cm.modelId !== cleanLabel ? cm.modelId : undefined,
           description: t('modelPicker.railCloud'),
-          badge: cm.supportsThinking ? 'Thinking' : undefined,
           priceTier: tier ?? undefined,
+          engineBadge: 'cloud',
+          effortLabel: resolveEffortLabel(selVal, `mateone-personal::${cm.modelId}`, cm.supportsThinking),
+          railQuotaPct: cloudQuotaPct,
           brandKey,
           brandLabel: formatBrandDisplayLabel(brandKey),
           icon: createElement(ProviderLogo, {
@@ -255,13 +296,15 @@ export function buildModelSourceOptions(params: {
             false,
           );
           const brandKey = inferModelBrandKey(m.id, rawClean, m.ownedBy, 'magpie');
+          const selVal = buildStableLocalModelSelection(m);
           return {
-            value: buildStableLocalModelSelection(m),
+            value: selVal,
             label: cleanLabel,
             sublabel: m.id !== cleanLabel ? m.id : undefined,
             description: supplierText || 'Magpie',
-            badge: execTarget?.engineLabel ?? 'Magpie Bridge',
             priceTier: tier ?? undefined,
+            engineBadge: execTarget?.mode === 'cli' ? 'cli' : 'magpie',
+            effortLabel: resolveEffortLabel(selVal, `${m.runtime}::${m.id}`, Boolean(m.supportedEfforts?.length)),
             brandKey,
             brandLabel: formatBrandDisplayLabel(brandKey),
             icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
@@ -287,13 +330,15 @@ export function buildModelSourceOptions(params: {
                   ? 'llama.cpp'
                   : m.runtime;
           const brandKey = inferModelBrandKey(m.id, m.displayName, m.ownedBy, m.runtime);
+          const selVal = buildStableLocalModelSelection(m);
           return {
-            value: buildStableLocalModelSelection(m),
+            value: selVal,
             label: cleanLabel,
             sublabel: m.id !== cleanLabel ? m.id : undefined,
             description: translate(effLocale, 'ws.route.localReady'),
-            badge: runtimeLabel,
             priceTier: 'Free',
+            engineBadge: 'local',
+            effortLabel: resolveEffortLabel(selVal, `${m.runtime}::${m.id}`, Boolean(m.supportedEfforts?.length)),
             brandKey,
             brandLabel: formatBrandDisplayLabel(brandKey),
             icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
@@ -359,13 +404,15 @@ export function buildModelSourceOptions(params: {
                 false,
               );
               const brandKey = inferModelBrandKey(mid, rawClean, dm.ownedBy, p.name);
+              const selVal = `custom::${p.id}::${mid}`;
               return {
-                value: `custom::${p.id}::${mid}`,
+                value: selVal,
                 label: cleanLabel,
                 sublabel: mid !== cleanLabel ? mid : undefined,
                 description: supplierText ? `${p.name} · ${supplierText}` : p.name,
-                badge: execTarget?.engineLabel ?? (p.protocolType || undefined),
                 priceTier: tier ?? undefined,
+                engineBadge: execTarget?.mode === 'cli' ? 'cli' : 'custom',
+                effortLabel: resolveEffortLabel(selVal, `${p.id}::${mid}`, Boolean(dm.supportedEfforts?.length)),
                 brandKey,
                 brandLabel: formatBrandDisplayLabel(brandKey),
                 icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
@@ -378,12 +425,14 @@ export function buildModelSourceOptions(params: {
             }
             const cleanLabel = formatModelShort(mid, effLocale);
             const brandKey = inferModelBrandKey(mid, cleanLabel, p.name, p.name);
+            const selVal = `custom::${p.id}::${mid}`;
             return {
-              value: `custom::${p.id}::${mid}`,
+              value: selVal,
               label: cleanLabel,
               sublabel: mid !== cleanLabel ? mid : undefined,
               description: p.name,
-              badge: p.protocolType || undefined,
+              engineBadge: 'custom',
+              effortLabel: resolveEffortLabel(selVal, `${p.id}::${mid}`, false),
               brandKey,
               brandLabel: formatBrandDisplayLabel(brandKey),
               icon: createElement(ProviderLogo, { brand: brandKey, label: cleanLabel, size: 15 }),
@@ -431,6 +480,7 @@ export function buildModelSourceOptions(params: {
           value: `cli::${h.kind}`,
           label: cliLabel,
           description: [regionTag, `${modelPart}${statusPart}`].filter(Boolean).join(' · '),
+          engineBadge: 'cli',
           icon: createElement(ProviderLogo, {
             brand: cliBrand,
             label: cliLabel,

@@ -12,7 +12,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/enterpriseEventStream';
 import { shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
+import { compareModelNames, readFavoriteModels, toggleFavoriteModel } from '../workspace/modelPickerState';
 import {
   discoverLocalModelsDualPlane,
   probeLocalServices,
@@ -217,6 +219,17 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
 
   useEffect(() => {
     void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const onEnterpriseEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<EnterpriseRealtimeEvent>).detail;
+      if (detail?.topic === 'enterprise.models.updated') {
+        void loadAll();
+      }
+    };
+    window.addEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
+    return () => window.removeEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
   }, [loadAll]);
 
   const favoriteSet = useMemo(() => {
@@ -586,7 +599,12 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     return Array.from(buckets.entries()).map(([groupKey, items]) => ({
       groupKey,
       title: groupKey,
-      items,
+      items: [...items].sort((a, b) =>
+        compareModelNames(
+          { id: a.effective.id, name: a.effective.displayName },
+          { id: b.effective.id, name: b.effective.displayName },
+        ),
+      ),
     }));
   }, [filteredModels, groupMode, selectedEntry?.title]);
 
@@ -607,6 +625,20 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     setStatusMessage(null);
     const t0 = performance.now();
     try {
+      if (entry.key === 'mateone-personal') {
+        const fresh = await apiRequest<ManagedCloudModelView[]>(
+          '/api/v1/billing/managed-models?onlyConfigured=true',
+        );
+        const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+        setManagedModels(fresh);
+        const ready = fresh.filter((m) => m.enabled && m.configured);
+        setStatusMessage(
+          ready.length > 0
+            ? `${entry.title}: ${t('models.probeReachable')} · ${ready.length} ${t('models.modelsUnit')} · ${latencyMs} ms`
+            : `${entry.title}: ${t('models.probeUnreachable')} · 0 ${t('models.modelsUnit')} · ${latencyMs} ms`,
+        );
+        return;
+      }
       const { result: res } = await probeProviderDualPlane({
         providerId: entry.custom?.id,
         baseUrl: entry.baseUrl,
@@ -674,6 +706,20 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
         body: JSON.stringify({ providerId, modelId }),
       });
     }
+    const pickerKey =
+      providerId === 'mateone-personal'
+        ? `cloud::${modelId}`
+        : selectedEntry?.custom?.id === providerId
+          ? `custom::${providerId}::${modelId}`
+          : null;
+    if (pickerKey) {
+      const currentFavs = readFavoriteModels();
+      const shouldExist = !isFav;
+      if (currentFavs.includes(pickerKey) !== shouldExist) {
+        toggleFavoriteModel(pickerKey);
+      }
+    }
+    window.dispatchEvent(new CustomEvent('mateone:model-prefs-updated'));
     await loadAll();
   };
 
@@ -687,6 +733,7 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     }
     setHiddenMap(updated);
     writeJsonMap(PREF_HIDDEN_KEY, updated);
+    window.dispatchEvent(new CustomEvent('mateone:model-prefs-updated'));
   };
 
   const handleBulkVisibility = (mode: 'show' | 'hide' | 'reset') => {
@@ -702,6 +749,7 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     }
     setHiddenMap(updated);
     writeJsonMap(PREF_HIDDEN_KEY, updated);
+    window.dispatchEvent(new CustomEvent('mateone:model-prefs-updated'));
     setManageOpen(false);
   };
 
@@ -714,6 +762,7 @@ export function ModelsView({ onOpenSession }: { onOpenSession?: (sessionId: stri
     const updated = { ...effortMap, [composite]: next };
     setEffortMap(updated);
     writeJsonMap(PREF_EFFORT_KEY, updated);
+    window.dispatchEvent(new CustomEvent('mateone:model-prefs-updated'));
   };
 
   const handleSaveModelOverride = (

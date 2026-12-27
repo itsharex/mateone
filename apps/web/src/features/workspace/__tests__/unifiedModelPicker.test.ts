@@ -7,6 +7,7 @@ import {
   classifyModelOption,
   compareModelNames,
   extractBrandTabsForOptions,
+  matchesRailFilter,
   readFavoriteModels,
   readRecentModels,
   recordRecentModel,
@@ -390,5 +391,90 @@ describe('modelPickerState', () => {
     expect(ollamaIdx).toBeLessThan(cliIdx);
     expect(cliIdx).toBeLessThan(autoIdx);
     expect(autoIdx).toBeLessThan(noneIdx);
+  });
+
+  it('supports grouped CLI rail mode, matchesRailFilter, cloud hiding, effort badge, and quota bar', () => {
+    const grouped = buildModelPickerRailItems(
+      [
+        {
+          value: 'cloud::deepseek-flash',
+          label: 'DeepSeek Flash',
+          railKey: 'cloud',
+          railLabel: 'Cloud',
+          railBrand: 'mateone',
+          railKind: 'provider',
+          railQuotaPct: 80,
+        },
+        { value: 'cli::claude-code', label: 'Claude Code' },
+        { value: 'cli::codex', label: 'Codex' },
+      ],
+      { all: 'All', cloud: 'Cloud', magpie: 'Magpie', local: 'Local', custom: 'Custom', cli: 'CLI' },
+      { groupClis: true },
+    );
+    expect(grouped.map((g) => g.id)).toEqual(['all', 'cloud', 'cli']);
+    expect(grouped[1]).toMatchObject({ id: 'cloud', quotaPct: 80 });
+    expect(grouped[2]).toMatchObject({ id: 'cli', kind: 'cli', count: 2 });
+    expect(matchesRailFilter({ value: 'cli::codex', label: 'Codex' }, 'cli')).toBe(true);
+    expect(matchesRailFilter({ value: 'cloud::deepseek-flash', label: 'DS' }, 'cli')).toBe(false);
+
+    const opts = buildModelSourceOptions({
+      t: (k) => k,
+      locale: 'zh-CN',
+      cloudModels: [
+        {
+          id: 'mcm_1',
+          modelId: 'deepseek-r1',
+          displayName: 'DeepSeek R1',
+          vendor: 'deepseek',
+          protocolType: 'openai-chat',
+          upstreamBaseUrl: 'https://api.deepseek.com/v1',
+          configured: true,
+          inputCostPerMtokMicros: 550_000,
+          outputCostPerMtokMicros: 2_190_000,
+          contextWindow: 128_000,
+          supportsThinking: true,
+          supportsVision: false,
+          enabled: true,
+          sortOrder: 10,
+        },
+        {
+          id: 'mcm_2',
+          modelId: 'hidden-cloud',
+          displayName: 'Hidden Cloud',
+          vendor: 'openai',
+          protocolType: 'openai-responses',
+          upstreamBaseUrl: 'https://api.openai.com/v1',
+          configured: true,
+          inputCostPerMtokMicros: 2_500_000,
+          outputCostPerMtokMicros: 15_000_000,
+          contextWindow: 272_000,
+          supportsThinking: true,
+          supportsVision: true,
+          enabled: true,
+          sortOrder: 20,
+        },
+      ],
+      wallet: {
+        accountId: 'acc_1',
+        planTier: 'starter',
+        balanceUsdMicros: 4_000_000,
+        monthlyGrantUsdMicros: 5_000_000,
+        totalSpentUsdMicros: 1_000_000,
+        totalRechargedUsdMicros: 0,
+        updatedAt: 0,
+      },
+      cliHarnesses: [],
+      cliPrefsMap: {},
+      localModels: [],
+      hiddenModelMap: { 'mateone-personal::hidden-cloud': true },
+      providers: [],
+    });
+
+    expect(opts.map((o) => o.value)).toContain('cloud::deepseek-r1');
+    expect(opts.map((o) => o.value)).not.toContain('cloud::hidden-cloud');
+    const r1 = opts.find((o) => o.value === 'cloud::deepseek-r1');
+    expect(r1?.engineBadge).toBe('cloud');
+    expect(r1?.effortLabel).toBe('高');
+    expect(r1?.railQuotaPct).toBe(80);
   });
 });

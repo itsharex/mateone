@@ -127,6 +127,7 @@ public class SaasBillingApplicationService {
 
     public record ResolvedManagedUpstream(
             String modelId,
+            String upstreamModelId,
             String protocolType,
             String baseUrl,
             String apiKey,
@@ -134,6 +135,17 @@ public class SaasBillingApplicationService {
             long inputCostPerMtokMicros,
             long outputCostPerMtokMicros
     ) {
+        public ResolvedManagedUpstream(
+                String modelId,
+                String protocolType,
+                String baseUrl,
+                String apiKey,
+                boolean configured,
+                long inputCostPerMtokMicros,
+                long outputCostPerMtokMicros
+        ) {
+            this(modelId, modelId, protocolType, baseUrl, apiKey, configured, inputCostPerMtokMicros, outputCostPerMtokMicros);
+        }
     }
 
     public record DebitOutcome(
@@ -981,7 +993,8 @@ public class SaasBillingApplicationService {
     public ResolvedManagedUpstream resolveManagedModelForInvocation(String requestedModelId) {
         List<ManagedCloudModel> enabledModels = billingRepo.findAllManagedModels().stream()
                 .filter(ManagedCloudModel::enabled)
-                .sorted(Comparator.comparingInt(ManagedCloudModel::sortOrder))
+                .sorted(Comparator.comparingInt(ManagedCloudModel::sortOrder)
+                        .thenComparing(ManagedCloudModel::modelId))
                 .toList();
         if (enabledModels.isEmpty()) {
             throw new DomainException(
@@ -990,6 +1003,7 @@ public class SaasBillingApplicationService {
                     "No managed cloud models are currently enabled on Boot"
             );
         }
+        long now = Instant.now().toEpochMilli();
         ManagedCloudModel chosen = null;
         if (requestedModelId != null && !requestedModelId.isBlank()) {
             String target = requestedModelId.trim();
@@ -1000,26 +1014,65 @@ public class SaasBillingApplicationService {
         }
         if (chosen == null) {
             chosen = enabledModels.stream()
-                    .filter(m -> m.apiKeyEncrypted() != null && !m.apiKeyEncrypted().isBlank())
+                    .filter(m -> resolvePreferredConfiguredChannel(m.modelId(), now) != null
+                            || (m.apiKeyEncrypted() != null && !m.apiKeyEncrypted().isBlank())
+                            || isKeylessLocalEndpoint(m.upstreamBaseUrl()))
                     .findFirst()
                     .orElse(enabledModels.get(0));
         }
 
-        String decryptedKey = "";
-        boolean configured = chosen.apiKeyEncrypted() != null && !chosen.apiKeyEncrypted().isBlank();
-        if (configured) {
-            decryptedKey = secretVault.decrypt(chosen.apiKeyEncrypted());
-            configured = decryptedKey != null && !decryptedKey.isBlank();
+        ModelUpstreamChannel channel = resolvePreferredConfiguredChannel(chosen.modelId(), now);
+        if (channel != null) {
+            String chKey = decryptSafe(channel.apiKeyEncrypted());
+            String chUpstreamModel = (channel.upstreamModelId() != null && !channel.upstreamModelId().isBlank())
+                    ? channel.upstreamModelId().trim()
+                    : chosen.modelId();
+            return new ResolvedManagedUpstream(
+                    chosen.modelId(),
+                    chUpstreamModel,
+                    channel.protocolType(),
+                    channel.upstreamBaseUrl(),
+                    chKey,
+                    true,
+                    chosen.inputCostPerMtokMicros(),
+                    chosen.outputCostPerMtokMicros()
+            );
         }
+
+        String decryptedKey = decryptSafe(chosen.apiKeyEncrypted());
+        boolean configured = !decryptedKey.isBlank() || isKeylessLocalEndpoint(chosen.upstreamBaseUrl());
         return new ResolvedManagedUpstream(
+                chosen.modelId(),
                 chosen.modelId(),
                 chosen.protocolType(),
                 chosen.upstreamBaseUrl(),
-                decryptedKey != null ? decryptedKey : "",
+                decryptedKey,
                 configured,
                 chosen.inputCostPerMtokMicros(),
                 chosen.outputCostPerMtokMicros()
         );
+    }
+
+    private ModelUpstreamChannel resolvePreferredConfiguredChannel(String modelId, long now) {
+        if (channelRepo == null || modelId == null || modelId.isBlank()) {
+            return null;
+        }
+        List<ModelUpstreamChannel> configuredChannels = channelRepo.findByModelId(modelId.trim()).stream()
+                .filter(ModelUpstreamChannel::enabled)
+                .filter(ch -> (ch.apiKeyEncrypted() != null && !ch.apiKeyEncrypted().isBlank())
+                        || isKeylessLocalEndpoint(ch.upstreamBaseUrl()))
+                .toList();
+        if (configuredChannels.isEmpty()) {
+            return null;
+        }
+        return configuredChannels.stream()
+                .filter(ch -> ch.cooldownUntil() <= now)
+                .min(Comparator.comparingInt(ModelUpstreamChannel::priority)
+                        .thenComparing(Comparator.comparingInt(ModelUpstreamChannel::weight).reversed()))
+                .orElseGet(() -> configuredChannels.stream()
+                        .min(Comparator.comparingInt(ModelUpstreamChannel::priority)
+                                .thenComparing(Comparator.comparingInt(ModelUpstreamChannel::weight).reversed()))
+                        .orElse(null));
     }
 
     public DebitOutcome recordCloudUsageAndDebit(

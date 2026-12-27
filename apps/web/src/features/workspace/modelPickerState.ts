@@ -12,6 +12,7 @@ export interface ModelPickerRailItem {
   count: number;
   routeBadge?: boolean;
   separatorBefore?: boolean;
+  quotaPct?: number;
 }
 
 export const MODEL_PICKER_FAVORITES_KEY = 'mateone.modelPicker.favorites.v1';
@@ -64,6 +65,12 @@ function formatRuntimeDisplayName(runtime: string, fallback: string): string {
   return runtime || fallback;
 }
 
+export function matchesRailFilter(opt: UiSelectOption, railId: string): boolean {
+  if (railId === 'all') return true;
+  if (railId === 'cli') return (opt.value || '').startsWith('cli::');
+  return resolveOptionRailKey(opt) === railId;
+}
+
 export function buildModelPickerRailItems(
   options: readonly UiSelectOption[],
   labels: {
@@ -72,10 +79,13 @@ export function buildModelPickerRailItems(
     magpie: string;
     local: string;
     custom: string;
+    cli?: string;
   },
+  opts?: { groupClis?: boolean },
 ): ModelPickerRailItem[] {
   const providerMap = new Map<string, ModelPickerRailItem>();
   const cliMap = new Map<string, ModelPickerRailItem>();
+  let totalClis = 0;
 
   for (const opt of options) {
     const key = resolveOptionRailKey(opt);
@@ -83,10 +93,19 @@ export function buildModelPickerRailItems(
 
     const inferredKind: 'provider' | 'cli' =
       opt.railKind ?? (key.startsWith('cli:') ? 'cli' : 'provider');
+    if (inferredKind === 'cli') {
+      totalClis += 1;
+      if (opts?.groupClis) {
+        continue;
+      }
+    }
     const targetMap = inferredKind === 'cli' ? cliMap : providerMap;
     const existing = targetMap.get(key);
     if (existing) {
       existing.count += 1;
+      if (existing.quotaPct === undefined && typeof opt.railQuotaPct === 'number') {
+        existing.quotaPct = opt.railQuotaPct;
+      }
       continue;
     }
 
@@ -124,6 +143,7 @@ export function buildModelPickerRailItems(
       brand,
       count: 1,
       ...(routeBadge ? { routeBadge: true } : {}),
+      ...(typeof opt.railQuotaPct === 'number' ? { quotaPct: opt.railQuotaPct } : {}),
     });
   }
 
@@ -137,9 +157,20 @@ export function buildModelPickerRailItems(
   providers.forEach((item, idx) => {
     out.push(idx === 0 ? { ...item, separatorBefore: true } : item);
   });
-  clis.forEach((item, idx) => {
-    out.push(idx === 0 ? { ...item, separatorBefore: true } : item);
-  });
+  if (opts?.groupClis && totalClis > 0) {
+    out.push({
+      id: 'cli',
+      kind: 'cli',
+      label: labels.cli || 'CLI',
+      brand: 'terminal',
+      count: totalClis,
+      separatorBefore: true,
+    });
+  } else {
+    clis.forEach((item, idx) => {
+      out.push(idx === 0 ? { ...item, separatorBefore: true } : item);
+    });
+  }
 
   return out;
 }

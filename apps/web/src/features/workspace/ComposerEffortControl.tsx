@@ -22,7 +22,9 @@ function isValidEffort(value: string): value is ReasoningEffortLevel {
   return (VALID_EFFORTS as ReadonlyArray<string>).includes(value);
 }
 
-function readEffortStorageMap(): Record<string, ReasoningEffortLevel> {
+export const EFFORT_PREFS_EVENT = 'mateone:effort-prefs-updated';
+
+export function readEffortStorageMap(): Record<string, ReasoningEffortLevel> {
   try {
     const raw = localStorage.getItem(EFFORT_STORAGE_KEY);
     if (!raw) return {};
@@ -48,6 +50,9 @@ function writeEffortForSelection(selection: string, effort: ReasoningEffortLevel
       map[selection] = effort;
     }
     localStorage.setItem(EFFORT_STORAGE_KEY, JSON.stringify(map));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(EFFORT_PREFS_EVENT));
+    }
   } catch {
     // ignore storage errors
   }

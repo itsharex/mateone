@@ -488,7 +488,7 @@ public class SessionApplicationService {
                     upstream.protocol(),
                     upstream.baseUrl(),
                     upstream.apiKey(),
-                    upstream.modelId(),
+                    upstream.upstreamModelId(),
                     history
             );
             LlmBridgePort.ChatCompletionResult chatRes = (onDelta != null)
@@ -595,6 +595,7 @@ public class SessionApplicationService {
             String baseUrl,
             String apiKey,
             String modelId,
+            String upstreamModelId,
             boolean cloudManaged,
             boolean configured,
             long inputCostPerMtokMicros,
@@ -618,11 +619,15 @@ public class SessionApplicationService {
         if ((SaasBillingApplicationService.CLOUD_PROVIDER_ID.equalsIgnoreCase(desiredProviderId)
                 || "mateone-personal".equalsIgnoreCase(desiredProviderId)) && saasBilling != null) {
             var managed = saasBilling.resolveManagedModelForInvocation(effectiveModel);
+            String upstreamModelId = (managed.upstreamModelId() != null && !managed.upstreamModelId().isBlank())
+                    ? managed.upstreamModelId()
+                    : managed.modelId();
             return new ResolvedUpstream(
                     managed.protocolType(),
                     managed.baseUrl(),
                     managed.apiKey(),
                     managed.modelId(),
+                    upstreamModelId,
                     true,
                     managed.configured(),
                     managed.inputCostPerMtokMicros(),
@@ -651,7 +656,7 @@ public class SessionApplicationService {
                 String model = (effectiveModel != null && !effectiveModel.isBlank())
                         ? effectiveModel
                         : firstModelFromJson(chosen.modelsJson(), "gpt-4.1");
-                return new ResolvedUpstream(chosen.protocolType(), chosen.baseUrl(), apiKey, model, false, true, 0L, 0L);
+                return new ResolvedUpstream(chosen.protocolType(), chosen.baseUrl(), apiKey, model, model, false, true, 0L, 0L);
             }
         }
 
@@ -672,7 +677,7 @@ public class SessionApplicationService {
                         baseUrl = baseUrl + "/v1";
                     }
                     String apiKey = "magpie".equalsIgnoreCase(chosen.runtime()) ? "mateone-magpie-local" : "";
-                    return new ResolvedUpstream(protocol, baseUrl, apiKey, model, false, true, 0L, 0L);
+                    return new ResolvedUpstream(protocol, baseUrl, apiKey, model, model, false, true, 0L, 0L);
                 }
             }
         }

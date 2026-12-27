@@ -19,6 +19,9 @@ export interface UiSelectOption {
   railRouteBadge?: boolean;
   brandKey?: string;
   brandLabel?: string;
+  engineBadge?: 'cli' | 'cloud' | 'magpie' | 'local' | 'custom';
+  effortLabel?: string;
+  railQuotaPct?: number;
 }
 
 export type UiSelectVariant = 'toolbar' | 'outline-pill' | 'pill' | 'field';

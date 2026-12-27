@@ -24,10 +24,10 @@ import {
   buildModelPickerRailItems,
   extractBrandTabsForOptions,
   isTrackableModelSelection,
+  matchesRailFilter,
   readFavoriteModels,
   readRecentModels,
   recordRecentModel,
-  resolveOptionRailKey,
   toggleFavoriteModel,
   type ModelPickerRailItem,
 } from './modelPickerState';
@@ -89,6 +89,9 @@ function renderRailLogo(item: ModelPickerRailItem, size = 16) {
   if (item.kind === 'all') {
     return <LayoutGrid style={{ width: size, height: size }} className="shrink-0" />;
   }
+  if (item.id === 'cli') {
+    return <Terminal style={{ width: size, height: size }} className="shrink-0" />;
+  }
   const logo = (
     <ProviderLogo brand={item.brand || item.label} label={item.label} size={size} />
   );
@@ -96,6 +99,14 @@ function renderRailLogo(item: ModelPickerRailItem, size = 16) {
     return <RouteSparkleBadge size={size}>{logo}</RouteSparkleBadge>;
   }
   return logo;
+}
+
+function renderEngineGlyph(kind?: UiSelectOption['engineBadge']) {
+  if (kind === 'cli') return <Terminal className="h-3 w-3 shrink-0 opacity-70" />;
+  if (kind === 'cloud') return <Cloud className="h-3 w-3 shrink-0 opacity-70" />;
+  if (kind === 'magpie') return <Sparkles className="h-3 w-3 shrink-0 opacity-70" />;
+  if (kind === 'local') return <Cpu className="h-3 w-3 shrink-0 opacity-70" />;
+  return null;
 }
 
 function renderOptionIcon(opt: UiSelectOption | undefined, sizeClass = 'h-3.5 w-3.5') {
@@ -180,13 +191,18 @@ export function UnifiedModelPickerPopover({
 
   const railItems = useMemo(
     () =>
-      buildModelPickerRailItems(options, {
-        all: t('modelPicker.railAll'),
-        cloud: t('modelPicker.railCloud'),
-        magpie: t('modelPicker.railMagpie'),
-        local: t('modelPicker.railLocal'),
-        custom: t('modelPicker.railCustom'),
-      }),
+      buildModelPickerRailItems(
+        options,
+        {
+          all: t('modelPicker.railAll'),
+          cloud: t('modelPicker.railCloud'),
+          magpie: t('modelPicker.railMagpie'),
+          local: t('modelPicker.railLocal'),
+          custom: t('modelPicker.railCustom'),
+          cli: t('ws.route.localCliGroup'),
+        },
+        { groupClis: true },
+      ),
     [options, t],
   );
 
@@ -204,7 +220,7 @@ export function UnifiedModelPickerPopover({
     () =>
       railId === 'all'
         ? options
-        : options.filter((opt) => resolveOptionRailKey(opt) === railId),
+        : options.filter((opt) => matchesRailFilter(opt, railId)),
     [options, railId],
   );
 
@@ -438,6 +454,11 @@ export function UnifiedModelPickerPopover({
 
   const activeRailItem =
     railItems.find((item) => item.id === railId) ?? railItems[0];
+  const showTopHeader =
+    railId === 'all' ||
+    brandTabs.length >= 2 ||
+    railOptions.length >= 8 ||
+    searchQuery.trim().length > 0;
   let runningRowIdx = 0;
   rowRefs.current = [];
 
@@ -532,6 +553,21 @@ export function UnifiedModelPickerPopover({
                         />
                       )}
                       {renderRailLogo(item, 16)}
+                      {typeof item.quotaPct === 'number' && (
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute bottom-0.5 left-1.5 right-1.5 h-[2px] overflow-hidden rounded-full"
+                          style={{ backgroundColor: 'rgba(128,128,128,0.28)' }}
+                        >
+                          <span
+                            className="block h-full rounded-full"
+                            style={{
+                              width: `${Math.max(4, Math.min(100, item.quotaPct))}%`,
+                              backgroundColor: active ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                            }}
+                          />
+                        </span>
+                      )}
                     </button>
                   </div>
                 );
@@ -540,7 +576,8 @@ export function UnifiedModelPickerPopover({
 
             {/* Right Content Pane */}
             <div className="flex min-w-0 flex-1 flex-col">
-              {/* Sub-tabs / Category Header + Search */}
+              {/* Sub-tabs / Brand Filter Bar + Search (hidden on compact single-brand sources for Cindy-style clarity) */}
+              {showTopHeader && (
               <div
                 className="shrink-0 space-y-2 border-b px-2.5 pt-2.5 pb-2"
                 style={{ borderColor: 'var(--mo-border-default)' }}
@@ -687,6 +724,7 @@ export function UnifiedModelPickerPopover({
                   )}
                 </div>
               </div>
+              )}
 
               {/* Scrollable Model List */}
               <div
@@ -747,7 +785,7 @@ export function UnifiedModelPickerPopover({
                             data-testid={`model-picker-row-${opt.value}`}
                             onMouseEnter={() => setFocusedIndex(rowIndex)}
                             onClick={() => handleSelectOption(opt)}
-                            className="group flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 transition-colors"
+                            className="group flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors"
                             style={{
                               backgroundColor: isSelected
                                 ? 'var(--mo-bg-elevated)'
@@ -761,18 +799,15 @@ export function UnifiedModelPickerPopover({
                             <div className="min-w-0 flex-1">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span
-                                  className="truncate text-[12px] font-medium"
+                                  className="truncate text-[12.5px] font-medium"
                                   style={{ color: 'var(--mo-fg-primary)' }}
                                 >
                                   {opt.label}
                                 </span>
                                 {opt.priceTier && (
                                   <span
-                                    className="shrink-0 rounded px-1 py-0.5 text-[9.5px] font-medium leading-none"
-                                    style={{
-                                      backgroundColor: 'var(--mo-pill-bg)',
-                                      color: 'var(--mo-fg-secondary)',
-                                    }}
+                                    className="shrink-0 text-[10px] font-medium leading-none tracking-tight"
+                                    style={{ color: 'var(--mo-fg-muted)' }}
                                   >
                                     {opt.priceTier}
                                   </span>
@@ -799,7 +834,18 @@ export function UnifiedModelPickerPopover({
                               )}
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-0.5">
+                            <div className="flex shrink-0 items-center gap-1">
+                              {(opt.engineBadge || opt.effortLabel) && (
+                                <span
+                                  className={`inline-flex items-center gap-0.5 text-[10.5px] whitespace-nowrap transition-opacity ${
+                                    isFocused ? 'hidden' : 'group-hover:hidden'
+                                  }`}
+                                  style={{ color: 'var(--mo-fg-muted)' }}
+                                >
+                                  {renderEngineGlyph(opt.engineBadge)}
+                                  {opt.effortLabel && <span>{opt.effortLabel}</span>}
+                                </span>
+                              )}
                               {trackable && (
                                 <button
                                   type="button"

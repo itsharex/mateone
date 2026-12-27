@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/enterpriseEventStream';
 import { apiRequest } from '../../lib/api';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { CONNECTION_CHANGED_EVENT, getConnectionConfig } from '../../lib/connection';
@@ -454,8 +455,25 @@ export function WorkspaceIdeView({
   useEffect(() => {
     void loadModelsAndPalettes();
     const syncBots = () => { void apiRequest<BotSummary[]>('/api/v1/bots').then(setBots).catch(() => {}); };
+    const syncModelPrefs = () => {
+      setHiddenModelMap(readJsonMap<Record<string, boolean>>(PREF_HIDDEN_KEY, {}));
+    };
+    const onEnterpriseEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<EnterpriseRealtimeEvent>).detail;
+      if (detail?.topic === 'enterprise.models.updated') {
+        void loadModelsAndPalettes();
+      }
+    };
     window.addEventListener('mateone:bots-updated', syncBots);
-    return () => window.removeEventListener('mateone:bots-updated', syncBots);
+    window.addEventListener('mateone:model-prefs-updated', syncModelPrefs);
+    window.addEventListener('mateone:effort-prefs-updated', syncModelPrefs);
+    window.addEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
+    return () => {
+      window.removeEventListener('mateone:bots-updated', syncBots);
+      window.removeEventListener('mateone:model-prefs-updated', syncModelPrefs);
+      window.removeEventListener('mateone:effort-prefs-updated', syncModelPrefs);
+      window.removeEventListener(ENTERPRISE_EVENT_NAME, onEnterpriseEvent);
+    };
   }, [loadModelsAndPalettes]);
 
   useEffect(() => {
@@ -575,7 +593,17 @@ export function WorkspaceIdeView({
       }),
     [localModels, providers, hiddenModelMap, cliHarnesses, cliPrefsMap],
   );
-  const effortCtrl = useReasoningEffort(modelSelection, resolveRouteForSelection(modelSelection).localModelMeta?.supportedEfforts);
+  const selectedSupportedEfforts = useMemo(() => {
+    if (modelSelection.startsWith('cloud::')) {
+      const cid = modelSelection.slice('cloud::'.length);
+      const cm = cloudModels.find((m) => m.modelId === cid);
+      if (cm?.supportsThinking) {
+        return ['low', 'medium', 'high'];
+      }
+    }
+    return resolveRouteForSelection(modelSelection).localModelMeta?.supportedEfforts;
+  }, [cloudModels, modelSelection, resolveRouteForSelection]);
+  const effortCtrl = useReasoningEffort(modelSelection, selectedSupportedEfforts);
 
   const modelSourceOptions = useMemo<UiSelectOption[]>(
     () =>
