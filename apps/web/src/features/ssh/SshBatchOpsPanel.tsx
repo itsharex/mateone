@@ -3,11 +3,11 @@ import { CheckCircle2, Layers, ShieldAlert, XCircle } from 'lucide-react';
 import { UiInput } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { sshTransport } from './sshTransport';
-import type { BatchHostResult, SshHostAsset } from './sshTypes';
+import type { BatchHostResult, ReviewProposal, SshHostAsset } from './sshTypes';
 
 export interface SshBatchOpsPanelProps {
   hosts: SshHostAsset[];
-  onProposeReview: (hostIds: string[], title: string, command: string) => Promise<void>;
+  onProposeReview: (hostIds: string[], title: string, command: string) => Promise<ReviewProposal | void>;
 }
 
 const QUICK_PROBES = [

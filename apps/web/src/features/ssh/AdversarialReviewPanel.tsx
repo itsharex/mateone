@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   Edit3,
+  Play,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { UiInput, UiTextarea } from '../../components/ui';
 import { useI18n } from '../../i18n';
+import { sshTransport } from './sshTransport';
 import type { ReviewDecision, ReviewProposal, RiskLevel } from './sshTypes';
 
 export interface AdversarialReviewPanelProps {
@@ -20,6 +22,7 @@ export interface AdversarialReviewPanelProps {
   highlightedReviewId?: string | null;
   onPropose: (hostIds: string[], title: string, command: string) => Promise<ReviewProposal | void>;
   onDecide: (reviewId: string, decision: ReviewDecision) => Promise<void>;
+  onExecuted?: () => Promise<void> | void;
 }
 
 function riskBadgeClass(risk: RiskLevel): string {
@@ -41,6 +44,7 @@ export function AdversarialReviewPanel({
   highlightedReviewId,
   onPropose,
   onDecide,
+  onExecuted,
 }: AdversarialReviewPanelProps) {
   const { t } = useI18n();
   const [draftCmd, setDraftCmd] = useState('');
@@ -49,8 +53,65 @@ export function AdversarialReviewPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [revisedCmd, setRevisedCmd] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [executingId, setExecutingId] = useState<string | null>(null);
+  const [execResults, setExecResults] = useState<Record<string, { ok: boolean; summary: string; output: string }>>({});
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrolledIdRef = useRef<string | null>(null);
+
+  const handleExecuteReview = async (rev: ReviewProposal) => {
+    const targets = rev.hostIds.filter((id) => id && id !== 'local-preview');
+    if (targets.length === 0) {
+      setExecResults((prev) => ({
+        ...prev,
+        [rev.id]: {
+          ok: false,
+          summary: t('ssh.review.noRemoteHost'),
+          output: '',
+        },
+      }));
+      return;
+    }
+    setExecutingId(rev.id);
+    try {
+      if (targets.length > 1) {
+        const res = await sshTransport.batchExec(targets, rev.proposedCommand, rev.id);
+        const okCount = res.filter((r) => r.ok).length;
+        const lines = res
+          .map((r) => `[${r.hostId}] exit ${r.exitCode} (${r.durationMs}ms)\n${r.error || r.stdout || r.stderr || '(no output)'}`)
+          .join('\n\n');
+        setExecResults((prev) => ({
+          ...prev,
+          [rev.id]: {
+            ok: okCount === res.length,
+            summary: `${okCount}/${res.length} OK`,
+            output: lines,
+          },
+        }));
+      } else {
+        const res = await sshTransport.pushExecScript(targets[0], rev.proposedCommand, rev.id);
+        setExecResults((prev) => ({
+          ...prev,
+          [rev.id]: {
+            ok: res.exitCode === 0,
+            summary: `exit ${res.exitCode} · ${res.durationMs}ms`,
+            output: res.stdout || res.stderr || '(no output)',
+          },
+        }));
+      }
+      await onExecuted?.();
+    } catch (err) {
+      setExecResults((prev) => ({
+        ...prev,
+        [rev.id]: {
+          ok: false,
+          summary: 'error',
+          output: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    } finally {
+      setExecutingId(null);
+    }
+  };
 
   useEffect(() => {
     if (!highlightedReviewId || scrolledIdRef.current === highlightedReviewId) return;
@@ -190,6 +251,11 @@ export function AdversarialReviewPanel({
                     >
                       {rev.status}
                     </span>
+                    {rev.status === 'modified' && rev.originalCommand !== rev.proposedCommand && (
+                      <span className="rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-300">
+                        {t('ssh.review.revisedBadge')}
+                      </span>
+                    )}
                     <button
                       type="button"
                       data-testid="ssh-review-id-badge"
@@ -415,14 +481,68 @@ export function AdversarialReviewPanel({
                       type="button"
                       data-testid="ssh-review-approve-btn"
                       disabled={rev.blockedByPolicy}
+                      title={rev.blockedByPolicy ? t('ssh.review.blockedPolicy') : undefined}
                       onClick={() =>
                         void onDecide(rev.id, { action: 'approve', note: notes[rev.id] ?? '' })
                       }
-                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-emerald-600 px-3.5 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-emerald-600 px-3.5 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>{t('ssh.review.approve')}</span>
                     </button>
+                  </div>
+                )}
+
+                {rev.blockedByPolicy && rev.status !== 'pending_review' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: 'var(--mo-border-default)' }}>
+                    <span className="text-[11px] text-red-500">{t('ssh.review.blockedPolicy')}</span>
+                    <button
+                      type="button"
+                      disabled
+                      data-testid="ssh-review-approve-blocked-btn"
+                      title={t('ssh.review.blockedPolicy')}
+                      className="inline-flex h-8 cursor-not-allowed items-center gap-1 rounded-full bg-emerald-600 px-3.5 text-[11px] font-medium text-white opacity-40"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{t('ssh.review.approve')}</span>
+                    </button>
+                  </div>
+                )}
+
+                {(rev.status === 'approved' || rev.status === 'modified') && !rev.blockedByPolicy && !isEditing && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: 'var(--mo-border-default)' }}>
+                    <span className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                      {t('ssh.review.readyToExecute')}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="ssh-review-execute-btn"
+                      disabled={executingId === rev.id}
+                      onClick={() => void handleExecuteReview(rev)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-sky-600 px-3.5 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-45"
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>{executingId === rev.id ? t('ssh.review.executing') : t('ssh.review.executeNow')}</span>
+                    </button>
+                  </div>
+                )}
+
+                {execResults[rev.id] && (
+                  <div
+                    className={`space-y-1 rounded-xl border p-2.5 text-[11px] ${
+                      execResults[rev.id].ok
+                        ? 'border-emerald-500/35 bg-emerald-500/10'
+                        : 'border-red-500/35 bg-red-500/10'
+                    }`}
+                  >
+                    <div className="font-semibold">
+                      {t('ssh.review.execResult')}: {execResults[rev.id].summary}
+                    </div>
+                    {execResults[rev.id].output && (
+                      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all font-mono text-[10.5px]">
+                        {execResults[rev.id].output}
+                      </pre>
+                    )}
                   </div>
                 )}
               </div>

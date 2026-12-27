@@ -3645,5 +3645,19 @@
   "ssh.hosts.importEmpty": "No valid hosts found (wildcards skipped).",
   "ssh.review.copyId": "Copy review ID",
   "ssh.review.inlineSummary": "{count} red-team critique(s) detected. Review before approving.",
-  "ssh.review.openInWorkbench": "Open in Workbench"
+  "ssh.review.openInWorkbench": "Open in Workbench",
+  "ssh.sftp.parentDir": "Parent directory",
+  "ssh.sftp.closeDrawer": "Close file drawer",
+  "ssh.sftp.sentToReview": "Sent to adversarial review queue",
+  "ssh.review.noticePending": "Created pending review {id}. Approve before execution.",
+  "ssh.review.noticeAutoApproved": "Safe command auto-approved ({id}).",
+  "ssh.review.noticeBlocked": "Blocked by security policy ({id}). Cannot be approved.",
+  "ssh.review.revisedBadge": "Revised",
+  "ssh.review.readyToExecute": "Cleared for execution with verified ticket hash.",
+  "ssh.review.executeNow": "Execute Now",
+  "ssh.review.executing": "Executing...",
+  "ssh.review.execResult": "Execution Result",
+  "ssh.review.noRemoteHost": "No remote SSH host attached (local preview only).",
+  "ssh.tabs.paneLeft": "Pane 1",
+  "ssh.tabs.paneRight": "Pane 2"
 }

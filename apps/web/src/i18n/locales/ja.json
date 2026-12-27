@@ -3645,5 +3645,19 @@
   "ssh.hosts.importEmpty": "有効なホストが見つかりません（ワイルドカードはスキップ）。",
   "ssh.review.copyId": "レビューIDをコピー",
   "ssh.review.inlineSummary": "{count} 件のレッドチーム指摘があります。確認後に承認してください。",
-  "ssh.review.openInWorkbench": "ワークベンチで開く"
+  "ssh.review.openInWorkbench": "ワークベンチで開く",
+  "ssh.sftp.parentDir": "親ディレクトリへ",
+  "ssh.sftp.closeDrawer": "ファイルドロワーを閉じる",
+  "ssh.sftp.sentToReview": "敵対的レビューキューに送信しました",
+  "ssh.review.noticePending": "レビュー待ち {id} を作成しました。承認後に実行できます。",
+  "ssh.review.noticeAutoApproved": "安全なコマンドとして自動承認されました（{id}）。",
+  "ssh.review.noticeBlocked": "セキュリティポリシーによりブロックされました（{id}）。",
+  "ssh.review.revisedBadge": "修正済み",
+  "ssh.review.readyToExecute": "検証済みチケットで即時実行できます。",
+  "ssh.review.executeNow": "今すぐ実行",
+  "ssh.review.executing": "実行中...",
+  "ssh.review.execResult": "実行結果",
+  "ssh.review.noRemoteHost": "リモートSSHホストが割り当てられていません。",
+  "ssh.tabs.paneLeft": "ペイン 1",
+  "ssh.tabs.paneRight": "ペイン 2"
 }

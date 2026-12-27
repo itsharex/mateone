@@ -3645,5 +3645,19 @@
   "ssh.hosts.importEmpty": "未解析到有效主机（已跳过通配符规则）。",
   "ssh.review.copyId": "复制审查编号",
   "ssh.review.inlineSummary": "发现 {count} 项独立红队质疑点，请确认后放行。",
-  "ssh.review.openInWorkbench": "查看审查详情"
+  "ssh.review.openInWorkbench": "查看审查详情",
+  "ssh.sftp.parentDir": "返回上级目录",
+  "ssh.sftp.closeDrawer": "关闭文件抽屉",
+  "ssh.sftp.sentToReview": "已提交对抗审查队列",
+  "ssh.review.noticePending": "已创建待审提案 {id}，请在审查队列确认后放行。",
+  "ssh.review.noticeAutoApproved": "指令安全，已自动通过审查（{id}）。",
+  "ssh.review.noticeBlocked": "指令触发高危策略拦截（{id}），禁止放行。",
+  "ssh.review.revisedBadge": "已修订重审",
+  "ssh.review.readyToExecute": "已通过校验，可直接下发执行。",
+  "ssh.review.executeNow": "立即执行",
+  "ssh.review.executing": "执行中...",
+  "ssh.review.execResult": "执行结果",
+  "ssh.review.noRemoteHost": "当前仅关联本地预览终端，请绑定真实远程主机后执行。",
+  "ssh.tabs.paneLeft": "主栏 (Pane 1)",
+  "ssh.tabs.paneRight": "副栏 (Pane 2)"
 }

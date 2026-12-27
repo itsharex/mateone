@@ -3645,5 +3645,19 @@
   "ssh.hosts.importEmpty": "No se encontraron hosts válidos (comodines omitidos).",
   "ssh.review.copyId": "Copiar ID de revisión",
   "ssh.review.inlineSummary": "Se detectaron {count} crítica(s) del equipo rojo. Revisa antes de aprobar.",
-  "ssh.review.openInWorkbench": "Abrir en panel"
+  "ssh.review.openInWorkbench": "Abrir en panel",
+  "ssh.sftp.parentDir": "Directorio superior",
+  "ssh.sftp.closeDrawer": "Cerrar panel de archivos",
+  "ssh.sftp.sentToReview": "Enviado a la cola de revisión",
+  "ssh.review.noticePending": "Propuesta pendiente {id} creada. Aprueba antes de ejecutar.",
+  "ssh.review.noticeAutoApproved": "Comando seguro aprobado automáticamente ({id}).",
+  "ssh.review.noticeBlocked": "Bloqueado por política de seguridad ({id}).",
+  "ssh.review.revisedBadge": "Revisado",
+  "ssh.review.readyToExecute": "Aprobado y listo para ejecutar.",
+  "ssh.review.executeNow": "Ejecutar ahora",
+  "ssh.review.executing": "Ejecutando...",
+  "ssh.review.execResult": "Resultado de ejecución",
+  "ssh.review.noRemoteHost": "No hay host remoto SSH asociado (solo vista local).",
+  "ssh.tabs.paneLeft": "Panel 1",
+  "ssh.tabs.paneRight": "Panel 2"
 }

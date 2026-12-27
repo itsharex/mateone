@@ -335,6 +335,23 @@ impl AdversarialReviewEngine {
                     return Err(OpsToolError::InvalidArgument("revised command is empty".to_string()));
                 }
                 let report = self.guard.analyze(&revised);
+                let auto_orig_title: String = proposal
+                    .original_command
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(64)
+                    .collect();
+                if proposal.title.trim().is_empty() || proposal.title == auto_orig_title {
+                    proposal.title = revised
+                        .lines()
+                        .next()
+                        .unwrap_or("Command review")
+                        .chars()
+                        .take(64)
+                        .collect();
+                }
                 proposal.critiques =
                     generate_adversarial_critiques(&report.hits, proposal.host_ids.len(), &revised);
                 proposal.unified_diff = build_unified_diff(&proposal.original_command, &revised);
@@ -495,5 +512,25 @@ mod tests {
         assert!(engine
             .verify_execution_clearance("ls -la /tmp", Some(&high.id))
             .is_ok());
+
+        // Auto-derived title updates to revised command summary on Modify.
+        let auto = engine
+            .propose(ProposalRequest {
+                host_ids: vec!["h1".into()],
+                actor: "agent".into(),
+                title: String::new(),
+                command: "systemctl stop nginx".into(),
+            })
+            .unwrap();
+        let auto_mod = engine
+            .decide(
+                &auto.id,
+                ReviewDecision::Modify {
+                    revised_command: "systemctl status nginx --no-pager".into(),
+                    note: "check first".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(auto_mod.title, "systemctl status nginx --no-pager");
     }
 }

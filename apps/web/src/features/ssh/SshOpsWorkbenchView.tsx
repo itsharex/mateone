@@ -11,7 +11,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { UiModal, UiPageHeader, UiSegmentedControl, UiTextarea } from '../../components/ui';
+import { UiModal, UiPageHeader, UiSegmentedControl, UiSelect, UiTextarea } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { AdversarialReviewPanel } from './AdversarialReviewPanel';
 import { SshAuditReplayPanel } from './SshAuditReplayPanel';
@@ -34,6 +34,7 @@ type SshTab = 'terminal' | 'review' | 'audit' | 'batch';
 interface TerminalTabItem {
   id: string;
   hostId: string;
+  baseLabel: string;
   label: string;
   loopback: boolean;
 }
@@ -60,6 +61,7 @@ export function SshOpsWorkbenchView() {
   const [reviews, setReviews] = useState<ReviewProposal[]>([]);
   const [termTabs, setTermTabs] = useState<TerminalTabItem[]>([]);
   const [activeTermTabId, setActiveTermTabId] = useState<string | null>(null);
+  const [secondaryTermTabId, setSecondaryTermTabId] = useState<string | null>(null);
   const [splitMode, setSplitMode] = useState(false);
   const [sftpOpen, setSftpOpen] = useState(false);
   const [hostsSidebarOpen, setHostsSidebarOpen] = useState(true);
@@ -126,9 +128,22 @@ export function SshOpsWorkbenchView() {
     [reviews],
   );
 
-  const openTermTab = (hostId: string, label: string, loopback: boolean) => {
+  const openTermTab = (hostId: string, baseLabel: string, loopback: boolean) => {
     const id = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setTermTabs((prev) => [...prev, { id, hostId, label, loopback }]);
+    setTermTabs((prev) => {
+      const sameCount = prev.filter((item) => item.baseLabel === baseLabel).length;
+      const next = [...prev, { id, hostId, baseLabel, label: baseLabel, loopback }];
+      if (sameCount === 0) return next;
+      let idx = 0;
+      return next.map((item) => {
+        if (item.baseLabel !== baseLabel) return item;
+        idx += 1;
+        return { ...item, label: `${baseLabel} #${idx}` };
+      });
+    });
+    if (activeTermTabId && splitMode && !secondaryTermTabId) {
+      setSecondaryTermTabId(id);
+    }
     setActiveTermTabId(id);
     setTab('terminal');
   };
@@ -138,6 +153,9 @@ export function SshOpsWorkbenchView() {
       const next = prev.filter((item) => item.id !== id);
       if (activeTermTabId === id) {
         setActiveTermTabId(next[next.length - 1]?.id ?? null);
+      }
+      if (secondaryTermTabId === id) {
+        setSecondaryTermTabId(null);
       }
       return next;
     });
@@ -177,15 +195,27 @@ export function SshOpsWorkbenchView() {
     }
   };
 
-  const handleProposeReview = async (hostIds: string[], title: string, command: string) => {
+  const handleProposeReview = async (
+    hostIds: string[],
+    title: string,
+    command: string,
+  ): Promise<ReviewProposal> => {
     const created = await sshTransport.proposeReview(hostIds, title, command);
     await refreshAll();
-    setQuickReviewId(created.id);
-    setDismissedReviewIds((prev) => {
-      const next = new Set(prev);
-      next.delete(created.id);
-      return next;
-    });
+    if (created.status === 'pending_review') {
+      setQuickReviewId(created.id);
+      setDismissedReviewIds((prev) => {
+        const next = new Set(prev);
+        next.delete(created.id);
+        return next;
+      });
+      setNotice(t('ssh.review.noticePending', { id: created.id }));
+    } else if (created.blockedByPolicy) {
+      setNotice(t('ssh.review.noticeBlocked', { id: created.id }));
+    } else {
+      setNotice(t('ssh.review.noticeAutoApproved', { id: created.id }));
+    }
+    return created;
   };
 
   const handleDecideReview = async (reviewId: string, decision: ReviewDecision) => {
@@ -209,8 +239,13 @@ export function SshOpsWorkbenchView() {
 
   const activeTab = termTabs.find((item) => item.id === activeTermTabId) ?? null;
   const secondaryTab = splitMode
-    ? termTabs.find((item) => item.id !== activeTermTabId) ?? null
+    ? termTabs.find((item) => item.id === secondaryTermTabId && item.id !== activeTermTabId) ??
+      termTabs.find((item) => item.id !== activeTermTabId) ??
+      null
     : null;
+  const secondaryOptions = termTabs
+    .filter((item) => item.id !== activeTab?.id)
+    .map((item) => ({ value: item.id, label: item.label }));
 
   return (
     <div className="mx-auto flex h-full max-w-[1600px] flex-col gap-3 overflow-hidden p-4 sm:p-5">
@@ -429,64 +464,113 @@ export function SshOpsWorkbenchView() {
             </div>
 
             {termTabs.length > 0 ? (
-              <div className="relative flex min-h-0 flex-1 gap-2">
-                <div className={`grid min-h-0 flex-1 gap-2 ${secondaryTab ? 'md:grid-cols-2' : ''}`}>
-                  {termTabs.map((item) => {
-                    const isShown = item.id === activeTab?.id || item.id === secondaryTab?.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className={isShown ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}
-                      >
-                        <SshTerminalPane
-                          hostId={item.hostId}
-                          hostLabel={item.label}
-                          loopback={item.loopback}
-                          visible={tab === 'terminal' && isShown}
-                          onToggleSftp={
-                            item.id === activeTab?.id ? () => setSftpOpen((v) => !v) : undefined
-                          }
-                          onProposeReview={(cmd) =>
-                            void handleProposeReview([item.hostId], cmd.slice(0, 48), cmd)
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                {sftpOpen && activeTab && (
+              <div className="relative flex min-h-0 flex-1 flex-col gap-2">
+                {splitMode && secondaryTab && (
                   <div
-                    className="absolute inset-y-0 right-0 z-20 flex w-[310px] max-w-full shrink-0 flex-col overflow-hidden rounded-xl border shadow-xl xl:static xl:z-auto xl:border-0 xl:shadow-none"
+                    data-testid="ssh-split-toolbar"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[11px]"
                     style={{
-                      backgroundColor: 'var(--mo-composer-bg)',
                       borderColor: 'var(--mo-border-default)',
+                      backgroundColor: 'var(--mo-bg-surface)',
+                      color: 'var(--mo-fg-secondary)',
                     }}
                   >
-                    <div
-                      className="flex items-center justify-end border-b px-2 py-1 xl:hidden"
-                      style={{ borderColor: 'var(--mo-border-default)' }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSftpOpen(false)}
-                        aria-label={t('ssh.tabs.close')}
-                        className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] opacity-80 hover:opacity-100"
-                        style={{ color: 'var(--mo-fg-secondary)' }}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <div className="min-h-0 flex-1">
-                      <SshSftpWorkspace
-                        hostId={activeTab.hostId}
-                        loopback={activeTab.loopback}
-                        onProposeReview={(title, script) =>
-                          void handleProposeReview([activeTab.hostId], title, script)
-                        }
-                      />
+                    <span className="truncate">
+                      {t('ssh.tabs.paneLeft')}: <strong style={{ color: 'var(--mo-fg-primary)' }}>{activeTab?.label}</strong>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="shrink-0">{t('ssh.tabs.paneRight')}:</span>
+                      <div className="w-[180px]">
+                        <UiSelect
+                          variant="field"
+                          ariaLabel={t('ssh.tabs.paneRight')}
+                          value={secondaryTab.id}
+                          onChange={(val) => setSecondaryTermTabId(val)}
+                          options={secondaryOptions}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
+                <div className="relative flex min-h-0 flex-1 gap-2">
+                  <div className={`grid min-h-0 flex-1 gap-2 ${secondaryTab ? 'md:grid-cols-2' : ''}`}>
+                    {termTabs.map((item) => {
+                      const isPrimary = item.id === activeTab?.id;
+                      const isSecondary = item.id === secondaryTab?.id;
+                      const isShown = isPrimary || isSecondary;
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            if (isSecondary && !isPrimary) {
+                              setSecondaryTermTabId(activeTab?.id ?? null);
+                              setActiveTermTabId(item.id);
+                            }
+                          }}
+                          className={
+                            isShown
+                              ? `flex min-h-0 min-w-0 flex-1 rounded-xl ${
+                                  secondaryTab && isPrimary
+                                    ? 'ring-1 ring-[var(--mo-accent-primary)]/60'
+                                    : ''
+                                }`
+                              : 'hidden'
+                          }
+                        >
+                          <SshTerminalPane
+                            hostId={item.hostId}
+                            hostLabel={item.label}
+                            loopback={item.loopback}
+                            visible={tab === 'terminal' && isShown}
+                            onToggleSftp={
+                              isPrimary ? () => setSftpOpen((v) => !v) : undefined
+                            }
+                            onProposeReview={(cmd) =>
+                              void handleProposeReview([item.hostId], cmd.slice(0, 48), cmd)
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {sftpOpen && activeTab && (
+                    <div
+                      className="absolute inset-y-0 right-0 z-20 flex w-[310px] max-w-full shrink-0 flex-col overflow-hidden rounded-xl border shadow-xl xl:static xl:z-auto xl:border-0 xl:shadow-none"
+                      style={{
+                        backgroundColor: 'var(--mo-composer-bg)',
+                        borderColor: 'var(--mo-border-default)',
+                      }}
+                    >
+                      <div
+                        className="flex items-center justify-end border-b px-2 py-1 xl:hidden"
+                        style={{ borderColor: 'var(--mo-border-default)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSftpOpen(false)}
+                          aria-label={t('ssh.sftp.closeDrawer')}
+                          className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] opacity-80 hover:opacity-100"
+                          style={{ color: 'var(--mo-fg-secondary)' }}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="min-h-0 flex-1">
+                        <SshSftpWorkspace
+                          hostId={activeTab.hostId}
+                          loopback={activeTab.loopback}
+                          onProposeReview={async (title, script) => {
+                            const created = await handleProposeReview([activeTab.hostId], title, script);
+                            if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                              setSftpOpen(false);
+                            }
+                            return created;
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
@@ -504,6 +588,7 @@ export function SshOpsWorkbenchView() {
               highlightedReviewId={highlightedReviewId}
               onPropose={handleProposeReview}
               onDecide={handleDecideReview}
+              onExecuted={refreshAll}
             />
           </div>
         )}

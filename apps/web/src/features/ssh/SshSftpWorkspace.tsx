@@ -15,12 +15,12 @@ import { UiInput } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { LARGE_SFTP_FILE_BYTES } from './sshPerfUtils';
 import { sshTransport } from './sshTransport';
-import type { LineEnding, RemoteFileEntry } from './sshTypes';
+import type { LineEnding, RemoteFileEntry, ReviewProposal } from './sshTypes';
 
 export interface SshSftpWorkspaceProps {
   hostId: string;
   loopback?: boolean;
-  onProposeReview: (title: string, script: string) => void;
+  onProposeReview: (title: string, script: string) => Promise<ReviewProposal | void> | void;
 }
 
 function buildDraftScript(prompt: string): string {
@@ -184,6 +184,8 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
           <button
             type="button"
             onClick={() => void loadDir(parentPosix(dirPath))}
+            title={t('ssh.sftp.parentDir')}
+            aria-label={t('ssh.sftp.parentDir')}
             className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border"
             style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
           >
@@ -255,6 +257,8 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
               <button
                 type="button"
                 onClick={() => void handleRemove(entry)}
+                title={t('ssh.hosts.delete')}
+                aria-label={`${t('ssh.hosts.delete')} ${entry.name}`}
                 className="cursor-pointer rounded p-0.5 text-red-500/70 hover:bg-red-500/10"
               >
                 <Trash2 className="h-3 w-3" />
@@ -351,7 +355,23 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
         </button>
         <button
           type="button"
-          onClick={() => onProposeReview(`Script: ${activeFile}`, content)}
+          onClick={() => {
+            void Promise.resolve(onProposeReview(`Script: ${activeFile}`, content))
+              .then((created) => {
+                if (created) {
+                  setStatusMsg(
+                    created.status === 'approved'
+                      ? t('ssh.review.noticeAutoApproved', { id: created.id })
+                      : created.blockedByPolicy
+                        ? t('ssh.review.noticeBlocked', { id: created.id })
+                        : t('ssh.review.noticePending', { id: created.id }),
+                  );
+                } else {
+                  setStatusMsg(t('ssh.sftp.sentToReview'));
+                }
+              })
+              .catch((e) => setStatusMsg(e instanceof Error ? e.message : String(e)));
+          }}
           className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/20 px-3 text-[11px] font-medium text-amber-600 hover:bg-amber-500/30 dark:text-amber-300"
         >
           <ShieldAlert className="h-3 w-3 shrink-0" />
