@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './theme';
+import { RemoteUnlockGate } from './features/devices/RemoteUnlockGate';
 import { apiRequest, clearStoredAuthTokens, getStoredToken, type AccountProfile } from './lib/api';
 import {
   reportLocalFinOpsTelemetryIfNeeded,
@@ -432,7 +433,7 @@ function WorkspaceRoot() {
         onOpenSession={(sid) => navigateSection('chat', sid)}
       />
     ) : section === 'devices' ? (
-      <DevicesView />
+      <DevicesView onNavigateSsh={() => navigateSection('ssh')} />
     ) : section === 'orca' ? (
       <OrcaTeamsView onOpenSession={(sid) => navigateSection('chat', sid)} />
     ) : section === 'prs' ? (
@@ -562,7 +563,9 @@ export function App() {
   return (
     <ThemeProvider>
       <I18nProvider>
-        <WorkspaceRoot />
+        <RemoteUnlockGate>
+          <WorkspaceRoot />
+        </RemoteUnlockGate>
       </I18nProvider>
     </ThemeProvider>
   );

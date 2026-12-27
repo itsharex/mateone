@@ -42,6 +42,23 @@ export interface RuntimeLocalPortsHint {
   mcpPort?: number;
 }
 
+export interface RemoteGatewayBootHint {
+  enabled: boolean;
+  deviceId?: string;
+  deviceName?: string;
+}
+
+export function getRemoteGatewayHint(): RemoteGatewayBootHint | null {
+  if (typeof window === 'undefined') return null;
+  const raw = (window as unknown as { __MATEONE_REMOTE_GATEWAY__?: RemoteGatewayBootHint })
+    .__MATEONE_REMOTE_GATEWAY__;
+  return raw?.enabled ? raw : null;
+}
+
+export function isRemoteGatewaySession(): boolean {
+  return Boolean(getRemoteGatewayHint()?.enabled);
+}
+
 export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
   mode: 'hybrid',
   backendUrl: '',
@@ -53,6 +70,18 @@ export const DEFAULT_CONNECTION_CONFIG: ConnectionConfig = {
 };
 
 export function getDefaultConnectionConfig(): ConnectionConfig {
+  if (isRemoteGatewaySession() && typeof window !== 'undefined') {
+    const origin = normalizeEndpointUrl(window.location.origin);
+    return {
+      mode: 'local',
+      backendUrl: '',
+      servers: [...DEFAULT_SERVER_PROFILES],
+      localBridgeUrl: `${origin}/_gw/bridge`,
+      localRuntimeUrl: `${origin}/_gw/runtime`,
+      localRelayUrl: `${origin}/_gw/relay`,
+      localMcpUrl: `${origin}/_gw/mcp`,
+    };
+  }
   const hint =
     typeof window !== 'undefined'
       ? (window as unknown as { __MATEONE_LOCAL_PORTS__?: RuntimeLocalPortsHint })
@@ -110,6 +139,9 @@ function resolveLocalServiceUrl(
 
 export function getConnectionConfig(): ConnectionConfig {
   const defaults = getDefaultConnectionConfig();
+  if (isRemoteGatewaySession()) {
+    return defaults;
+  }
   try {
     const raw = localStorage.getItem(CONNECTION_STORAGE_KEY);
     if (!raw) return defaults;

@@ -1028,13 +1028,37 @@ pub fn probe_local_hardware() -> LocalHardwareInfo {
     }
 }
 
+fn is_virtual_proxy_ipv4(ip: &str) -> bool {
+    ip.starts_with("198.18.") || ip.starts_with("198.19.")
+}
+
+fn lan_ipv4_priority(ip: &str) -> u8 {
+    if ip.starts_with("192.168.") {
+        0
+    } else if ip.starts_with("10.") {
+        1
+    } else if let Some(rest) = ip.strip_prefix("172.") {
+        let second = rest
+            .split('.')
+            .next()
+            .and_then(|s| s.parse::<u8>().ok())
+            .unwrap_or(0);
+        if (16..=31).contains(&second) { 2 } else { 3 }
+    } else {
+        3
+    }
+}
+
 fn detect_lan_ipv4s() -> Vec<String> {
     let mut ips = Vec::new();
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("8.8.8.8:80").is_ok() {
             if let Ok(addr) = sock.local_addr() {
                 let ip = addr.ip().to_string();
-                if !ip.starts_with("127.") && !ip.starts_with("0.") {
+                if !ip.starts_with("127.")
+                    && !ip.starts_with("0.")
+                    && !is_virtual_proxy_ipv4(&ip)
+                {
                     ips.push(ip);
                 }
             }
@@ -1050,6 +1074,7 @@ fn detect_lan_ipv4s() -> Vec<String> {
                         let is_valid = !ip.starts_with("127.")
                             && !ip.starts_with("169.254.")
                             && !ip.starts_with("100.64.")
+                            && !is_virtual_proxy_ipv4(ip)
                             && !ips.iter().any(|x| x == ip);
                         if is_valid {
                             ips.push(ip.to_string());
@@ -1059,6 +1084,7 @@ fn detect_lan_ipv4s() -> Vec<String> {
             }
         }
     }
+    ips.sort_by_key(|ip| lan_ipv4_priority(ip));
     ips
 }
 

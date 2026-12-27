@@ -547,14 +547,11 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
     let telemetry = Arc::clone(&state.remote_access.access.telemetry);
 
     let (prog, args): (&str, &[&str]) = if cfg!(target_os = "windows") {
-        ("cmd.exe", &[])
+        ("cmd.exe", &["/Q"])
+    } else if std::path::Path::new("/bin/zsh").exists() {
+        ("/bin/zsh", &["-f", "-s"])
     } else {
-        let sh = if std::path::Path::new("/bin/zsh").exists() {
-            "/bin/zsh"
-        } else {
-            "/bin/sh"
-        };
-        (sh, &["-i"])
+        ("/bin/sh", &["-s"])
     };
 
     let mut child = match Command::new(prog)
@@ -562,7 +559,8 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("TERM", "xterm-256color")
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
         .spawn()
     {
         Ok(c) => c,
@@ -662,6 +660,18 @@ async fn handle_remote_terminal(state: RuntimeAppState, socket: WebSocket) {
                             txt.to_string()
                         };
                         if !data_str.is_empty() {
+                            let echoed = if data_str.ends_with('\n') {
+                                format!("$ {data_str}")
+                            } else {
+                                format!("$ {data_str}\n")
+                            };
+                            let _ = ws_tx
+                                .send(Message::Text(
+                                    json!({ "type": "output", "data": echoed })
+                                        .to_string()
+                                        .into(),
+                                ))
+                                .await;
                             telemetry.record("lan", 0, data_str.len() as u64);
                             if stdin.write_all(data_str.as_bytes()).await.is_err() {
                                 break;
