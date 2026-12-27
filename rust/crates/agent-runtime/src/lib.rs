@@ -15,6 +15,7 @@ pub mod cli_adapter;
 pub mod cli_updater;
 pub mod codex_app_server;
 pub mod collab_hub;
+pub mod computer_platform;
 pub mod computer_use;
 pub mod diagnostics;
 pub mod dir_routes;
