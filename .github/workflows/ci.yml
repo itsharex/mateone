@@ -68,3 +68,31 @@ jobs:
           npm ci
           npm test
           npm run build
+
+  ssh-cross-platform-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Run SSH static cross-platform & hygiene check
+        run: python scripts/check_ssh_cross_platform.py
+      - name: Clippy SSH & Ops pure-Rust crates
+        working-directory: rust
+        run: |
+          cargo clippy -p mateone-ops-platform -p mateone-ssh-core -p mateone-ssh-audit -p mateone-ssh-agent-tools --all-targets -- -D warnings
+      - name: Test SSH & Ops pure-Rust crates
+        working-directory: rust
+        run: |
+          cargo test -p mateone-ops-platform -p mateone-ssh-core -p mateone-ssh-audit -p mateone-ssh-agent-tools
