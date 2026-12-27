@@ -72,7 +72,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       const saved = normalizeSupportedLocale(localStorage.getItem('mateone.locale'));
       if (saved) return saved;
     } catch {
-      // default to English primary
+      // ignore storage errors
+    }
+    if (typeof navigator !== 'undefined') {
+      const rawLang = (navigator.language || '').toLowerCase();
+      if (rawLang.startsWith('zh')) return 'zh-CN';
+      if (rawLang.startsWith('ja')) return 'ja';
+      if (rawLang.startsWith('es')) return 'es';
+      if (rawLang.startsWith('ko')) return 'ko';
     }
     return 'en';
   });

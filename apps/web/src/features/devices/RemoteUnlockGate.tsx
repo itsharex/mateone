@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { KeyRound, Laptop, LogOut, PauseCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { getRemoteGatewayHint, isRemoteGatewaySession } from '../../lib/connection';
-import { useI18n } from '../../i18n';
+import { normalizeSupportedLocale, useI18n } from '../../i18n';
 import { UiInput } from '../../components/ui';
 
 interface GwAuthStatus {
@@ -25,7 +25,7 @@ function inferBrowserPeerName(): string {
 }
 
 export function RemoteUnlockGate({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
+  const { t, setLocale } = useI18n();
   const isGateway = isRemoteGatewaySession();
   const hint = getRemoteGatewayHint();
 
@@ -81,6 +81,19 @@ export function RemoteUnlockGate({ children }: { children: ReactNode }) {
             : t('remote.gate.invalidToken'),
         );
         return;
+      }
+      // Sync host locale immediately so the unlocked workspace matches the home computer
+      try {
+        const appRes = await fetch('/_gw/runtime/v1/local-store/appearance');
+        if (appRes.ok) {
+          const prefs = (await appRes.json()) as { locale?: string | null };
+          const hostLocale = normalizeSupportedLocale(prefs?.locale);
+          if (hostLocale) {
+            setLocale(hostLocale);
+          }
+        }
+      } catch {
+        // non-fatal
       }
       await checkStatus();
     } catch {
