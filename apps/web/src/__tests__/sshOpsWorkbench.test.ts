@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { base64ToUtf8, sshTransport, utf8ToBase64 } from '../features/ssh/sshTransport';
+import {
+  bytesToBase64,
+  computeReconnectDelayMs,
+  findLatestSnapshotIndex,
+  normalizePasteText,
+  shouldResetReplay,
+  trimPendingByteQueue,
+} from '../features/ssh/sshPerfUtils';
+import { base64ToBytes, base64ToUtf8, sshTransport, utf8ToBase64 } from '../features/ssh/sshTransport';
 import { detectClientShortcuts } from '../features/ssh/sshTypes';
 
 describe('SSH Ops Workbench utilities & transport', () => {
@@ -93,5 +101,50 @@ describe('SSH Ops Workbench utilities & transport', () => {
     expect(recs[0].sessionId).toBe('s1');
 
     await expect(sshTransport.deleteHost('missing')).rejects.toThrow(/boom/);
+  });
+
+  it('decodes split multi-byte UTF-8 sequences cleanly across batches', () => {
+    const original = '运维监控正常✓';
+    const raw = new TextEncoder().encode(original);
+    // Split right inside a 3-byte Chinese character
+    const partA = raw.subarray(0, 4);
+    const partB = raw.subarray(4);
+    const dec = new TextDecoder('utf-8', { fatal: false });
+    const out =
+      dec.decode(base64ToBytes(bytesToBase64(partA)), { stream: true }) +
+      dec.decode(base64ToBytes(bytesToBase64(partB)), { stream: false });
+    expect(out).toBe(original);
+    expect(out).not.toContain('\uFFFD');
+  });
+
+  it('normalizes pasted CRLF/LF newlines and caps reconnect backoff', () => {
+    expect(normalizePasteText('ls -la\r\npwd\nwhoami')).toBe('ls -la\rpwd\rwhoami');
+    expect(computeReconnectDelayMs(1)).toBe(1000);
+    expect(computeReconnectDelayMs(2)).toBe(2000);
+    expect(computeReconnectDelayMs(4)).toBe(8000);
+    expect(computeReconnectDelayMs(9)).toBe(8000);
+  });
+
+  it('supports O(1) incremental replay cursor checks and bounded render queues', () => {
+    const events = [
+      { type: 'data' as const, time: 0.1, data: 'a' },
+      { type: 'snapshot' as const, time: 1.0, cols: 80, rows: 24, data: 's1' },
+      { type: 'data' as const, time: 1.5, data: 'b' },
+      { type: 'snapshot' as const, time: 3.0, cols: 100, rows: 30, data: 's2' },
+    ];
+    expect(findLatestSnapshotIndex(events, 0.5)).toBe(-1);
+    expect(findLatestSnapshotIndex(events, 2.2)).toBe(1);
+    expect(findLatestSnapshotIndex(events, 3.0)).toBe(3);
+
+    expect(shouldResetReplay(-1, 0.1)).toBe(true);
+    expect(shouldResetReplay(1.0, 1.2)).toBe(false);
+    expect(shouldResetReplay(2.0, 1.0)).toBe(true);
+    expect(shouldResetReplay(1.0, 4.0)).toBe(true);
+
+    const queue = [new Uint8Array(60), new Uint8Array(60), new Uint8Array(40)];
+    const res = trimPendingByteQueue(queue, 160, 100);
+    expect(res.droppedChunks).toBe(1);
+    expect(res.totalBytes).toBe(100);
+    expect(queue).toHaveLength(2);
   });
 });

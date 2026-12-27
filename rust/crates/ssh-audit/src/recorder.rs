@@ -526,4 +526,22 @@ mod tests {
         assert!(cast.contains("hello "));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn async_recording_sink_handles_2000_frame_burst_and_finalizes() {
+        let dir = std::env::temp_dir().join(format!("mateone_arec_{}", Uuid::new_v4().simple()));
+        let sink = AsyncRecordingSink::start(&dir, "pty_burst", "host_b", "burst-node", 100, 30)
+            .unwrap();
+        let rec_id = sink.recording_id().to_string();
+        for i in 0..2000 {
+            sink.try_record_data("stdout", format!("line-{i}\r\n").into_bytes());
+        }
+        sink.try_record_resize(120, 40);
+        sink.finalize_wait(Duration::from_secs(5));
+
+        let pb = load_recording(&dir, &rec_id).unwrap();
+        assert!(pb.meta.ended_at_ms.is_some());
+        assert!(pb.meta.frame_count > 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

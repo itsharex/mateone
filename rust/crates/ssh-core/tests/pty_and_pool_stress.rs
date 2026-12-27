@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use mateone_ops_platform::{EncryptedFileVault, SecretStore};
+use mateone_ops_platform::{EncryptedFileVault, LineEnding, SecretStore};
 use mateone_ssh_core::{
-    resolve_dial_order, AuthMethod, HostAssetStore, MicroBatcher, PtySessionManager,
-    UpsertHostRequest, DEFAULT_MICRO_BATCH_MS, MAX_BATCH_BYTES,
+    decode_remote_text_owned, resolve_dial_order, AuthMethod, HostAssetStore, MicroBatcher,
+    PtySessionManager, SshError, UpsertHostRequest, DEFAULT_MICRO_BATCH_MS, MAX_BATCH_BYTES,
+    MAX_INLINE_EDITOR_BYTES,
 };
 
 #[test]
@@ -188,4 +189,62 @@ fn host_asset_store_and_encrypted_vault_roundtrip_without_plaintext_leak() {
         .is_none());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn micro_batcher_512k_flood_preserves_bytes_and_reuses_buffer() {
+    let mut batcher = MicroBatcher::new(
+        "sess-flood".into(),
+        "stdout",
+        DEFAULT_MICRO_BATCH_MS,
+        MAX_BATCH_BYTES,
+    );
+    let payload = vec![b'Z'; 512 * 1024];
+    let mut batches = Vec::new();
+    for chunk in payload.chunks(4096) {
+        batches.extend(batcher.push(chunk, 0));
+    }
+    if let Some(last) = batcher.flush(0) {
+        batches.push(last);
+    }
+    assert_eq!(batches.len(), 32);
+    let total_decoded: usize = batches
+        .iter()
+        .map(|b| B64.decode(b.data_base64.as_bytes()).expect("valid b64").len())
+        .sum();
+    assert_eq!(total_decoded, 512 * 1024);
+}
+
+#[tokio::test]
+async fn pty_consumer_drop_auto_cleans_session_without_explicit_close() {
+    let mgr = PtySessionManager::new(DEFAULT_MICRO_BATCH_MS);
+    let (meta, rx) = mgr.open_loopback_session("host-drop", 100, 30).await;
+    assert_eq!(mgr.list_sessions().await.len(), 1);
+    drop(rx);
+    let _ = mgr.write(&meta.session_id, b"ping".to_vec()).await;
+    for _ in 0..40 {
+        if mgr.list_sessions().await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+    }
+    assert!(
+        mgr.list_sessions().await.is_empty(),
+        "session must auto-cleanup after receiver drop"
+    );
+}
+
+#[test]
+fn decode_remote_text_owned_handles_bom_crlf_and_oversize() {
+    let raw = "\u{feff}alpha\r\nbeta\r\n".as_bytes().to_vec();
+    let (text, ending, bom) = decode_remote_text_owned(raw).expect("valid utf8");
+    assert!(bom);
+    assert_eq!(ending, LineEnding::Crlf);
+    assert_eq!(text, "alpha\r\nbeta\r\n");
+
+    let big = vec![b'a'; (MAX_INLINE_EDITOR_BYTES + 1) as usize];
+    assert!(matches!(
+        decode_remote_text_owned(big),
+        Err(SshError::FileTooLarge { .. })
+    ));
 }
