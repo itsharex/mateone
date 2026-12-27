@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -54,6 +54,28 @@ export function SshHostSidebar({
   const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
+
+  const handleDeleteClick = (hostId: string) => {
+    if (confirmDeleteId === hostId) {
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+      setConfirmDeleteId(null);
+      onDeleteHost(hostId);
+      return;
+    }
+    setConfirmDeleteId(hostId);
+    if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    confirmTimerRef.current = window.setTimeout(() => {
+      setConfirmDeleteId((cur) => (cur === hostId ? null : cur));
+    }, 4000);
+  };
 
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -208,6 +230,14 @@ export function SshHostSidebar({
                             >
                               {h.username}@{h.hostname}:{h.port}
                             </span>
+                            {h.notes.trim() && (
+                              <span
+                                className="mt-0.5 block truncate text-[10px] opacity-80"
+                                style={{ color: 'var(--mo-fg-secondary)' }}
+                              >
+                                {h.notes.trim()}
+                              </span>
+                            )}
                           </span>
                         </button>
                         <div className="mt-1.5 flex items-center justify-end gap-1 opacity-70 transition-opacity group-hover:opacity-100">
@@ -243,11 +273,21 @@ export function SshHostSidebar({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteHost(h.id)}
-                            title={t('ssh.hosts.delete')}
-                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-red-500/80 hover:bg-red-500/10"
+                            data-testid="ssh-host-delete-btn"
+                            onClick={() => handleDeleteClick(h.id)}
+                            title={confirmDeleteId === h.id ? t('ssh.hosts.confirmDelete') : t('ssh.hosts.delete')}
+                            aria-label={confirmDeleteId === h.id ? t('ssh.hosts.confirmDelete') : t('ssh.hosts.delete')}
+                            className={`inline-flex h-6 cursor-pointer items-center justify-center rounded px-1.5 text-[10px] font-medium ${
+                              confirmDeleteId === h.id
+                                ? 'bg-red-600 text-white'
+                                : 'w-6 px-0 text-red-500/80 hover:bg-red-500/10'
+                            }`}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {confirmDeleteId === h.id ? (
+                              <span>{t('ssh.hosts.confirmDelete')}</span>
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
                           </button>
                         </div>
                       </div>

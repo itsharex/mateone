@@ -174,8 +174,9 @@ export function SshOpsWorkbenchView() {
   };
 
   const handleSaveHost = async (req: UpsertHostRequest) => {
-    await sshTransport.upsertHost(req);
+    const saved = await sshTransport.upsertHost(req);
     await refreshAll();
+    setNotice(t('ssh.hosts.savedNotice', { name: saved.name }));
   };
 
   const handleImportConfig = async () => {

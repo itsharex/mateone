@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
@@ -16,12 +16,15 @@ import type {
 } from './sshTypes';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
+type AuditFilterMode = 'all' | 'failed' | 'high';
 
 export function SshAuditReplayPanel() {
   const { t } = useI18n();
   const [auditRows, setAuditRows] = useState<CommandAuditEntry[]>([]);
   const [recordings, setRecordings] = useState<SessionRecordingMeta[]>([]);
   const [search, setSearch] = useState('');
+  const [auditFilter, setAuditFilter] = useState<AuditFilterMode>('all');
+  const [hideEmptyRecs, setHideEmptyRecs] = useState(true);
   const [selectedRec, setSelectedRec] = useState<RecordingPlayback | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
@@ -33,8 +36,9 @@ export function SshAuditReplayPanel() {
   const cursorIdxRef = useRef<number>(0);
   const lastRenderedTimeRef = useRef<number>(-1);
   const decoderRef = useRef<TextDecoder>(new TextDecoder('utf-8', { fatal: false }));
+  const isFirstSearchRef = useRef(true);
 
-  const refresh = useCallback(async (q = search) => {
+  const refresh = useCallback(async (q: string) => {
     try {
       const [a, r] = await Promise.all([
         sshTransport.queryAudit({ search: q.trim() || undefined }),
@@ -45,11 +49,45 @@ export function SshAuditReplayPanel() {
     } catch {
       // ignore transient runtime load error
     }
-  }, [search]);
+  }, []);
 
   useEffect(() => {
     void refresh('');
   }, [refresh]);
+
+  useEffect(() => {
+    if (isFirstSearchRef.current) {
+      isFirstSearchRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void refresh(search);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search, refresh]);
+
+  const emptyRecCount = useMemo(
+    () => recordings.filter((r) => r.frameCount === 0 && r.durationSecs < 0.05).length,
+    [recordings],
+  );
+  const hasNonEmptyRecs = recordings.length > emptyRecCount;
+  const visibleRecordings = useMemo(() => {
+    if (!hideEmptyRecs || !hasNonEmptyRecs) return recordings;
+    return recordings.filter((r) => !(r.frameCount === 0 && r.durationSecs < 0.05));
+  }, [recordings, hideEmptyRecs, hasNonEmptyRecs]);
+
+  const filteredAuditRows = useMemo(() => {
+    return auditRows.filter((row) => {
+      if (auditFilter === 'failed') {
+        return row.exitCode !== null && row.exitCode !== undefined && row.exitCode !== 0;
+      }
+      if (auditFilter === 'high') {
+        const rl = row.riskLevel.toLowerCase();
+        return rl === 'high' || rl === 'critical';
+      }
+      return true;
+    });
+  }, [auditRows, auditFilter]);
 
   useEffect(() => {
     const el = playerMountRef.current;
@@ -163,8 +201,8 @@ export function SshAuditReplayPanel() {
     lastRenderedTimeRef.current = -1;
     const pb = await sshTransport.loadRecording(recId);
     setSelectedRec(pb);
-    setProgressSec(pb.meta.durationSecs || 0);
-    renderAtTime(pb, pb.meta.durationSecs || 0);
+    setProgressSec(0);
+    renderAtTime(pb, 0);
   };
 
   const togglePlay = () => {
@@ -223,10 +261,22 @@ export function SshAuditReplayPanel() {
         className="flex min-h-[380px] flex-col gap-3 rounded-2xl border p-4"
         style={{ backgroundColor: 'var(--mo-bg-surface)', borderColor: 'var(--mo-border-default)' }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-            {t('ssh.replay.title')} ({recordings.length})
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+              {t('ssh.replay.title')} ({visibleRecordings.length})
+            </span>
+            {emptyRecCount > 0 && hasNonEmptyRecs && (
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                <input
+                  type="checkbox"
+                  checked={hideEmptyRecs}
+                  onChange={(e) => setHideEmptyRecs(e.target.checked)}
+                />
+                <span>{t('ssh.replay.hideEmpty', { count: emptyRecCount })}</span>
+              </label>
+            )}
+          </div>
           {selectedRec && (
             <button
               type="button"
@@ -241,12 +291,12 @@ export function SshAuditReplayPanel() {
         </div>
 
         <div className="max-h-32 space-y-1 overflow-y-auto">
-          {recordings.length === 0 ? (
+          {visibleRecordings.length === 0 ? (
             <div className="py-4 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
               {t('ssh.replay.empty')}
             </div>
           ) : (
-            recordings.map((r) => (
+            visibleRecordings.map((r) => (
               <button
                 key={r.id}
                 type="button"
@@ -268,7 +318,17 @@ export function SshAuditReplayPanel() {
           )}
         </div>
 
-        <div ref={playerMountRef} className="min-h-[200px] flex-1 overflow-hidden rounded-xl border border-white/10 bg-[#111315] p-1" />
+        <div className="relative min-h-[200px] flex-1 overflow-hidden rounded-xl border border-white/10 bg-[#111315] p-1">
+          <div ref={playerMountRef} className="h-full w-full" />
+          {!selectedRec && (
+            <div
+              data-testid="ssh-replay-empty-overlay"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#111315]/85 px-4 text-center text-[11.5px] text-zinc-400"
+            >
+              {t('ssh.replay.selectPrompt')}
+            </div>
+          )}
+        </div>
 
         {selectedRec && (
           <div className="flex flex-wrap items-center gap-2">
@@ -324,9 +384,30 @@ export function SshAuditReplayPanel() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-            {t('ssh.audit.title')} ({auditRows.length})
+            {t('ssh.audit.title')} ({filteredAuditRows.length})
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              {([
+                { id: 'all', label: t('ssh.audit.filterAll') },
+                { id: 'failed', label: t('ssh.audit.filterFailed') },
+                { id: 'high', label: t('ssh.audit.filterHigh') },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAuditFilter(opt.id)}
+                  className="cursor-pointer rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium"
+                  style={{
+                    borderColor: auditFilter === opt.id ? 'var(--mo-accent-primary)' : 'var(--mo-border-default)',
+                    backgroundColor: auditFilter === opt.id ? 'var(--mo-composer-bg)' : 'transparent',
+                    color: auditFilter === opt.id ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <div
               className="flex h-7 items-center gap-1.5 rounded-full border px-2.5"
               style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-composer-bg)' }}
@@ -355,12 +436,31 @@ export function SshAuditReplayPanel() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto space-y-1.5">
-          {auditRows.length === 0 ? (
-            <div className="py-10 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-              {t('ssh.audit.empty')}
+          {filteredAuditRows.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-10 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+              <span>
+                {search.trim() || auditFilter !== 'all'
+                  ? t('ssh.audit.filteredEmpty')
+                  : t('ssh.audit.empty')}
+              </span>
+              {(search.trim() || auditFilter !== 'all') && (
+                <button
+                  type="button"
+                  data-testid="ssh-audit-clear-filters-btn"
+                  onClick={() => {
+                    setSearch('');
+                    setAuditFilter('all');
+                    void refresh('');
+                  }}
+                  className="mo-hover h-7 cursor-pointer rounded-full border px-3 text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+                >
+                  {t('ssh.audit.clearFilters')}
+                </button>
+              )}
             </div>
           ) : (
-            auditRows.map((row) => (
+            filteredAuditRows.map((row) => (
               <div
                 key={row.id}
                 className="space-y-1 rounded-xl border p-2.5"

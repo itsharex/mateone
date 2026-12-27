@@ -450,7 +450,7 @@ export function SshTerminalPane({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <label className="hidden shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap sm:inline-flex">
+          <label className="hidden h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded px-1.5 hover:bg-white/10 sm:inline-flex">
             <input
               type="checkbox"
               checked={autoCopy}
@@ -461,8 +461,9 @@ export function SshTerminalPane({
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
-            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-white/10"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-white/10"
             title={t('ssh.term.search')}
+            aria-label={t('ssh.term.search')}
           >
             <Search className="h-3.5 w-3.5" />
           </button>
@@ -504,21 +505,24 @@ export function SshTerminalPane({
           <button
             type="button"
             onClick={() => searchAddonRef.current?.findPrevious(searchQuery)}
-            className="cursor-pointer rounded p-0.5 hover:bg-white/10"
+            aria-label={t('ssh.term.searchPrev')}
+            className="cursor-pointer rounded p-1 hover:bg-white/10"
           >
             <ChevronUp className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => searchAddonRef.current?.findNext(searchQuery)}
-            className="cursor-pointer rounded p-0.5 hover:bg-white/10"
+            aria-label={t('ssh.term.searchNext')}
+            className="cursor-pointer rounded p-1 hover:bg-white/10"
           >
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setSearchOpen(false)}
-            className="cursor-pointer rounded p-0.5 hover:bg-white/10"
+            aria-label={t('ssh.term.searchClose')}
+            className="cursor-pointer rounded p-1 hover:bg-white/10"
           >
             <X className="h-3.5 w-3.5" />
           </button>

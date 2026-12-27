@@ -3659,5 +3659,18 @@
   "ssh.review.execResult": "执行结果",
   "ssh.review.noRemoteHost": "当前仅关联本地预览终端，请绑定真实远程主机后执行。",
   "ssh.tabs.paneLeft": "主栏 (Pane 1)",
-  "ssh.tabs.paneRight": "副栏 (Pane 2)"
+  "ssh.tabs.paneRight": "副栏 (Pane 2)",
+  "ssh.hosts.savedNotice": "已保存主机 {name}。",
+  "ssh.hosts.confirmDelete": "确认?",
+  "ssh.replay.selectPrompt": "请在上方选择一条会话录像开始回放",
+  "ssh.replay.hideEmpty": "隐藏空录像 ({count})",
+  "ssh.audit.filterAll": "全部",
+  "ssh.audit.filterFailed": "失败",
+  "ssh.audit.filterHigh": "高危+",
+  "ssh.audit.filteredEmpty": "当前筛选条件下暂无审计记录。",
+  "ssh.audit.clearFilters": "清空筛选",
+  "ssh.batch.runProbe": "执行只读巡检",
+  "ssh.term.searchPrev": "上一处匹配",
+  "ssh.term.searchNext": "下一处匹配",
+  "ssh.term.searchClose": "关闭搜索"
 }

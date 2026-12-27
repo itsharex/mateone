@@ -3659,5 +3659,18 @@
   "ssh.review.execResult": "실행 결과",
   "ssh.review.noRemoteHost": "연결된 원격 SSH 호스트가 없습니다 (로컬 미리보기 전용).",
   "ssh.tabs.paneLeft": "패널 1",
-  "ssh.tabs.paneRight": "패널 2"
+  "ssh.tabs.paneRight": "패널 2",
+  "ssh.hosts.savedNotice": "호스트 {name}이(가) 저장되었습니다.",
+  "ssh.hosts.confirmDelete": "확인?",
+  "ssh.replay.selectPrompt": "위에서 녹화를 선택해 재생을 시작하세요",
+  "ssh.replay.hideEmpty": "빈 녹화 숨기기 ({count})",
+  "ssh.audit.filterAll": "전체",
+  "ssh.audit.filterFailed": "실패",
+  "ssh.audit.filterHigh": "고위험+",
+  "ssh.audit.filteredEmpty": "현재 필터와 일치하는 감사 기록이 없습니다.",
+  "ssh.audit.clearFilters": "필터 초기화",
+  "ssh.batch.runProbe": "읽기 전용 점검 실행",
+  "ssh.term.searchPrev": "이전 일치",
+  "ssh.term.searchNext": "다음 일치",
+  "ssh.term.searchClose": "검색 닫기"
 }

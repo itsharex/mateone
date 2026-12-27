@@ -3659,5 +3659,18 @@
   "ssh.review.execResult": "Resultado de ejecución",
   "ssh.review.noRemoteHost": "No hay host remoto SSH asociado (solo vista local).",
   "ssh.tabs.paneLeft": "Panel 1",
-  "ssh.tabs.paneRight": "Panel 2"
+  "ssh.tabs.paneRight": "Panel 2",
+  "ssh.hosts.savedNotice": "Host {name} guardado.",
+  "ssh.hosts.confirmDelete": "¿Confirmar?",
+  "ssh.replay.selectPrompt": "Selecciona una grabación arriba para reproducir",
+  "ssh.replay.hideEmpty": "Ocultar vacías ({count})",
+  "ssh.audit.filterAll": "Todas",
+  "ssh.audit.filterFailed": "Fallidas",
+  "ssh.audit.filterHigh": "Alto+",
+  "ssh.audit.filteredEmpty": "No hay registros que coincidan con el filtro.",
+  "ssh.audit.clearFilters": "Limpiar filtros",
+  "ssh.batch.runProbe": "Ejecutar sonda de solo lectura",
+  "ssh.term.searchPrev": "Coincidencia anterior",
+  "ssh.term.searchNext": "Siguiente coincidencia",
+  "ssh.term.searchClose": "Cerrar búsqueda"
 }

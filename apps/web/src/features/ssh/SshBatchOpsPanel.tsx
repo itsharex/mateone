@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CheckCircle2, Layers, ShieldAlert, XCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, Layers, Play, ShieldAlert, XCircle } from 'lucide-react';
 import { UiInput } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { sshTransport } from './sshTransport';
@@ -24,6 +24,30 @@ export function SshBatchOpsPanel({ hosts, onProposeReview }: SshBatchOpsPanelPro
   const [results, setResults] = useState<BatchHostResult[]>([]);
   const [running, setRunning] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const h of hosts) {
+      const g = h.group || 'Default';
+      const arr = map.get(g) ?? [];
+      arr.push(h.id);
+      map.set(g, arr);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [hosts]);
+
+  const isSafeProbe = useMemo(() => {
+    const trimmed = command.trim();
+    return QUICK_PROBES.some((p) => p.cmd === trimmed);
+  }, [command]);
+
+  const toggleGroup = (ids: string[]) => {
+    setSelectedIds((prev) => {
+      const allSelected = ids.every((id) => prev.includes(id));
+      if (allSelected) return prev.filter((id) => !ids.includes(id));
+      return Array.from(new Set([...prev, ...ids]));
+    });
+  };
 
   const toggleHost = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -80,6 +104,28 @@ export function SshBatchOpsPanel({ hosts, onProposeReview }: SshBatchOpsPanelPro
           </div>
         </div>
 
+        {groups.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {groups.map(([groupName, ids]) => {
+              const allIn = ids.every((id) => selectedIds.includes(id));
+              return (
+                <button
+                  key={groupName}
+                  type="button"
+                  onClick={() => toggleGroup(ids)}
+                  className="mo-hover cursor-pointer rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium"
+                  style={{
+                    borderColor: allIn ? 'var(--mo-accent-primary)' : 'var(--mo-border-default)',
+                    color: allIn ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                  }}
+                >
+                  {groupName} ({ids.length})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-2">
           {hosts.map((h) => {
             const active = selectedIds.includes(h.id);
@@ -97,6 +143,11 @@ export function SshBatchOpsPanel({ hosts, onProposeReview }: SshBatchOpsPanelPro
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${h.status === 'connected' ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
                 <span>{h.name}</span>
+                {h.group && (
+                  <span className="rounded px-1 py-px text-[9.5px] opacity-70" style={{ backgroundColor: 'var(--mo-pill-bg)' }}>
+                    {h.group}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -130,8 +181,8 @@ export function SshBatchOpsPanel({ hosts, onProposeReview }: SshBatchOpsPanelPro
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-4 text-xs font-medium disabled:opacity-45"
             style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
           >
-            <ShieldAlert className="h-3.5 w-3.5" />
-            <span>{t('ssh.batch.runReviewed')}</span>
+            {isSafeProbe ? <Play className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+            <span>{isSafeProbe ? t('ssh.batch.runProbe') : t('ssh.batch.runReviewed')}</span>
           </button>
         </div>
 

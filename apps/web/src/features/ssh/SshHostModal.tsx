@@ -117,7 +117,9 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1">
-            <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.name')}</span>
+            <span style={{ color: 'var(--mo-fg-secondary)' }}>
+              {t('ssh.hosts.name')} <span className="text-red-500">*</span>
+            </span>
             <UiInput value={name} onChange={(e) => setName(e.target.value)} placeholder="prod-web-01" />
           </label>
           <label className="block space-y-1">
@@ -127,7 +129,9 @@ export function SshHostModal({ open, editing, allHosts, onClose, onSave }: SshHo
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_100px_140px]">
           <label className="block space-y-1">
-            <span style={{ color: 'var(--mo-fg-secondary)' }}>{t('ssh.hosts.hostname')}</span>
+            <span style={{ color: 'var(--mo-fg-secondary)' }}>
+              {t('ssh.hosts.hostname')} <span className="text-red-500">*</span>
+            </span>
             <UiInput value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="10.0.1.12" className="font-mono" />
           </label>
           <label className="block space-y-1">

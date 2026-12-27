@@ -3659,5 +3659,18 @@
   "ssh.review.execResult": "Execution Result",
   "ssh.review.noRemoteHost": "No remote SSH host attached (local preview only).",
   "ssh.tabs.paneLeft": "Pane 1",
-  "ssh.tabs.paneRight": "Pane 2"
+  "ssh.tabs.paneRight": "Pane 2",
+  "ssh.hosts.savedNotice": "Saved host {name}.",
+  "ssh.hosts.confirmDelete": "Confirm?",
+  "ssh.replay.selectPrompt": "Select a recording above to start playback",
+  "ssh.replay.hideEmpty": "Hide empty ({count})",
+  "ssh.audit.filterAll": "All",
+  "ssh.audit.filterFailed": "Failed",
+  "ssh.audit.filterHigh": "High+",
+  "ssh.audit.filteredEmpty": "No audit entries match the current filters.",
+  "ssh.audit.clearFilters": "Clear Filters",
+  "ssh.batch.runProbe": "Run Read-Only Probe",
+  "ssh.term.searchPrev": "Previous match",
+  "ssh.term.searchNext": "Next match",
+  "ssh.term.searchClose": "Close search"
 }

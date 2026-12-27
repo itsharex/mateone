@@ -3659,5 +3659,18 @@
   "ssh.review.execResult": "実行結果",
   "ssh.review.noRemoteHost": "リモートSSHホストが割り当てられていません。",
   "ssh.tabs.paneLeft": "ペイン 1",
-  "ssh.tabs.paneRight": "ペイン 2"
+  "ssh.tabs.paneRight": "ペイン 2",
+  "ssh.hosts.savedNotice": "ホスト {name} を保存しました。",
+  "ssh.hosts.confirmDelete": "確認?",
+  "ssh.replay.selectPrompt": "上から録画を選択して再生を開始",
+  "ssh.replay.hideEmpty": "空を非表示 ({count})",
+  "ssh.audit.filterAll": "すべて",
+  "ssh.audit.filterFailed": "失敗",
+  "ssh.audit.filterHigh": "高リスク+",
+  "ssh.audit.filteredEmpty": "現在のフィルターに一致する記録はありません。",
+  "ssh.audit.clearFilters": "フィルターをクリア",
+  "ssh.batch.runProbe": "読み取り専用プローブを実行",
+  "ssh.term.searchPrev": "前の一致",
+  "ssh.term.searchNext": "次の一致",
+  "ssh.term.searchClose": "検索を閉じる"
 }
