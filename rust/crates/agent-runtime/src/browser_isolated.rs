@@ -1,262 +1,51 @@
 //! Isolated Chrome / Edge / Chromium CDP backend for MateOne Browser Use.
 //!
 //! Launches a dedicated browser instance with an isolated user-data-dir so agent
-//! sessions never touch the user's daily browser profile. Reuses `browser_ext`'s
-//! URL allowlist, domain policy, post-execution redirect guard, credential redaction,
-//! and output truncation helpers so all browser backends share identical security rules.
+//! sessions never touch the user's daily browser profile. Reuses `browser_policy`
+//! for URL allowlist, domain policy, post-execution redirect guard, redaction,
+//! truncation, and safe file upload guards. JS scripts live in `browser_isolated_scripts`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use futures::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-use crate::browser_ext::{
-    enforce_post_exec_policy, validate_action_and_url, BrowserExtPolicy,
+pub use crate::browser_isolated_cdp::{
+    cdp_call, discover_browser_executable, dispatch_mouse_click, dispatch_mouse_drag,
+    extract_tab_id, navigate_and_wait_ready, url_encode_query, BrowserBinaryInfo, CdpTarget,
+    IsolatedBrowserStatus,
+};
+use crate::browser_isolated_scripts::{
+    cdp_act_script, cdp_console_read_script, cdp_dialog_script, cdp_extract_script,
+    cdp_observer_init_script, cdp_requests_read_script, cdp_snapshot_script, cdp_upload_script,
+    cdp_wait_script,
+};
+use crate::browser_policy::{
+    enforce_post_exec_policy, prepare_upload_files, validate_action_and_url, BrowserExtPolicy,
 };
 
 const DEFAULT_CDP_PORT: u16 = 19_222;
 const MAX_BATCH_STEPS: usize = 12;
 const MAX_READ_URLS: usize = 4;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowserBinaryInfo {
-    pub executable_path: String,
-    pub browser_name: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IsolatedBrowserStatus {
-    pub installed: bool,
-    pub executable_path: Option<String>,
-    pub browser_name: Option<String>,
-    pub running: bool,
-    pub pid: Option<u32>,
-    pub cdp_port: u16,
-    pub user_data_dir: String,
-    pub tab_count: usize,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct CdpTarget {
-    id: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    url: String,
-    #[serde(rename = "type", default)]
-    target_type: String,
-    #[serde(rename = "webSocketDebuggerUrl", default)]
-    ws_url: String,
-}
-
-pub fn discover_browser_executable() -> Option<BrowserBinaryInfo> {
-    if let Ok(explicit) = std::env::var("MATEONE_BROWSER_EXECUTABLE") {
-        let p = PathBuf::from(explicit.trim());
-        if p.is_file() {
-            let name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Chrome")
-                .to_string();
-            return Some(BrowserBinaryInfo {
-                executable_path: p.to_string_lossy().to_string(),
-                browser_name: name,
-            });
-        }
-    }
-
-    let candidates: &[(&str, &str)] = if cfg!(target_os = "macos") {
-        &[
-            ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Google Chrome"),
-            ("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Microsoft Edge"),
-            ("/Applications/Chromium.app/Contents/MacOS/Chromium", "Chromium"),
-            ("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "Brave"),
-        ]
-    } else if cfg!(target_os = "windows") {
-        &[
-            (r"C:\Program Files\Google\Chrome\Application\chrome.exe", "Google Chrome"),
-            (r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe", "Google Chrome"),
-            (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "Microsoft Edge"),
-            (r"C:\Program Files\Microsoft\Edge\Application\msedge.exe", "Microsoft Edge"),
-        ]
-    } else {
-        &[
-            ("/usr/bin/google-chrome", "Google Chrome"),
-            ("/usr/bin/google-chrome-stable", "Google Chrome"),
-            ("/usr/bin/chromium", "Chromium"),
-            ("/usr/bin/chromium-browser", "Chromium"),
-            ("/usr/bin/microsoft-edge", "Microsoft Edge"),
-        ]
-    };
-
-    for (path, label) in candidates {
-        if Path::new(path).is_file() {
-            return Some(BrowserBinaryInfo {
-                executable_path: (*path).to_string(),
-                browser_name: (*label).to_string(),
-            });
-        }
-    }
-    None
-}
-
-fn cdp_snapshot_script(max_chars: usize, max_elements: usize) -> String {
-    format!(
-        r#"(() => {{
-  const maxChars = {max_chars};
-  const maxElements = {max_elements};
-  const sel = 'a[href],button,input,select,textarea,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="tab"],[contenteditable="true"]';
-  const elements = [];
-  const seen = new Set();
-  let refNum = 1;
-  const isVisible = (el) => {{
-    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
-    const st = window.getComputedStyle(el);
-    if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  }};
-  const walk = (root) => {{
-    if (!root || elements.length >= maxElements) return;
-    let nodes = [];
-    try {{ nodes = root.querySelectorAll(sel); }} catch {{ return; }}
-    for (const el of nodes) {{
-      if (elements.length >= maxElements) break;
-      if (seen.has(el) || !isVisible(el)) continue;
-      seen.add(el);
-      const ref = 'e' + (refNum++);
-      try {{ el.setAttribute('data-mateone-ref', ref); }} catch {{}}
-      const tag = (el.tagName || '').toLowerCase();
-      const type = el.getAttribute?.('type') || undefined;
-      const label = (el.getAttribute?.('aria-label') || el.innerText || el.textContent || el.getAttribute?.('placeholder') || el.getAttribute?.('name') || el.id || '').replace(/\s+/g, ' ').trim().slice(0, 140);
-      elements.push({{ ref, tag, role: el.getAttribute?.('role') || undefined, type, label, href: tag === 'a' ? (el.getAttribute?.('href') || undefined) : undefined }});
-    }}
-    let all = [];
-    try {{ all = root.querySelectorAll('*'); }} catch {{ return; }}
-    for (const el of all) {{
-      if (elements.length >= maxElements) break;
-      if (el.shadowRoot) walk(el.shadowRoot);
-    }}
-  }};
-  walk(document);
-  const rawText = (document.body?.innerText || '').replace(/\n{{3,}}/g, '\n\n').trim();
-  const truncated = rawText.length > maxChars;
-  return {{
-    ok: true,
-    url: location.href,
-    title: document.title,
-    elements,
-    text: truncated ? rawText.slice(0, maxChars) : rawText,
-    truncated,
-    loginWall: {{
-      hasPasswordField: Boolean(document.querySelector('input[type="password"]')),
-      hasOtpField: Boolean(document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="2fa" i]'))
-    }}
-  }};
-}})()"#
-    )
-}
-
-fn cdp_act_script(payload_json: &str) -> String {
-    format!(
-        r#"(() => {{
-  const spec = {payload_json};
-  const findTarget = (ref, selector) => {{
-    if (ref) {{
-      const hit = document.querySelector('[data-mateone-ref="' + CSS.escape(ref) + '"]');
-      if (hit) return hit;
-    }}
-    if (selector) return document.querySelector(selector);
-    return null;
-  }};
-  const kind = String(spec.kind || 'click').toLowerCase();
-  if (kind === 'scroll') {{
-    const dy = Number.isFinite(Number(spec.deltaY)) ? Number(spec.deltaY) : 500;
-    window.scrollBy({{ top: dy, behavior: 'auto' }});
-    return {{ ok: true, kind, scrollY: window.scrollY, url: location.href, title: document.title }};
-  }}
-  const el = findTarget(spec.ref, spec.selector);
-  if (!el) return {{ ok: false, error: 'ELEMENT_NOT_FOUND', message: 'Element not found' }};
-  el.scrollIntoView?.({{ block: 'center', inline: 'nearest' }});
-  if (kind === 'click') {{ el.focus?.(); el.click(); return {{ ok: true, kind, url: location.href, title: document.title }}; }}
-  if (kind === 'hover') {{ el.dispatchEvent(new MouseEvent('mouseover', {{ bubbles: true }})); return {{ ok: true, kind, url: location.href, title: document.title }}; }}
-  if (kind === 'type') {{
-    const val = String(spec.text ?? '');
-    el.focus?.();
-    if ('value' in el) {{ el.value = val; el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.dispatchEvent(new Event('change', {{ bubbles: true }})); }}
-    else if (el.isContentEditable) {{ el.textContent = val; el.dispatchEvent(new Event('input', {{ bubbles: true }})); }}
-    if (spec.submit && el.form && typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
-    return {{ ok: true, kind, typedLength: val.length, url: location.href, title: document.title }};
-  }}
-  if (kind === 'press') {{
-    const key = String(spec.key || 'Enter');
-    el.focus?.();
-    el.dispatchEvent(new KeyboardEvent('keydown', {{ key, bubbles: true }}));
-    el.dispatchEvent(new KeyboardEvent('keyup', {{ key, bubbles: true }}));
-    if (key === 'Enter' && el.form && typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
-    return {{ ok: true, kind, key, url: location.href, title: document.title }};
-  }}
-  if (kind === 'select') {{
-    if ((el.tagName || '').toLowerCase() !== 'select') return {{ ok: false, error: 'NOT_A_SELECT' }};
-    el.value = String(spec.value ?? '');
-    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
-    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
-    return {{ ok: true, kind, value: el.value, url: location.href, title: document.title }};
-  }}
-  return {{ ok: false, error: 'UNSUPPORTED_ACTION', message: 'Unsupported action kind: ' + kind }};
-}})()"#
-    )
-}
-
-fn cdp_extract_script(payload_json: &str) -> String {
-    format!(
-        r#"(() => {{
-  const spec = {payload_json};
-  const fields = spec.fields && typeof spec.fields === 'object' ? spec.fields : {{}};
-  const readField = (scope, fSpec) => {{
-    const sel = typeof fSpec === 'string' ? fSpec : fSpec?.selector;
-    const attr = typeof fSpec === 'object' ? fSpec?.attr : null;
-    if (!sel) return null;
-    const n = scope.querySelector(sel);
-    if (!n) return null;
-    return attr ? n.getAttribute(attr) : (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
-  }};
-  if (spec.multiple && spec.selector) {{
-    const rows = [...document.querySelectorAll(spec.selector)].slice(0, 100);
-    return {{ ok: true, url: location.href, title: document.title, records: rows.map((r) => {{ const rec = {{}}; for (const [k, f] of Object.entries(fields)) rec[k] = readField(r, f); return rec; }}) }};
-  }}
-  const record = {{}};
-  for (const [k, f] of Object.entries(fields)) record[k] = readField(document, f);
-  return {{ ok: true, url: location.href, title: document.title, record }};
-}})()"#
-    )
-}
-
-fn url_encode_query(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 pub struct IsolatedBrowserManager {
     user_data_dir: PathBuf,
     cdp_port: u16,
     http: reqwest::Client,
     child: Mutex<Option<Child>>,
+}
+
+impl Drop for IsolatedBrowserManager {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.child.try_lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
 }
 
 impl IsolatedBrowserManager {
@@ -267,6 +56,10 @@ impl IsolatedBrowserManager {
             .and_then(|s| s.trim().parse::<u16>().ok())
             .filter(|p| *p >= 1024)
             .unwrap_or(DEFAULT_CDP_PORT);
+        Self::open_with_port(user_data_dir, cdp_port)
+    }
+
+    pub fn open_with_port(user_data_dir: PathBuf, cdp_port: u16) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()
@@ -292,19 +85,35 @@ impl IsolatedBrowserManager {
     }
 
     async fn is_cdp_alive(&self) -> bool {
-        let url = format!("{}/json/version", self.cdp_base());
         self.http
-            .get(url)
+            .get(format!("{}/json/version", self.cdp_base()))
             .send()
             .await
             .is_ok_and(|r| r.status().is_success())
     }
 
-    async fn list_page_targets(&self) -> Result<Vec<CdpTarget>, String> {
-        let url = format!("{}/json/list", self.cdp_base());
+    async fn browser_ws_url(&self) -> Result<String, String> {
         let resp = self
             .http
-            .get(url)
+            .get(format!("{}/json/version", self.cdp_base()))
+            .send()
+            .await
+            .map_err(|e| format!("Failed to reach isolated browser version endpoint: {e}"))?;
+        let val: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Invalid /json/version payload: {e}"))?;
+        val.get("webSocketDebuggerUrl")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| "Missing webSocketDebuggerUrl in /json/version.".to_string())
+    }
+
+    async fn list_page_targets(&self) -> Result<Vec<CdpTarget>, String> {
+        let resp = self
+            .http
+            .get(format!("{}/json/list", self.cdp_base()))
             .send()
             .await
             .map_err(|e| format!("Failed to reach isolated browser CDP: {e}"))?;
@@ -312,10 +121,7 @@ impl IsolatedBrowserManager {
             .json()
             .await
             .map_err(|e| format!("Invalid CDP target list: {e}"))?;
-        Ok(targets
-            .into_iter()
-            .filter(|t| t.target_type == "page")
-            .collect())
+        Ok(targets.into_iter().filter(|t| t.target_type == "page").collect())
     }
 
     pub async fn status(&self) -> IsolatedBrowserStatus {
@@ -402,59 +208,52 @@ impl IsolatedBrowserManager {
         self.status().await
     }
 
-    async fn cdp_call(
-        &self,
-        ws_url: &str,
-        method: &str,
-        params: Value,
-        timeout_ms: u64,
-    ) -> Result<Value, String> {
-        let clamped = timeout_ms.clamp(1_000, 30_000);
-        tokio::time::timeout(Duration::from_millis(clamped), async {
-            let (mut ws, _) = tokio_tungstenite::connect_async(ws_url)
-                .await
-                .map_err(|e| format!("CDP WebSocket connect failed: {e}"))?;
-            let msg = json!({
-                "id": 1,
-                "method": method,
-                "params": params,
-            });
-            ws.send(WsMessage::Text(msg.to_string().into()))
-                .await
-                .map_err(|e| format!("CDP send failed: {e}"))?;
-
-            while let Some(Ok(frame)) = ws.next().await {
-                if let WsMessage::Text(txt) = frame {
-                    let Ok(val) = serde_json::from_str::<Value>(&txt) else {
-                        continue;
-                    };
-                    if val.get("id").and_then(|v| v.as_u64()) == Some(1) {
-                        let _ = ws.close(None).await;
-                        if let Some(err) = val.get("error") {
-                            return Err(format!("CDP error: {err}"));
-                        }
-                        return Ok(val.get("result").cloned().unwrap_or(Value::Null));
-                    }
+    async fn create_blank_target(&self) -> Result<CdpTarget, String> {
+        let endpoint = format!("{}/json/new?{}", self.cdp_base(), url_encode_query("about:blank"));
+        if let Ok(resp) = self.http.put(endpoint).send().await {
+            if resp.status().is_success() {
+                if let Ok(t) = resp.json::<CdpTarget>().await {
+                    return Ok(t);
                 }
             }
-            Err("CDP WebSocket closed before response.".to_string())
-        })
-        .await
-        .map_err(|_| format!("CDP call '{method}' timed out after {clamped}ms."))?
+        }
+        // Fallback: browser-level CDP WS Target.createTarget for Chromium builds that reject /json/new.
+        let bws = self.browser_ws_url().await?;
+        let created = cdp_call(&bws, "Target.createTarget", json!({ "url": "about:blank" }), 8_000).await?;
+        let target_id = created
+            .get("targetId")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Target.createTarget returned no targetId.".to_string())?;
+        self.resolve_target(Some(target_id)).await
     }
 
     async fn resolve_target(&self, tab_id: Option<&str>) -> Result<CdpTarget, String> {
         let pages = self.list_page_targets().await?;
         if let Some(id) = tab_id.map(str::trim).filter(|s| !s.is_empty()) {
-            return pages
-                .into_iter()
-                .find(|t| t.id == id)
-                .ok_or_else(|| format!("Isolated browser tab '{id}' not found."));
+            if let Some(exact) = pages.iter().find(|t| t.id == id) {
+                return Ok(exact.clone());
+            }
+            if let Ok(idx) = id.parse::<usize>() {
+                if let Some(by_idx) = pages.get(idx) {
+                    return Ok(by_idx.clone());
+                }
+            }
+            return Err(format!("Isolated browser tab '{id}' not found."));
         }
         pages
             .into_iter()
             .last()
             .ok_or_else(|| "No pages open in isolated browser. Call browser_open first.".to_string())
+    }
+
+    async fn ensure_observer(&self, ws_url: &str, timeout_ms: u64) {
+        let _ = cdp_call(
+            ws_url,
+            "Runtime.evaluate",
+            json!({ "expression": cdp_observer_init_script(), "returnByValue": true }),
+            timeout_ms,
+        )
+        .await;
     }
 
     pub async fn dispatch_action(
@@ -491,180 +290,220 @@ impl IsolatedBrowserManager {
             }
         }
 
+        let tab_id_owned = extract_tab_id(&payload);
+        let tab_id_ref = tab_id_owned.as_deref();
+
         let raw_result = match action {
             "tabs" => {
                 let pages = self.list_page_targets().await?;
                 let tabs: Vec<Value> = pages
                     .into_iter()
-                    .map(|p| {
-                        json!({
-                            "id": p.id,
-                            "title": p.title,
-                            "url": p.url,
-                            "active": true,
-                            "owner": "mateone",
-                        })
-                    })
+                    .map(|p| json!({ "id": p.id, "title": p.title, "url": p.url, "active": true, "owner": "mateone" }))
                     .collect();
                 json!({ "ok": true, "backend": "isolated", "tabs": tabs })
             }
             "open" => {
                 let url = target_url.unwrap_or("about:blank");
-                let endpoint = format!("{}/json/new?{}", self.cdp_base(), url_encode_query(url));
-                let resp = self
-                    .http
-                    .put(endpoint)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Failed to open isolated tab: {e}"))?;
-                let t: CdpTarget = resp
-                    .json()
-                    .await
-                    .map_err(|e| format!("Invalid CDP new-tab response: {e}"))?;
-                tokio::time::sleep(Duration::from_millis(600)).await;
-                json!({
-                    "ok": true,
-                    "backend": "isolated",
-                    "tabId": t.id,
-                    "url": t.url,
-                    "title": t.title,
-                    "owner": "mateone",
-                })
+                let target = self.create_blank_target().await?;
+                let (final_url, final_title) = if url != "about:blank" {
+                    navigate_and_wait_ready(&target.ws_url, url, timeout_ms).await?
+                } else {
+                    (target.url, target.title)
+                };
+                json!({ "ok": true, "backend": "isolated", "tabId": target.id, "url": final_url, "title": final_title, "owner": "mateone" })
             }
             "focus" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let _ = self
-                    .http
-                    .get(format!("{}/json/activate/{}", self.cdp_base(), tab.id))
-                    .send()
-                    .await;
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let _ = self.http.get(format!("{}/json/activate/{}", self.cdp_base(), tab.id)).send().await;
                 json!({ "ok": true, "backend": "isolated", "tabId": tab.id })
             }
             "close" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let _ = self
-                    .http
-                    .get(format!("{}/json/close/{}", self.cdp_base(), tab.id))
-                    .send()
-                    .await;
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let _ = self.http.get(format!("{}/json/close/{}", self.cdp_base(), tab.id)).send().await;
                 json!({ "ok": true, "backend": "isolated", "closedTabId": tab.id })
             }
             "navigate" => {
                 let url = target_url.unwrap_or("");
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let _ = self
-                    .cdp_call(&tab.ws_url, "Page.navigate", json!({ "url": url }), timeout_ms)
-                    .await?;
-                tokio::time::sleep(Duration::from_millis(600)).await;
-                json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "url": url })
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let (final_url, final_title) = navigate_and_wait_ready(&tab.ws_url, url, timeout_ms).await?;
+                json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "url": final_url, "title": final_title })
             }
             "snapshot" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
+                let tab = self.resolve_target(tab_id_ref).await?;
                 let max_chars = payload.get("maxChars").and_then(|v| v.as_u64()).unwrap_or(12_000).clamp(500, 30_000) as usize;
                 let max_els = payload.get("maxElements").and_then(|v| v.as_u64()).unwrap_or(120).clamp(10, 200) as usize;
-                let res = self
-                    .cdp_call(
-                        &tab.ws_url,
-                        "Runtime.evaluate",
-                        json!({ "expression": cdp_snapshot_script(max_chars, max_els), "returnByValue": true }),
-                        timeout_ms,
-                    )
-                    .await?;
-                res.pointer("/result/value")
-                    .cloned()
-                    .unwrap_or_else(|| json!({ "ok": false, "error": "EMPTY_SNAPSHOT" }))
-            }
-            "act" | "click" | "type" | "press" | "select" | "hover" | "scroll" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let mut spec = payload.clone();
-                if action != "act" {
-                    if let Some(obj) = spec.as_object_mut() {
-                        obj.insert("kind".to_string(), Value::String(action.to_string()));
-                    }
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_snapshot_script(max_chars, max_els), "returnByValue": true }), timeout_ms).await?;
+                let mut out = res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "EMPTY_SNAPSHOT" }));
+                if let Some(obj) = out.as_object_mut() {
+                    obj.entry("tabId").or_insert_with(|| Value::String(tab.id.clone()));
                 }
-                let encoded = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
-                let res = self
-                    .cdp_call(
-                        &tab.ws_url,
-                        "Runtime.evaluate",
-                        json!({ "expression": cdp_act_script(&encoded), "returnByValue": true }),
-                        timeout_ms,
-                    )
-                    .await?;
-                res.pointer("/result/value")
-                    .cloned()
-                    .unwrap_or_else(|| json!({ "ok": false, "error": "ACTION_FAILED" }))
+                out
+            }
+            "resize" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let width = payload.get("width").and_then(|v| v.as_u64()).unwrap_or(1280).clamp(320, 3840);
+                let height = payload.get("height").and_then(|v| v.as_u64()).unwrap_or(800).clamp(240, 2160);
+                let _ = cdp_call(&tab.ws_url, "Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false }), timeout_ms).await?;
+                json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "width": width, "height": height })
+            }
+            "clickCoords" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let x = payload.get("x").and_then(|v| v.as_f64()).ok_or_else(|| "INVALID_COORDS: x required".to_string())?;
+                let y = payload.get("y").and_then(|v| v.as_f64()).ok_or_else(|| "INVALID_COORDS: y required".to_string())?;
+                let btn = payload.get("button").and_then(|v| v.as_str()).unwrap_or("left");
+                let dbl = payload.get("doubleClick").and_then(|v| v.as_bool()).unwrap_or(false);
+                dispatch_mouse_click(&tab.ws_url, x, y, btn, dbl, timeout_ms).await?
+            }
+            "act" | "click" | "drag" | "type" | "press" | "select" | "hover" | "scroll" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let kind = if action == "act" {
+                    payload.get("kind").and_then(|v| v.as_str()).unwrap_or("click").to_string()
+                } else {
+                    action.to_string()
+                };
+                if kind == "clickCoords" {
+                    let x = payload.get("x").and_then(|v| v.as_f64()).ok_or_else(|| "INVALID_COORDS: x required".to_string())?;
+                    let y = payload.get("y").and_then(|v| v.as_f64()).ok_or_else(|| "INVALID_COORDS: y required".to_string())?;
+                    let btn = payload.get("button").and_then(|v| v.as_str()).unwrap_or("left");
+                    let dbl = payload.get("doubleClick").and_then(|v| v.as_bool()).unwrap_or(false);
+                    dispatch_mouse_click(&tab.ws_url, x, y, btn, dbl, timeout_ms).await?
+                } else if kind == "drag"
+                    && payload.get("startX").and_then(|v| v.as_f64()).is_some()
+                    && payload.get("endX").and_then(|v| v.as_f64()).is_some()
+                {
+                    let sx = payload.get("startX").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let sy = payload.get("startY").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let ex = payload.get("endX").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let ey = payload.get("endY").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    dispatch_mouse_drag(&tab.ws_url, sx, sy, ex, ey, timeout_ms).await?
+                } else {
+                    let mut spec = payload.clone();
+                    if let Some(obj) = spec.as_object_mut() {
+                        obj.insert("kind".to_string(), Value::String(kind));
+                    }
+                    let encoded = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
+                    let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_act_script(&encoded), "returnByValue": true }), timeout_ms).await?;
+                    res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "ACTION_FAILED" }))
+                }
             }
             "extract" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
+                let tab = self.resolve_target(tab_id_ref).await?;
                 let encoded = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
-                let res = self
-                    .cdp_call(
-                        &tab.ws_url,
-                        "Runtime.evaluate",
-                        json!({ "expression": cdp_extract_script(&encoded), "returnByValue": true }),
-                        timeout_ms,
-                    )
-                    .await?;
-                res.pointer("/result/value")
-                    .cloned()
-                    .unwrap_or_else(|| json!({ "ok": false, "error": "EMPTY_EXTRACT" }))
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_extract_script(&encoded), "returnByValue": true }), timeout_ms).await?;
+                res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "EMPTY_EXTRACT" }))
+            }
+            "upload" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let mut spec = payload.clone();
+                if let Some(raw_paths) = spec.get("paths").and_then(|v| v.as_array()) {
+                    let mut paths = Vec::with_capacity(raw_paths.len());
+                    for item in raw_paths {
+                        let Some(s) = item.as_str() else {
+                            return Err("UPLOAD_INVALID: Every entry in 'paths' must be a string path.".to_string());
+                        };
+                        paths.push(s.to_string());
+                    }
+                    let encoded = tokio::task::spawn_blocking(move || prepare_upload_files(&paths))
+                        .await
+                        .map_err(|e| format!("Upload task failed: {e}"))??;
+                    if let Some(obj) = spec.as_object_mut() {
+                        obj.remove("paths");
+                        obj.insert("files".to_string(), Value::Array(encoded));
+                    }
+                } else if spec.get("files").is_none() {
+                    return Err("UPLOAD_INVALID: upload requires 'paths'.".to_string());
+                }
+                let spec_json = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_upload_script(&spec_json), "returnByValue": true }), timeout_ms).await?;
+                res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "UPLOAD_FAILED" }))
+            }
+            "console" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                self.ensure_observer(&tab.ws_url, timeout_ms).await;
+                let opts = json!({ "level": payload.get("level"), "clear": payload.get("clear").and_then(|v| v.as_bool()).unwrap_or(false) });
+                let opts_json = serde_json::to_string(&opts).unwrap_or_else(|_| "{}".to_string());
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_console_read_script(&opts_json), "returnByValue": true }), timeout_ms).await?;
+                res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": true, "messages": [] }))
+            }
+            "requests" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                self.ensure_observer(&tab.ws_url, timeout_ms).await;
+                let opts = json!({ "filter": payload.get("filter"), "clear": payload.get("clear").and_then(|v| v.as_bool()).unwrap_or(false) });
+                let opts_json = serde_json::to_string(&opts).unwrap_or_else(|_| "{}".to_string());
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_requests_read_script(&opts_json), "returnByValue": true }), timeout_ms).await?;
+                res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": true, "requests": [] }))
+            }
+            "dialog" => {
+                let tab = self.resolve_target(tab_id_ref).await?;
+                self.ensure_observer(&tab.ws_url, timeout_ms).await;
+                let opts_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": cdp_dialog_script(&opts_json), "returnByValue": true }), timeout_ms).await?;
+                res.pointer("/result/value").cloned().unwrap_or_else(|| json!({ "ok": false, "error": "DIALOG_FAILED" }))
             }
             "evaluate" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let script = payload
-                    .get("script")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| "INVALID_SCRIPT: script is required".to_string())?;
-                let res = self
-                    .cdp_call(
-                        &tab.ws_url,
-                        "Runtime.evaluate",
-                        json!({ "expression": script, "returnByValue": true, "awaitPromise": true }),
-                        timeout_ms,
-                    )
-                    .await?;
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let script = payload.get("script").and_then(|v| v.as_str()).ok_or_else(|| "INVALID_SCRIPT: script is required".to_string())?;
+                let res = cdp_call(&tab.ws_url, "Runtime.evaluate", json!({ "expression": script, "returnByValue": true, "awaitPromise": true }), timeout_ms).await?;
                 let val = res.pointer("/result/value").cloned().unwrap_or(Value::Null);
                 json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "value": val })
             }
             "screenshot" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let res = self
-                    .cdp_call(&tab.ws_url, "Page.captureScreenshot", json!({ "format": "png" }), timeout_ms)
-                    .await?;
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let res = cdp_call(&tab.ws_url, "Page.captureScreenshot", json!({ "format": "png" }), timeout_ms).await?;
                 let data = res.get("data").and_then(|v| v.as_str()).unwrap_or("");
-                json!({
-                    "ok": true,
-                    "backend": "isolated",
-                    "tabId": tab.id,
-                    "mimeType": "image/png",
-                    "dataUrl": format!("data:image/png;base64,{data}"),
-                })
+                json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "mimeType": "image/png", "dataUrl": format!("data:image/png;base64,{data}") })
             }
             "pdf" => {
-                let tab = self.resolve_target(payload.get("tabId").and_then(|v| v.as_str())).await?;
-                let res = self
-                    .cdp_call(&tab.ws_url, "Page.printToPDF", json!({ "printBackground": true }), timeout_ms)
-                    .await?;
+                let tab = self.resolve_target(tab_id_ref).await?;
+                let res = cdp_call(&tab.ws_url, "Page.printToPDF", json!({ "printBackground": true }), timeout_ms).await?;
                 let data = res.get("data").and_then(|v| v.as_str()).unwrap_or("");
-                json!({
-                    "ok": true,
-                    "backend": "isolated",
-                    "tabId": tab.id,
-                    "mimeType": "application/pdf",
-                    "data": data,
-                    "bytes": data.len() * 3 / 4,
-                })
+                json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "mimeType": "application/pdf", "data": data, "bytes": data.len() * 3 / 4 })
             }
-            "wait" => {
-                let ms = payload.get("waitMs").or_else(|| payload.get("timeMs")).and_then(|v| v.as_u64()).unwrap_or(1000).clamp(50, 15_000);
-                tokio::time::sleep(Duration::from_millis(ms)).await;
-                json!({ "ok": true, "backend": "isolated", "waitedMs": ms })
-            }
+            "wait" => self.run_wait(tab_id_ref, &payload, timeout_ms).await?,
             other => return Err(format!("UNSUPPORTED_ACTION: Isolated browser does not support '{other}' yet.")),
         };
 
         Ok(enforce_post_exec_policy(action, raw_result, policy))
+    }
+
+    async fn run_wait(&self, tab_id: Option<&str>, payload: &Value, timeout_ms: u64) -> Result<Value, String> {
+        let has_cond = payload.get("selector").is_some()
+            || payload.get("text").is_some()
+            || payload.get("textGone").is_some()
+            || payload.get("urlIncludes").is_some()
+            || payload.get("loadState").is_some();
+        if !has_cond {
+            let ms = payload.get("waitMs").or_else(|| payload.get("timeMs")).and_then(|v| v.as_u64()).unwrap_or(1_000).clamp(50, 15_000);
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            return Ok(json!({ "ok": true, "backend": "isolated", "waitedMs": ms }));
+        }
+        let max_wait = payload.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(timeout_ms).clamp(500, 30_000);
+        let tab = self.resolve_target(tab_id).await?;
+        let spec_json = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+        let expr = cdp_wait_script(&spec_json);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(max_wait) {
+            let res = cdp_call(
+                &tab.ws_url,
+                "Runtime.evaluate",
+                json!({ "expression": expr, "returnByValue": true }),
+                5_000,
+            )
+            .await;
+            if let Ok(v) = res {
+                if v.pointer("/result/value/ready").and_then(|b| b.as_bool()) == Some(true) {
+                    return Ok(json!({
+                        "ok": true,
+                        "backend": "isolated",
+                        "waitedMs": started.elapsed().as_millis() as u64,
+                        "url": v.pointer("/result/value/url").cloned().unwrap_or(Value::Null),
+                        "title": v.pointer("/result/value/title").cloned().unwrap_or(Value::Null),
+                    }));
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Ok(json!({ "ok": false, "error": "WAIT_TIMEOUT", "message": format!("Condition wait timed out after {max_wait}ms.") }))
     }
 
     async fn run_read(
@@ -674,43 +513,36 @@ impl IsolatedBrowserManager {
         timeout_ms: u64,
     ) -> Result<Value, String> {
         let urls: Vec<String> = if let Some(arr) = payload.get("urls").and_then(|v| v.as_array()) {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
+            arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
         } else if let Some(single) = payload.get("url").and_then(|v| v.as_str()) {
             vec![single.to_string()]
         } else {
             return Err("INVALID_URL: read requires 'url' or 'urls'.".to_string());
         };
         if urls.is_empty() || urls.len() > MAX_READ_URLS {
-            return Err(format!(
-                "INVALID_REQUEST: read supports between 1 and {MAX_READ_URLS} URLs."
-            ));
+            return Err(format!("INVALID_REQUEST: read supports between 1 and {MAX_READ_URLS} URLs."));
         }
         for u in &urls {
             validate_action_and_url("open", Some(u), policy)?;
         }
         let _ = self.start(true).await?;
         let mut pages = Vec::with_capacity(urls.len());
-        let max_chars = payload
-            .get("maxChars")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(8_000)
-            .clamp(500, 20_000);
+        let max_chars = payload.get("maxChars").and_then(|v| v.as_u64()).unwrap_or(8_000).clamp(500, 20_000);
         for u in urls {
             let opened = Box::pin(self.dispatch_action("open", json!({ "url": u }), policy, timeout_ms)).await?;
             let tab_id = opened.get("tabId").and_then(|v| v.as_str()).map(str::to_string);
-            let snap = Box::pin(self.dispatch_action(
+            let snap_res = Box::pin(self.dispatch_action(
                 "snapshot",
                 json!({ "tabId": tab_id, "maxChars": max_chars }),
                 policy,
                 timeout_ms,
             ))
-            .await?;
+            .await;
+            // Always close temporary tab even on error to prevent tab leaks.
             if let Some(tid) = tab_id {
                 let _ = Box::pin(self.dispatch_action("close", json!({ "tabId": tid }), policy, timeout_ms)).await;
             }
-            pages.push(snap);
+            pages.push(snap_res?);
         }
         Ok(json!({ "ok": true, "backend": "isolated", "pages": pages, "untrustedContent": true }))
     }
@@ -725,9 +557,7 @@ impl IsolatedBrowserManager {
             return Err("INVALID_REQUEST: batch requires 'steps' array.".to_string());
         };
         if steps.is_empty() || steps.len() > MAX_BATCH_STEPS {
-            return Err(format!(
-                "INVALID_REQUEST: batch supports between 1 and {MAX_BATCH_STEPS} steps."
-            ));
+            return Err(format!("INVALID_REQUEST: batch supports between 1 and {MAX_BATCH_STEPS} steps."));
         }
         let mut results = Vec::with_capacity(steps.len());
         let mut last_tab_id: Option<Value> = payload.get("tabId").cloned();
@@ -797,6 +627,10 @@ mod tests {
             .dispatch_action("batch", json!({ "steps": nested }), &policy, 5_000)
             .await
             .is_err());
+
+        assert_eq!(extract_tab_id(&json!({ "tabId": 42 })), Some("42".to_string()));
+        assert_eq!(extract_tab_id(&json!({ "tabId": "ABC123" })), Some("ABC123".to_string()));
+        assert_eq!(extract_tab_id(&json!({ "tabId": "  " })), None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

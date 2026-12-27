@@ -73,8 +73,15 @@ import {
   performDomAction,
   uploadFilesToInput,
 } from '../lib/dom_snapshot.js';
+import {
+  checkWaitCondition as obsCheckWaitCondition,
+  ensurePageObserver as obsEnsurePageObserver,
+  mountAutomationIndicator as obsMountAutomationIndicator,
+  uploadFilesToInput as obsUploadFilesToInput,
+} from '../lib/page_observer.js';
+import { createJobExecutor } from '../lib/jobs.js';
 
-test('dom_snapshot exports all self-contained snapshot, wait, upload, observer, and indicator helpers', () => {
+test('dom_snapshot, page_observer, and jobs export all modular helpers cleanly', () => {
   for (const fn of [
     collectDomSnapshot,
     performDomAction,
@@ -83,9 +90,18 @@ test('dom_snapshot exports all self-contained snapshot, wait, upload, observer, 
     uploadFilesToInput,
     ensurePageObserver,
     mountAutomationIndicator,
+    obsCheckWaitCondition,
+    obsUploadFilesToInput,
+    obsEnsurePageObserver,
+    obsMountAutomationIndicator,
+    createJobExecutor,
   ]) {
     assert.equal(typeof fn, 'function');
   }
+  assert.equal(checkWaitCondition, obsCheckWaitCondition);
+  assert.equal(ensurePageObserver, obsEnsurePageObserver);
+  assert.equal(mountAutomationIndicator, obsMountAutomationIndicator);
+  assert.equal(uploadFilesToInput, obsUploadFilesToInput);
 });
 
 test('buildWsUrl omits query token, handles reconnect backoff, browser family, redaction, and stale-ref detection', () => {
