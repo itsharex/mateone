@@ -41,6 +41,17 @@ export interface BrowserClientViewDto {
   lastHeartbeatAgeMs?: number | null;
 }
 
+export interface IsolatedBrowserStatusDto {
+  installed: boolean;
+  executablePath?: string | null;
+  browserName?: string | null;
+  running: boolean;
+  pid?: number | null;
+  cdpPort: number;
+  userDataDir: string;
+  tabCount: number;
+}
+
 export interface BrowserExtStatusDto {
   enabled: boolean;
   target: BrowserAutomationTarget;
@@ -54,6 +65,7 @@ export interface BrowserExtStatusDto {
   };
   extensionDir?: string | null;
   extensionDirExists: boolean;
+  isolated?: IsolatedBrowserStatusDto | null;
 }
 
 export function buildBrowserExtApiUrl(path: string, runtimeBaseUrl?: string): string {
@@ -321,6 +333,34 @@ export function SettingsBrowserAutomationSection() {
     });
   }, [interactBlockDraft, patchConfig, readBlockDraft, status]);
 
+  const handleIsolatedAction = useCallback(
+    async (action: 'start' | 'stop') => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const resp = await fetch(
+          buildBrowserExtApiUrl(`/api/local/browser-ext/isolated/${action}`),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: action === 'start' ? JSON.stringify({ headless: false }) : undefined,
+          },
+        );
+        const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.message || `HTTP ${resp.status}`);
+        }
+        await loadStatus(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadStatus],
+  );
+
   const target = status?.target ?? 'isolated';
   const enabled = status?.enabled ?? true;
   const connectedCount = status?.connectedCount ?? 0;
@@ -427,7 +467,101 @@ export function SettingsBrowserAutomationSection() {
           />
         </div>
 
-        {/* Row 3: Chrome/Edge Extension pairing & status when "my_browser" selected */}
+        {/* Row 3a: Isolated browser controls when "isolated" selected */}
+        {target === 'isolated' && (
+          <div className="space-y-3 p-4" style={{ borderColor: 'var(--mo-border-default)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                <div className="flex items-center gap-2 font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+                  <span>
+                    {status?.isolated?.browserName || t('settings.browserAutomation.targetIsolated')}
+                  </span>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: status?.isolated?.running
+                        ? 'rgba(16,185,129,0.12)'
+                        : 'rgba(107,114,128,0.14)',
+                      color: status?.isolated?.running ? '#059669' : 'var(--mo-fg-muted)',
+                    }}
+                  >
+                    {status?.isolated?.running
+                      ? t('settings.browserAutomation.isolatedRunning', {
+                          tabs: status.isolated.tabCount,
+                        })
+                      : t('settings.browserAutomation.isolatedStopped')}
+                  </span>
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                  {status?.isolated?.installed
+                    ? t('settings.browserAutomation.isolatedMeta', {
+                        port: status.isolated.cdpPort,
+                      })
+                    : t('settings.browserAutomation.isolatedMissing')}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {status?.isolated?.running ? (
+                  <>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void handleTestReadTabs()}
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>{t('settings.browserAutomation.testTabsBtn')}</span>
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void handleIsolatedAction('stop')}
+                    >
+                      <span>{t('settings.browserAutomation.isolatedStopBtn')}</span>
+                    </UiButton>
+                  </>
+                ) : (
+                  <UiButton
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || !status?.isolated?.installed}
+                    onClick={() => void handleIsolatedAction('start')}
+                  >
+                    <span>{t('settings.browserAutomation.isolatedStartBtn')}</span>
+                  </UiButton>
+                )}
+              </div>
+            </div>
+
+            {testedTabs && (
+              <div
+                className="space-y-1.5 rounded-xl border p-3 text-xs"
+                style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}
+              >
+                <div className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
+                  {t('settings.browserAutomation.testedTabsHeader', { count: testedTabs.length })}
+                </div>
+                <ul className="max-h-40 space-y-1 overflow-auto text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                  {testedTabs.slice(0, 10).map((tab) => (
+                    <li key={tab.id} className="truncate">
+                      {tab.title || tab.url}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Row 3b: Sidebar browser info */}
+        {target === 'sidebar' && (
+          <div className="p-4 text-[11px]" style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}>
+            {t('settings.browserAutomation.sidebarReadyNote')}
+          </div>
+        )}
+
+        {/* Row 3c: Chrome/Edge Extension pairing & status when "my_browser" selected */}
         {target === 'my_browser' && (
           <div className="space-y-3 p-4" style={{ borderColor: 'var(--mo-border-default)' }}>
             {connectedCount === 0 ? (

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, probeBackendHealth, type BackendHealthProbe, type LocaleCode, type ThemeMode } from '../../lib/api';
 import { SettingsBrowserAutomationSection } from './SettingsBrowserAutomationSection';
+import { SettingsComputerUseSection } from './SettingsComputerUseSection';
 import { SettingsDesktopUpdateSection } from './SettingsDesktopUpdateSection';
 import { SettingsDiagnosticsSection } from './SettingsDiagnosticsSection';
 import { SettingsEnterpriseConnectSection } from './SettingsEnterpriseConnectSection';
@@ -792,6 +793,8 @@ export function SettingsView() {
       </section>
 
       <SettingsBrowserAutomationSection />
+
+      <SettingsComputerUseSection />
 
       <SettingsTrustedWorkspacesSection />
 
