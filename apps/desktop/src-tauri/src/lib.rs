@@ -1,3 +1,5 @@
+mod ssh_bridge;
+
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -721,6 +723,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DaemonSupervisorState::default())
+        .manage(ssh_bridge::SshDesktopState::open_default())
         .setup(|app| {
             let state = app.state::<DaemonSupervisorState>();
             spawn_local_daemon(&state);
@@ -745,7 +748,36 @@ pub fn run() {
             desktop_window_is_maximized,
             desktop_window_is_fullscreen,
             desktop_window_close,
-            desktop_window_start_dragging
+            desktop_window_start_dragging,
+            ssh_bridge::ssh_platform_profile,
+            ssh_bridge::ssh_list_hosts,
+            ssh_bridge::ssh_upsert_host,
+            ssh_bridge::ssh_delete_host,
+            ssh_bridge::ssh_import_ssh_config,
+            ssh_bridge::ssh_connect_host,
+            ssh_bridge::ssh_disconnect_host,
+            ssh_bridge::ssh_pty_open,
+            ssh_bridge::ssh_pty_write,
+            ssh_bridge::ssh_pty_resize,
+            ssh_bridge::ssh_pty_close,
+            ssh_bridge::ssh_sftp_list,
+            ssh_bridge::ssh_sftp_read,
+            ssh_bridge::ssh_sftp_write,
+            ssh_bridge::ssh_sftp_mkdir,
+            ssh_bridge::ssh_sftp_remove,
+            ssh_bridge::ssh_push_exec_script,
+            ssh_bridge::ssh_collect_metrics,
+            ssh_bridge::ssh_tail_logs,
+            ssh_bridge::ssh_manage_service,
+            ssh_bridge::ssh_probe_containers,
+            ssh_bridge::ssh_batch_exec,
+            ssh_bridge::ssh_review_propose,
+            ssh_bridge::ssh_review_list,
+            ssh_bridge::ssh_review_decide,
+            ssh_bridge::ssh_audit_query,
+            ssh_bridge::ssh_recordings_list,
+            ssh_bridge::ssh_recording_load,
+            ssh_bridge::ssh_recording_export_cast
         ])
         .build(tauri::generate_context!())
         .expect("error while building MateOne desktop application");
