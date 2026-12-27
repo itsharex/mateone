@@ -62,6 +62,7 @@ pub struct RuntimeAppState {
     pub scheduler: Arc<crate::local_scheduler::LocalSchedulerStore>,
     pub apps_store: Arc<crate::apps_store::AppsStateStore>,
     pub project_runtime: Arc<crate::project_runtime::ProjectRuntimeManager>,
+    pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub http: reqwest::Client,
 }
 
@@ -76,6 +77,7 @@ impl RuntimeAppState {
         let collab_path = local_store.db_path().with_file_name("collab-hub.json");
         let schedules_path = local_store.db_path().with_file_name("schedules.json");
         let apps_path = local_store.db_path().with_file_name("apps-state.json");
+        let ssh_ops = Arc::new(crate::server_ssh::SshOpsRuntime::open_beside(local_store.db_path()));
         let memory_store = crate::memory_sqlite::SqliteMemoryStore::open_at(&mem_db_path)
             .expect("open sqlite memory store");
         let _ = memory_store.migrate_legacy_memories(&local_store.list_memories());
@@ -97,6 +99,7 @@ impl RuntimeAppState {
             scheduler: Arc::new(crate::local_scheduler::LocalSchedulerStore::open_at(schedules_path)),
             apps_store: Arc::new(crate::apps_store::AppsStateStore::open_at(apps_path)),
             project_runtime: Arc::new(crate::project_runtime::ProjectRuntimeManager::new()),
+            ssh_ops,
             http,
         }
     }
@@ -403,18 +406,10 @@ pub fn build_router(state: RuntimeAppState) -> Router {
             patch(local_store_patch_im_binding).delete(local_store_delete_im_binding),
         )
         .route("/v1/local-store/im/bindings/{id}/test", post(local_store_test_im_binding))
-        .route(
-            "/v1/local-store/im/bindings/{id}/outbound",
-            post(local_store_im_outbound),
-        )
-        .route(
-            "/v1/local-store/im/bindings/{id}/inbound",
-            post(local_store_im_inbound),
-        )
-        .route(
-            "/v1/local-store/im/bindings/{id}/messages",
-            get(local_store_im_messages),
-        )
+        .route("/v1/local-store/im/bindings/{id}/outbound", post(local_store_im_outbound))
+        .route("/v1/local-store/im/bindings/{id}/inbound", post(local_store_im_inbound))
+        .route("/v1/local-store/im/bindings/{id}/messages", get(local_store_im_messages))
+        .merge(crate::server_ssh::ssh_routes())
         .merge(crate::server_engineering::engineering_router())
         .merge(crate::server_companions::companion_routes())
         .merge(crate::server_marketplace::marketplace_routes())
