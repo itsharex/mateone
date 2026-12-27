@@ -38,9 +38,24 @@ interface TerminalTabItem {
   loopback: boolean;
 }
 
+function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
+  if (typeof window === 'undefined') return { tab: null, reviewId: null };
+  const qs = new URLSearchParams(window.location.search);
+  const rawTab = qs.get('tab');
+  const reviewId = qs.get('reviewId')?.trim() || null;
+  const validTab: SshTab | null =
+    rawTab === 'terminal' || rawTab === 'review' || rawTab === 'audit' || rawTab === 'batch'
+      ? rawTab
+      : null;
+  return { tab: reviewId ? 'review' : validTab, reviewId };
+}
+
 export function SshOpsWorkbenchView() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<SshTab>('terminal');
+  const [tab, setTab] = useState<SshTab>(() => readSshRouteParams().tab ?? 'terminal');
+  const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
+    () => readSshRouteParams().reviewId,
+  );
   const [hosts, setHosts] = useState<SshHostAsset[]>([]);
   const [reviews, setReviews] = useState<ReviewProposal[]>([]);
   const [termTabs, setTermTabs] = useState<TerminalTabItem[]>([]);
@@ -71,7 +86,14 @@ export function SshOpsWorkbenchView() {
 
   useEffect(() => {
     void refreshAll();
-    return sshTransport.subscribeEvents((eventName, payload) => {
+    const syncRoute = () => {
+      const next = readSshRouteParams();
+      if (next.tab) setTab(next.tab);
+      setHighlightedReviewId(next.reviewId);
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('mateone:ssh-route', syncRoute);
+    const unsub = sshTransport.subscribeEvents((eventName, payload) => {
       void refreshAll();
       if (eventName === 'ssh:review-pending' && payload && typeof payload === 'object') {
         const maybeId = (payload as { id?: unknown }).id;
@@ -80,6 +102,11 @@ export function SshOpsWorkbenchView() {
         }
       }
     });
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('mateone:ssh-route', syncRoute);
+      unsub();
+    };
   }, [refreshAll]);
 
   useEffect(() => {
@@ -135,10 +162,19 @@ export function SshOpsWorkbenchView() {
 
   const handleImportConfig = async () => {
     if (!importText.trim()) return;
-    await sshTransport.importSshConfig(importText);
-    setImportOpen(false);
-    setImportText('');
-    await refreshAll();
+    try {
+      const imported = await sshTransport.importSshConfig(importText);
+      setImportOpen(false);
+      setImportText('');
+      await refreshAll();
+      setNotice(
+        imported.length > 0
+          ? t('ssh.hosts.importSuccess', { count: imported.length })
+          : t('ssh.hosts.importEmpty'),
+      );
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const handleProposeReview = async (hostIds: string[], title: string, command: string) => {
@@ -465,6 +501,7 @@ export function SshOpsWorkbenchView() {
             <AdversarialReviewPanel
               reviews={reviews}
               activeHostIds={activeTab ? [activeTab.hostId] : []}
+              highlightedReviewId={highlightedReviewId}
               onPropose={handleProposeReview}
               onDecide={handleDecideReview}
             />
@@ -507,8 +544,10 @@ export function SshOpsWorkbenchView() {
             </button>
             <button
               type="button"
+              disabled={!importText.trim()}
+              data-testid="ssh-import-submit-btn"
               onClick={() => void handleImportConfig()}
-              className="h-8 cursor-pointer rounded-full px-4 text-xs font-medium"
+              className="h-8 cursor-pointer rounded-full px-4 text-xs font-medium disabled:opacity-45"
               style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
             >
               {t('ssh.hosts.import')}

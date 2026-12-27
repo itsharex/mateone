@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Edit3,
   ShieldAlert,
   ShieldBan,
@@ -15,7 +17,8 @@ import type { ReviewDecision, ReviewProposal, RiskLevel } from './sshTypes';
 export interface AdversarialReviewPanelProps {
   reviews: ReviewProposal[];
   activeHostIds: string[];
-  onPropose: (hostIds: string[], title: string, command: string) => Promise<void>;
+  highlightedReviewId?: string | null;
+  onPropose: (hostIds: string[], title: string, command: string) => Promise<ReviewProposal | void>;
   onDecide: (reviewId: string, decision: ReviewDecision) => Promise<void>;
 }
 
@@ -35,6 +38,7 @@ function riskBadgeClass(risk: RiskLevel): string {
 export function AdversarialReviewPanel({
   reviews,
   activeHostIds,
+  highlightedReviewId,
   onPropose,
   onDecide,
 }: AdversarialReviewPanelProps) {
@@ -44,6 +48,28 @@ export function AdversarialReviewPanel({
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [revisedCmd, setRevisedCmd] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrolledIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedReviewId || scrolledIdRef.current === highlightedReviewId) return;
+    const el = cardRefs.current[highlightedReviewId];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrolledIdRef.current = highlightedReviewId;
+    }
+  }, [highlightedReviewId, reviews]);
+
+  const handleCopyId = (reviewId: string) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(reviewId).catch(() => undefined);
+    }
+    setCopiedId(reviewId);
+    window.setTimeout(() => {
+      setCopiedId((cur) => (cur === reviewId ? null : cur));
+    }, 1500);
+  };
 
   const handleAnalyze = async () => {
     const cmd = draftCmd.trim();
@@ -128,8 +154,14 @@ export function AdversarialReviewPanel({
             return (
               <div
                 key={rev.id}
+                ref={(node) => {
+                  cardRefs.current[rev.id] = node;
+                }}
                 data-testid="ssh-review-card"
-                className="space-y-3 rounded-2xl border p-4"
+                data-review-id={rev.id}
+                className={`space-y-3 rounded-2xl border p-4 transition-shadow ${
+                  highlightedReviewId === rev.id ? 'ring-2 ring-amber-500/60' : ''
+                }`}
                 style={{
                   backgroundColor: 'var(--mo-bg-surface)',
                   borderColor:
@@ -158,6 +190,21 @@ export function AdversarialReviewPanel({
                     >
                       {rev.status}
                     </span>
+                    <button
+                      type="button"
+                      data-testid="ssh-review-id-badge"
+                      onClick={() => handleCopyId(rev.id)}
+                      title={t('ssh.review.copyId')}
+                      className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px]"
+                      style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                    >
+                      <span>{rev.id}</span>
+                      {copiedId === rev.id ? (
+                        <Check className="h-2.5 w-2.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-2.5 w-2.5" />
+                      )}
+                    </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     {rev.hostIds.map((hid) => (

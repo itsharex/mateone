@@ -3640,5 +3640,10 @@
   "ssh.term.reconnecting": "재연결 중 ({attempt})",
   "ssh.term.disconnected": "연결 끊김",
   "ssh.review.quickBanner": "검토 대기 중",
-  "ssh.review.openFull": "상세 보기"
+  "ssh.review.openFull": "상세 보기",
+  "ssh.hosts.importSuccess": "호스트 {count}개를 가져왔습니다.",
+  "ssh.hosts.importEmpty": "유효한 호스트를 찾지 못했습니다(와일드카드 제외).",
+  "ssh.review.copyId": "리뷰 ID 복사",
+  "ssh.review.inlineSummary": "레드팀 지적 {count}건이 감지되었습니다. 확인 후 승인하세요.",
+  "ssh.review.openInWorkbench": "워크벤치에서 열기"
 }

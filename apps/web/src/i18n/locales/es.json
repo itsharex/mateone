@@ -3640,5 +3640,10 @@
   "ssh.term.reconnecting": "Reconectando ({attempt})",
   "ssh.term.disconnected": "Desconectado",
   "ssh.review.quickBanner": "Revisión pendiente",
-  "ssh.review.openFull": "Ver detalles"
+  "ssh.review.openFull": "Ver detalles",
+  "ssh.hosts.importSuccess": "Se importaron {count} host(s).",
+  "ssh.hosts.importEmpty": "No se encontraron hosts válidos (comodines omitidos).",
+  "ssh.review.copyId": "Copiar ID de revisión",
+  "ssh.review.inlineSummary": "Se detectaron {count} crítica(s) del equipo rojo. Revisa antes de aprobar.",
+  "ssh.review.openInWorkbench": "Abrir en panel"
 }

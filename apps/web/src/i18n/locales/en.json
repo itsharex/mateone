@@ -3640,5 +3640,10 @@
   "ssh.term.reconnecting": "Reconnecting ({attempt})",
   "ssh.term.disconnected": "Disconnected",
   "ssh.review.quickBanner": "Pending Review",
-  "ssh.review.openFull": "Open Review"
+  "ssh.review.openFull": "Open Review",
+  "ssh.hosts.importSuccess": "Imported {count} host(s).",
+  "ssh.hosts.importEmpty": "No valid hosts found (wildcards skipped).",
+  "ssh.review.copyId": "Copy review ID",
+  "ssh.review.inlineSummary": "{count} red-team critique(s) detected. Review before approving.",
+  "ssh.review.openInWorkbench": "Open in Workbench"
 }

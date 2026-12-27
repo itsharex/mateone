@@ -409,9 +409,87 @@ impl HostAssetStore {
 
     pub fn import_ssh_config(&self, config_text: &str) -> Result<Vec<SshHostAsset>, SshError> {
         let parsed = parse_openssh_config(config_text);
-        let mut imported = Vec::new();
-        for (req, _proxy_jump_alias) in parsed {
+        let mut imported = Vec::with_capacity(parsed.len());
+        let mut jump_aliases: Vec<(usize, Option<String>)> = Vec::with_capacity(parsed.len());
+
+        // Pass 1: upsert all parsed hosts first so ProxyJump aliases can resolve across the batch.
+        for (req, proxy_jump_alias) in parsed {
+            let idx = imported.len();
             imported.push(self.upsert(req)?);
+            jump_aliases.push((idx, proxy_jump_alias));
+        }
+
+        // Build case-insensitive alias -> host id map (existing hosts overlaid with imported hosts).
+        let mut alias_to_id: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for existing in self.list()? {
+            alias_to_id.insert(existing.name.to_ascii_lowercase(), existing.id);
+        }
+        for host in &imported {
+            alias_to_id.insert(host.name.to_ascii_lowercase(), host.id.clone());
+        }
+
+        // Pass 2: resolve first ProxyJump hop alias to jump_host_id, skipping unknown/self/cycles safely.
+        for (idx, maybe_pj) in jump_aliases {
+            let Some(raw_pj) = maybe_pj else {
+                continue;
+            };
+            let first_hop = raw_pj.split(',').next().unwrap_or("").trim();
+            if first_hop.is_empty() || first_hop.eq_ignore_ascii_case("none") {
+                continue;
+            }
+            let without_user = first_hop
+                .rsplit_once('@')
+                .map(|(_, host_part)| host_part)
+                .unwrap_or(first_hop);
+            let target_alias = if let Some(bracketed) = without_user.strip_prefix('[') {
+                bracketed
+                    .split_once(']')
+                    .map(|(h, _)| h)
+                    .unwrap_or(without_user)
+            } else {
+                without_user
+                    .split_once(':')
+                    .map(|(h, _)| h)
+                    .unwrap_or(without_user)
+            }
+            .trim()
+            .to_ascii_lowercase();
+            if target_alias.is_empty() {
+                continue;
+            }
+            let Some(target_id) = alias_to_id.get(&target_alias).cloned() else {
+                continue;
+            };
+            let host = &imported[idx];
+            if target_id == host.id {
+                continue;
+            }
+            let update_req = UpsertHostRequest {
+                id: Some(host.id.clone()),
+                name: host.name.clone(),
+                group: Some(host.group.clone()),
+                tags: host.tags.clone(),
+                hostname: host.hostname.clone(),
+                port: Some(host.port),
+                username: Some(host.username.clone()),
+                auth_method: Some(host.auth_method),
+                identity_file: host.identity_file.clone(),
+                jump_host_id: Some(target_id),
+                port_forwards: Some(host.port_forwards.clone()),
+                keepalive_secs: Some(host.keepalive_secs),
+                connect_timeout_secs: Some(host.connect_timeout_secs),
+                strict_host_key: Some(host.strict_host_key),
+                notes: Some(host.notes.clone()),
+                ..Default::default()
+            };
+            match self.upsert(update_req) {
+                Ok(updated) => imported[idx] = updated,
+                Err(SshError::JumpCycle(_)) => {
+                    // Safely ignore cyclic ProxyJump definitions during batch import.
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(imported)
     }
@@ -585,5 +663,49 @@ mod tests {
         assert_eq!(parsed[0].0.name, "web-1");
         assert_eq!(parsed[0].0.port, Some(2222));
         assert_eq!(parsed[0].0.username.as_deref(), Some("deploy"));
+    }
+
+    #[test]
+    fn imports_openssh_proxy_jump_and_handles_cycles_safely() {
+        let dir = std::env::temp_dir().join(format!("mateone_ssh_pj_{}", Uuid::new_v4().simple()));
+        let _ = std::fs::create_dir_all(&dir);
+        let store = HostAssetStore::open_at(dir.join("hosts.json"), Arc::new(MemorySecretStore::new()));
+
+        let cfg = "\
+Host *
+  ServerAliveInterval 30
+Host r02-bastion
+  HostName 10.90.0.2
+  User jump
+Host r02-app
+  HostName 10.90.0.3
+  User deploy
+  Port 2224
+  ProxyJump jump@r02-bastion:22
+";
+        let imported = store.import_ssh_config(cfg).unwrap();
+        assert_eq!(imported.len(), 2);
+        let bastion = imported.iter().find(|h| h.name == "r02-bastion").unwrap();
+        let app = imported.iter().find(|h| h.name == "r02-app").unwrap();
+        assert_eq!(app.jump_host_id.as_deref(), Some(bastion.id.as_str()));
+        assert_eq!(bastion.jump_host_id, None);
+
+        // Cyclic ProxyJump should not fail import; second link is skipped cleanly.
+        let cycle_cfg = "\
+Host cyc-a
+  HostName 10.0.0.10
+  ProxyJump cyc-b
+Host cyc-b
+  HostName 10.0.0.11
+  ProxyJump cyc-a
+";
+        let cyc = store.import_ssh_config(cycle_cfg).unwrap();
+        assert_eq!(cyc.len(), 2);
+        let a = cyc.iter().find(|h| h.name == "cyc-a").unwrap();
+        let b = cyc.iter().find(|h| h.name == "cyc-b").unwrap();
+        assert_eq!(a.jump_host_id.as_deref(), Some(b.id.as_str()));
+        assert_eq!(b.jump_host_id, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

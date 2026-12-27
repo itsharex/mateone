@@ -3640,5 +3640,10 @@
   "ssh.term.reconnecting": "重连中 ({attempt})",
   "ssh.term.disconnected": "已断开",
   "ssh.review.quickBanner": "待审指令提案",
-  "ssh.review.openFull": "查看详情"
+  "ssh.review.openFull": "查看详情",
+  "ssh.hosts.importSuccess": "已导入 {count} 台主机配置。",
+  "ssh.hosts.importEmpty": "未解析到有效主机（已跳过通配符规则）。",
+  "ssh.review.copyId": "复制审查编号",
+  "ssh.review.inlineSummary": "发现 {count} 项独立红队质疑点，请确认后放行。",
+  "ssh.review.openInWorkbench": "查看审查详情"
 }

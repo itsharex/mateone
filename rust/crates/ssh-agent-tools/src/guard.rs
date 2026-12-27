@@ -175,10 +175,19 @@ const RULES: &[RuleDef] = &[
         safer_alt: Some("systemctl status sshd --no-pager"),
     },
     RuleDef {
+        id: "ops.stop_service",
+        category: "availability",
+        severity: RiskLevel::High,
+        pattern: r"(?i)(\bsystemctl\s+(stop|disable|mask)\s+[A-Za-z0-9_.@-]+|\bservice\s+[A-Za-z0-9_.@-]+\s+(stop|disable)\b)",
+        reason: "Stopping or disabling a running service can cause immediate outage",
+        mitigation: "Verify service dependencies, traffic draining, and rollback plan before stopping",
+        safer_alt: Some("systemctl status <service> --no-pager"),
+    },
+    RuleDef {
         id: "ops.package_or_perm_change",
         category: "change_risk",
         severity: RiskLevel::Medium,
-        pattern: r"(?i)\b(apt(-get)?\s+(remove|purge)|yum\s+remove|dnf\s+remove|systemctl\s+restart|chmod\s+-R|chown\s+-R)\b",
+        pattern: r"(?i)\b(apt(-get)?\s+(remove|purge)|yum\s+remove|dnf\s+remove|systemctl\s+(restart|reload)|chmod\s+-R|chown\s+-R)\b",
         reason: "Modifies installed packages, ownership, or active service state",
         mitigation: "Verify target service/path scope and rollback procedure",
         safer_alt: None,
@@ -196,13 +205,21 @@ fn compiled_rules() -> &'static Vec<(&'static RuleDef, Regex)> {
 }
 
 fn extract_paths(cmd: &str) -> Vec<String> {
+    static URL_RE: OnceLock<Option<Regex>> = OnceLock::new();
     static PATH_RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let stripped = match URL_RE
+        .get_or_init(|| Regex::new(r#"https?://[^\s'"]+"#).ok())
+        .as_ref()
+    {
+        Some(url_re) => url_re.replace_all(cmd, " ").into_owned(),
+        None => cmd.to_string(),
+    };
     let re = PATH_RE
         .get_or_init(|| Regex::new(r"(?:/[A-Za-z0-9_.*-]+)+").ok())
         .as_ref();
     let mut paths = Vec::new();
     if let Some(r) = re {
-        for m in r.find_iter(cmd) {
+        for m in r.find_iter(&stripped) {
             let s = m.as_str().to_string();
             if !paths.contains(&s) && paths.len() < 8 {
                 paths.push(s);
@@ -251,8 +268,15 @@ impl CommandRiskGuard {
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
+            let mut matched_critical_service_stop = false;
             for (def, re) in compiled_rules() {
+                if def.id == "ops.stop_service" && matched_critical_service_stop {
+                    continue;
+                }
                 if let Some(m) = re.find(trimmed) {
+                    if def.id == "ops.stop_critical_service" {
+                        matched_critical_service_stop = true;
+                    }
                     if def.severity > max_risk {
                         max_risk = def.severity;
                     }

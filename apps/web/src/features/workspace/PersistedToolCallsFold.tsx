@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -8,7 +8,12 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { useState } from 'react';
 import { useI18n } from '../../i18n';
+import {
+  extractSshReviewTickets,
+  SshInlineChatReviewCard,
+} from '../ssh/SshInlineChatReviewCard';
 import { formatToolCallDisplay } from './toolCallDisplay';
 import { InlineProcessNoteText } from './InlineProcessNoteText';
 import { ToolPayloadLightboxModal, type ToolPayloadPreview } from './ToolPayloadLightboxModal';
@@ -54,6 +59,8 @@ export function PersistedToolCallsFold({
       ),
     [formattedTools],
   );
+
+  const sshReviewTickets = useMemo(() => extractSshReviewTickets(tools), [tools]);
 
   if (tools.length === 0 && safeNotes.length === 0) return null;
 
@@ -182,6 +189,7 @@ export function PersistedToolCallsFold({
         </div>
       )}
 
+      <SshInlineChatReviewCard tickets={sshReviewTickets} />
       <ToolPayloadLightboxModal payload={inspecting} onClose={() => setInspecting(null)} />
     </div>
   );

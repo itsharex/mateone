@@ -11,6 +11,10 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import {
+  extractSshReviewTickets,
+  SshInlineChatReviewCard,
+} from '../ssh/SshInlineChatReviewCard';
 import { formatToolCallDisplay } from './toolCallDisplay';
 import { formatQuotePreviewText } from './quoteFormatting';
 import { InlineProcessNoteText } from './InlineProcessNoteText';
@@ -119,6 +123,10 @@ export function LiveToolTimeline({
   const runningItems = formattedTools.filter(({ tool }) => tool.status === 'running');
   const runningCount = runningItems.length;
   const errorCount = tools.filter((tool) => tool.status === 'error').length;
+  const sshReviewTickets = useMemo(
+    () => extractSshReviewTickets(tools.filter((tool) => tool.status !== 'running')),
+    [tools],
+  );
 
   useEffect(() => {
     const now = Date.now();
@@ -272,6 +280,7 @@ export function LiveToolTimeline({
         </div>
       )}
 
+      <SshInlineChatReviewCard tickets={sshReviewTickets} />
       <ToolPayloadLightboxModal payload={inspecting} onClose={() => setInspecting(null)} />
     </div>
   );

@@ -3640,5 +3640,10 @@
   "ssh.term.reconnecting": "再接続中 ({attempt})",
   "ssh.term.disconnected": "切断",
   "ssh.review.quickBanner": "承認待ちの提案",
-  "ssh.review.openFull": "詳細を開く"
+  "ssh.review.openFull": "詳細を開く",
+  "ssh.hosts.importSuccess": "{count} 件のホストをインポートしました。",
+  "ssh.hosts.importEmpty": "有効なホストが見つかりません（ワイルドカードはスキップ）。",
+  "ssh.review.copyId": "レビューIDをコピー",
+  "ssh.review.inlineSummary": "{count} 件のレッドチーム指摘があります。確認後に承認してください。",
+  "ssh.review.openInWorkbench": "ワークベンチで開く"
 }
