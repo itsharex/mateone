@@ -341,14 +341,14 @@ async fn pty_close_http(
 }
 
 #[derive(Debug, Deserialize, Default)]
-struct PtyWsQuery {
+pub(crate) struct PtyWsQuery {
     host_id: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
     loopback: Option<bool>,
 }
 
-async fn pty_ws(
+pub(crate) async fn pty_ws(
     State(state): State<RuntimeAppState>,
     ws: WebSocketUpgrade,
     AxumPath(session_id): AxumPath<String>,
