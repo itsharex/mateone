@@ -3635,5 +3635,10 @@
   "ssh.batch.command": "コマンドまたはクイックプローブ",
   "ssh.batch.runReviewed": "レビュー後一括実行",
   "ssh.batch.results": "ホスト別結果",
-  "ssh.batch.empty": "ホストを選択して実行してください。"
+  "ssh.batch.empty": "ホストを選択して実行してください。",
+  "ssh.term.reconnect": "再接続",
+  "ssh.term.reconnecting": "再接続中 ({attempt})",
+  "ssh.term.disconnected": "切断",
+  "ssh.review.quickBanner": "承認待ちの提案",
+  "ssh.review.openFull": "詳細を開く"
 }

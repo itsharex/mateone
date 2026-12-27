@@ -115,8 +115,8 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
 
   const handleSave = async () => {
     try {
-      await sshTransport.sftpWrite(hostId, activeFile, content, true);
-      setLineEnding('lf');
+      const saveAsLf = lineEnding !== 'crlf';
+      await sshTransport.sftpWrite(hostId, activeFile, content, saveAsLf);
       setStatusMsg(t('ssh.sftp.saved'));
       await loadDir(dirPath);
     } catch (e) {
@@ -145,9 +145,14 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
     }
   };
 
-  const handleNormalizeLf = () => {
-    setContent((prev) => prev.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
-    setLineEnding('lf');
+  const handleToggleLineEnding = () => {
+    if (lineEnding === 'crlf') {
+      setContent((prev) => prev.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
+      setLineEnding('lf');
+    } else {
+      setContent((prev) => prev.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n'));
+      setLineEnding('crlf');
+    }
   };
 
   const handleAiDraft = () => {
@@ -291,8 +296,8 @@ export function SshSftpWorkspace({ hostId, loopback = false, onProposeReview }: 
         />
         <button
           type="button"
-          onClick={handleNormalizeLf}
-          className="rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase"
+          onClick={handleToggleLineEnding}
+          className="cursor-pointer rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase"
           style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
           title={t('ssh.sftp.normalizeLf')}
         >

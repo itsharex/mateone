@@ -4,11 +4,14 @@ import { SearchAddon } from '@xterm/addon-search';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { ChevronDown, ChevronUp, FolderTree, Search, ShieldAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FolderTree, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import {
+  computeReconnectDelayMs,
   MAX_BYTES_PER_FRAME,
   MAX_PENDING_RENDER_BYTES,
+  MAX_RECONNECT_ATTEMPTS,
+  normalizePasteText,
   trimPendingByteQueue,
 } from './sshPerfUtils';
 import { base64ToBytes, sshTransport } from './sshTransport';
@@ -18,19 +21,39 @@ export interface SshTerminalPaneProps {
   hostId: string;
   hostLabel: string;
   loopback?: boolean;
+  visible?: boolean;
   onToggleSftp?: () => void;
   onProposeReview: (command: string) => void;
+}
+
+function readTerminalTheme() {
+  const styles = getComputedStyle(document.documentElement);
+  const bg = styles.getPropertyValue('--mo-bg-canvas').trim() || '#101214';
+  const fg = styles.getPropertyValue('--mo-fg-primary').trim() || '#e6e8ec';
+  const isLight =
+    bg.toLowerCase().startsWith('#f') ||
+    bg.toLowerCase().startsWith('rgb(25') ||
+    bg.toLowerCase().startsWith('rgb(24');
+  return {
+    background: isLight ? '#18181b' : bg,
+    foreground: isLight ? '#f4f4f5' : fg,
+    cursor: '#10b981',
+    selectionBackground: 'rgba(16, 185, 129, 0.3)',
+  };
 }
 
 export function SshTerminalPane({
   hostId,
   hostLabel,
   loopback = false,
+  visible = true,
   onToggleSftp,
   onProposeReview,
 }: SshTerminalPaneProps) {
   const { t } = useI18n();
   const mountRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<XTerm | null>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
   const searchAddonRef = useRef<SearchAddon | null>(null);
   const webglRef = useRef<WebglAddon | null>(null);
   const ptyRef = useRef<{
@@ -48,36 +71,59 @@ export function SshTerminalPane({
   const [quickCmd, setQuickCmd] = useState('');
   const [rendererMode, setRendererMode] = useState<'webgl' | 'canvas'>('canvas');
   const [droppedCount, setDroppedCount] = useState(0);
+  const [connState, setConnState] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('connecting');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [reconnectNonce, setReconnectNonce] = useState(0);
   const shortcuts = detectClientShortcuts();
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(() => {
+      try {
+        fitAddonRef.current?.fit();
+        if (termRef.current) {
+          ptyRef.current?.resize(termRef.current.cols, termRef.current.rows);
+          termRef.current.focus();
+        }
+      } catch {
+        // ignore transient resize when layout settles
+      }
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
 
-    const styles = getComputedStyle(document.documentElement);
-    const bg = styles.getPropertyValue('--mo-bg-canvas').trim() || '#101214';
-    const fg = styles.getPropertyValue('--mo-fg-primary').trim() || '#e6e8ec';
-    const isLight = bg.toLowerCase().startsWith('#f') || bg.toLowerCase().startsWith('rgb(25') || bg.toLowerCase().startsWith('rgb(24');
-
     const term = new XTerm({
       cursorBlink: true,
       fontSize: 13,
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: {
-        background: isLight ? '#18181b' : bg,
-        foreground: isLight ? '#f4f4f5' : fg,
-        cursor: '#10b981',
-        selectionBackground: 'rgba(16, 185, 129, 0.3)',
-      },
+      fontFamily: "'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace",
+      theme: readTerminalTheme(),
       scrollback: 5000,
     });
 
     const fitAddon = new FitAddon();
     const searchAddon = new SearchAddon();
+    termRef.current = term;
+    fitAddonRef.current = fitAddon;
     searchAddonRef.current = searchAddon;
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
     term.open(el);
+
+    const themeObserver = new MutationObserver(() => {
+      try {
+        term.options.theme = readTerminalTheme();
+      } catch {
+        // ignore if disposed
+      }
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme', 'style'],
+    });
 
     try {
       const webgl = new WebglAddon();
@@ -107,6 +153,9 @@ export function SshTerminalPane({
     }
 
     let cancelled = false;
+    let manualClose = false;
+    let attempts = 0;
+    let reconnectTimer: number | null = null;
     const decoder = new TextDecoder('utf-8', { fatal: false });
     const pendingChunks: Uint8Array[] = [];
     let pendingBytes = 0;
@@ -156,39 +205,73 @@ export function SshTerminalPane({
       }
     };
 
-    void sshTransport
-      .openPtyStream({
-        hostId,
-        cols: term.cols || 100,
-        rows: term.rows || 30,
-        loopback,
-        onBatch: (batch) => {
-          if (cancelled) return;
-          try {
-            const raw = base64ToBytes(batch.dataBase64);
-            enqueueChunk(raw, batch.droppedChunks ?? 0);
-          } catch {
-            // ignore bad base64 chunk
-          }
-        },
-        onClose: () => {
-          if (!cancelled) {
-            term.writeln('\r\n\x1b[33m[session closed]\x1b[0m');
-          }
-        },
-      })
-      .then((handle) => {
-        if (cancelled) {
-          handle.close();
-          return;
+    const scheduleReconnect = () => {
+      if (cancelled || manualClose || attempts >= MAX_RECONNECT_ATTEMPTS) {
+        setConnState('disconnected');
+        return;
+      }
+      attempts += 1;
+      setReconnectAttempt(attempts);
+      setConnState('reconnecting');
+      const delay = computeReconnectDelayMs(attempts);
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (!cancelled && !manualClose) {
+          connectStream();
         }
-        ptyRef.current = handle;
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          term.writeln(`\x1b[31m[connection error] ${String(err)}\x1b[0m`);
-        }
-      });
+      }, delay);
+    };
+
+    const connectStream = () => {
+      setConnState(attempts > 0 ? 'reconnecting' : 'connecting');
+      void sshTransport
+        .openPtyStream({
+          hostId,
+          cols: term.cols || 100,
+          rows: term.rows || 30,
+          loopback,
+          onStateChange: (s) => {
+            if (cancelled) return;
+            if (s === 'connected') {
+              attempts = 0;
+              setReconnectAttempt(0);
+              setConnState('connected');
+            } else if (s === 'connecting') {
+              setConnState(attempts > 0 ? 'reconnecting' : 'connecting');
+            }
+          },
+          onBatch: (batch) => {
+            if (cancelled) return;
+            try {
+              const raw = base64ToBytes(batch.dataBase64);
+              enqueueChunk(raw, batch.droppedChunks ?? 0);
+            } catch {
+              // ignore bad base64 chunk
+            }
+          },
+          onClose: () => {
+            if (!cancelled && !manualClose) {
+              term.writeln('\r\n\x1b[33m[session closed]\x1b[0m');
+              scheduleReconnect();
+            }
+          },
+        })
+        .then((handle) => {
+          if (cancelled || manualClose) {
+            handle.close();
+            return;
+          }
+          ptyRef.current = handle;
+        })
+        .catch((err) => {
+          if (!cancelled && !manualClose) {
+            term.writeln(`\x1b[31m[connection error] ${String(err)}\x1b[0m`);
+            scheduleReconnect();
+          }
+        });
+    };
+
+    connectStream();
 
     const dataSub = term.onData((data) => {
       ptyRef.current?.sendInput(data);
@@ -202,30 +285,66 @@ export function SshTerminalPane({
       }
     });
 
+    term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+      if (e.type !== 'keydown') return true;
+      // Never intercept IME composition keys
+      if (e.isComposing || e.keyCode === 229) return true;
+      const key = e.key.toLowerCase();
+      const copyMod = shortcuts.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey;
+      const pasteMod = shortcuts.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey;
+      const searchMod = shortcuts.isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey;
+
+      // Let global quick search (Cmd/Ctrl+K) bubble to app shell instead of leaking ^K
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && key === 'k') {
+        return false;
+      }
+      if (searchMod && key === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        return false;
+      }
+      if (copyMod && key === 'c') {
+        if (shortcuts.isMac || e.shiftKey || term.hasSelection()) {
+          const sel = term.getSelection();
+          if (sel && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(sel).catch(() => undefined);
+          }
+          return false;
+        }
+        // Win/Linux Ctrl+C without selection passes SIGINT (^C) to remote shell
+        return true;
+      }
+      if (pasteMod && key === 'v') {
+        e.preventDefault();
+        if (navigator.clipboard?.readText) {
+          void navigator.clipboard
+            .readText()
+            .then((txt) => {
+              if (txt) ptyRef.current?.sendInput(normalizePasteText(txt));
+            })
+            .catch(() => undefined);
+        }
+        return false;
+      }
+      return true;
+    });
+
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       if (navigator.clipboard?.readText) {
         void navigator.clipboard
           .readText()
           .then((txt) => {
-            if (txt) ptyRef.current?.sendInput(txt);
+            if (txt) ptyRef.current?.sendInput(normalizePasteText(txt));
           })
           .catch(() => undefined);
       }
     };
     el.addEventListener('contextmenu', handleContextMenu);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const mod = shortcuts.isMac ? e.metaKey : e.ctrlKey && e.shiftKey;
-      if (mod && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setSearchOpen(true);
-      }
-    };
-    el.addEventListener('keydown', handleKeyDown);
-
     let resizeTimer: number | null = null;
     const ro = new ResizeObserver(() => {
+      if (el.clientWidth === 0 || el.clientHeight === 0) return;
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         try {
@@ -240,17 +359,21 @@ export function SshTerminalPane({
 
     return () => {
       cancelled = true;
+      manualClose = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       pendingChunks.length = 0;
       pendingBytes = 0;
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       ro.disconnect();
+      themeObserver.disconnect();
       el.removeEventListener('contextmenu', handleContextMenu);
-      el.removeEventListener('keydown', handleKeyDown);
       dataSub.dispose();
       selSub.dispose();
       ptyRef.current?.close();
       ptyRef.current = null;
+      termRef.current = null;
+      fitAddonRef.current = null;
       searchAddonRef.current = null;
       if (webglRef.current) {
         try {
@@ -262,7 +385,7 @@ export function SshTerminalPane({
       }
       term.dispose();
     };
-  }, [hostId, loopback, shortcuts.isMac]);
+  }, [hostId, loopback, shortcuts.isMac, reconnectNonce]);
 
   const handleSubmitQuick = () => {
     const cmd = quickCmd.trim();
@@ -287,7 +410,15 @@ export function SshTerminalPane({
         }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              connState === 'connected'
+                ? 'bg-emerald-400'
+                : connState === 'reconnecting' || connState === 'connecting'
+                  ? 'animate-pulse bg-amber-400'
+                  : 'bg-red-400'
+            }`}
+          />
           <span className="truncate font-mono font-medium">{hostLabel}</span>
           <span className="hidden shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase opacity-75 sm:inline-flex">
             {rendererMode}
@@ -296,6 +427,21 @@ export function SshTerminalPane({
             <span className="hidden shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300 md:inline-flex">
               loopback
             </span>
+          )}
+          {connState === 'reconnecting' && (
+            <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+              {t('ssh.term.reconnecting', { attempt: reconnectAttempt })}
+            </span>
+          )}
+          {connState === 'disconnected' && (
+            <button
+              type="button"
+              onClick={() => setReconnectNonce((n) => n + 1)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] text-red-300 hover:bg-red-500/30"
+            >
+              <RefreshCw className="h-2.5 w-2.5" />
+              <span>{t('ssh.term.reconnect')}</span>
+            </button>
           )}
           {droppedCount > 0 && (
             <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">

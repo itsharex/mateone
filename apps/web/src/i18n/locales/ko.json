@@ -3635,5 +3635,10 @@
   "ssh.batch.command": "명령 또는 빠른 프로브",
   "ssh.batch.runReviewed": "리뷰 후 일괄 실행",
   "ssh.batch.results": "호스트별 결과",
-  "ssh.batch.empty": "호스트를 선택하고 프로브나 명령을 실행하세요."
+  "ssh.batch.empty": "호스트를 선택하고 프로브나 명령을 실행하세요.",
+  "ssh.term.reconnect": "재연결",
+  "ssh.term.reconnecting": "재연결 중 ({attempt})",
+  "ssh.term.disconnected": "연결 끊김",
+  "ssh.review.quickBanner": "검토 대기 중",
+  "ssh.review.openFull": "상세 보기"
 }

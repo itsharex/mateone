@@ -86,6 +86,13 @@ export function AdversarialReviewPanel({
           rows={3}
           value={draftCmd}
           onChange={(e) => setDraftCmd(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              void handleAnalyze();
+            }
+          }}
           placeholder={t('ssh.review.commandPlaceholder')}
           className="font-mono"
         />

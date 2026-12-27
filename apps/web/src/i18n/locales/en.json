@@ -3635,5 +3635,10 @@
   "ssh.batch.command": "Command or Quick Probe",
   "ssh.batch.runReviewed": "Review & Execute Batch",
   "ssh.batch.results": "Per-Host Results",
-  "ssh.batch.empty": "Select one or more hosts and submit a probe or guarded command."
+  "ssh.batch.empty": "Select one or more hosts and submit a probe or guarded command.",
+  "ssh.term.reconnect": "Reconnect",
+  "ssh.term.reconnecting": "Reconnecting ({attempt})",
+  "ssh.term.disconnected": "Disconnected",
+  "ssh.review.quickBanner": "Pending Review",
+  "ssh.review.openFull": "Open Review"
 }

@@ -3635,5 +3635,10 @@
   "ssh.batch.command": "Comando o sonda rápida",
   "ssh.batch.runReviewed": "Revisar y Ejecutar Lote",
   "ssh.batch.results": "Resultados por Host",
-  "ssh.batch.empty": "Selecciona hosts y ejecuta una sonda o comando."
+  "ssh.batch.empty": "Selecciona hosts y ejecuta una sonda o comando.",
+  "ssh.term.reconnect": "Reconectar",
+  "ssh.term.reconnecting": "Reconectando ({attempt})",
+  "ssh.term.disconnected": "Desconectado",
+  "ssh.review.quickBanner": "Revisión pendiente",
+  "ssh.review.openFull": "Ver detalles"
 }

@@ -3635,5 +3635,10 @@
   "ssh.batch.command": "执行命令或快捷探针",
   "ssh.batch.runReviewed": "审查并批量执行",
   "ssh.batch.results": "多主机结果对比",
-  "ssh.batch.empty": "请选择一台或多台主机，提交探针或受审命令。"
+  "ssh.batch.empty": "请选择一台或多台主机，提交探针或受审命令。",
+  "ssh.term.reconnect": "重连",
+  "ssh.term.reconnecting": "重连中 ({attempt})",
+  "ssh.term.disconnected": "已断开",
+  "ssh.review.quickBanner": "待审指令提案",
+  "ssh.review.openFull": "查看详情"
 }

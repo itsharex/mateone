@@ -291,6 +291,7 @@ export const sshTransport = {
     rows: number;
     loopback?: boolean;
     onBatch: (batch: PtyStreamBatch) => void;
+    onStateChange?: (state: 'connecting' | 'connected' | 'disconnected') => void;
     onClose?: () => void;
   }): Promise<{
     sendInput: (text: string) => void;
@@ -299,6 +300,7 @@ export const sshTransport = {
   }> {
     const tauri = getTauriInternals();
     if (tauri) {
+      opts.onStateChange?.('connecting');
       const cbId = tauri.transformCallback((msg) => {
         if (msg && typeof msg === 'object') {
           opts.onBatch(msg as PtyStreamBatch);
@@ -311,6 +313,7 @@ export const sshTransport = {
         loopback: opts.loopback ?? false,
         onEvent: `__CHANNEL__:${cbId}`,
       });
+      opts.onStateChange?.('connected');
       return {
         sendInput: (text) => {
           void tauri.invoke('ssh_pty_write', {
@@ -323,6 +326,7 @@ export const sshTransport = {
         },
         close: () => {
           void tauri.invoke('ssh_pty_close', { sessionId: meta.sessionId });
+          opts.onStateChange?.('disconnected');
           opts.onClose?.();
         },
       };
@@ -334,20 +338,51 @@ export const sshTransport = {
       rows: String(opts.rows),
       loopback: opts.loopback ? 'true' : 'false',
     });
+    opts.onStateChange?.('connecting');
     const ws = new WebSocket(runtimeWsUrl(`/v1/ssh/pty/new/ws?${qs.toString()}`));
+    const preOpenQueue: string[] = [];
+    let pingTimer: number | null = null;
+    const stopPing = () => {
+      if (pingTimer !== null) {
+        window.clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    };
+    ws.onopen = () => {
+      opts.onStateChange?.('connected');
+      while (preOpenQueue.length > 0 && ws.readyState === WebSocket.OPEN) {
+        const queued = preOpenQueue.shift();
+        if (queued !== undefined) {
+          ws.send(JSON.stringify({ type: 'input', dataBase64: utf8ToBase64(queued) }));
+        }
+      }
+      pingTimer = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 20000);
+    };
     ws.onmessage = (ev) => {
       try {
-        const batch = JSON.parse(String(ev.data)) as PtyStreamBatch;
-        opts.onBatch(batch);
+        const parsed = JSON.parse(String(ev.data)) as PtyStreamBatch & { type?: string };
+        if (parsed.type === 'pong') return;
+        opts.onBatch(parsed);
       } catch {
         // ignore malformed frame
       }
     };
-    ws.onclose = () => opts.onClose?.();
+    ws.onclose = () => {
+      stopPing();
+      preOpenQueue.length = 0;
+      opts.onStateChange?.('disconnected');
+      opts.onClose?.();
+    };
     return {
       sendInput: (text) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'input', dataBase64: utf8ToBase64(text) }));
+        } else if (ws.readyState === WebSocket.CONNECTING && preOpenQueue.length < 64) {
+          preOpenQueue.push(text);
         }
       },
       resize: (cols, rows) => {
@@ -356,6 +391,8 @@ export const sshTransport = {
         }
       },
       close: () => {
+        stopPing();
+        preOpenQueue.length = 0;
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
           ws.close();
         }
