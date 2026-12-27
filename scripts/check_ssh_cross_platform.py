@@ -20,6 +20,7 @@ EXTRA_PROD_RS = [
     ROOT / "apps" / "desktop" / "src-tauri" / "src" / "ssh_bridge.rs",
     ROOT / "rust" / "crates" / "agent-runtime" / "src" / "server_ssh.rs",
     ROOT / "rust" / "crates" / "agent-runtime" / "src" / "ssh_tool_registry.rs",
+    ROOT / "rust" / "crates" / "mcp-gateway" / "src" / "ssh_tools.rs",
 ]
 
 FORBIDDEN_C_DEPS = ("openssl-sys", "libssh2-sys", "libsecret", "aws-lc-sys", "crypto-openssl")

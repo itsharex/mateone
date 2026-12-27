@@ -10,4 +10,5 @@ pub mod memory_tools;
 pub mod orca_tools;
 pub mod project_tools;
 pub mod server;
+pub mod ssh_tools;
 pub mod voice;

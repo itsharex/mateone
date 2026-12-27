@@ -74,8 +74,9 @@ describe('Batch 1: Apps channel & companion bridge', () => {
       'excel-studio',
       'ppt-studio',
       'blender-3d',
+      'ssh-ops',
     ];
-    expect(SCENARIO_APPS.length).toBe(11);
+    expect(SCENARIO_APPS.length).toBe(12);
     for (const id of requiredIds) {
       const app = getScenarioAppById(id);
       expect(app).toBeDefined();
@@ -86,6 +87,9 @@ describe('Batch 1: Apps channel & companion bridge', () => {
     const blenderApp = getScenarioAppById('blender-3d');
     expect(blenderApp?.skillSlugs).toContain('blender-3d-studio');
     expect(blenderApp?.defaultProjectKind).toBe('code');
+    const sshApp = getScenarioAppById('ssh-ops');
+    expect(sshApp?.mcpTools).toContain('ssh_hosts_list');
+    expect(sshApp?.mcpTools).toContain('ssh_review_propose');
     expect(CURATED_APP_COMBOS.length).toBeGreaterThanOrEqual(3);
   });
 
@@ -189,6 +193,19 @@ describe('Batch 1: Apps channel & companion bridge', () => {
       'project_read_spec',
       'browser_open_tab',
       'team_list',
+      'ssh_hosts_list',
+      'ssh_host_connect',
+      'ssh_sftp_list',
+      'ssh_sftp_read',
+      'ssh_sftp_write',
+      'ssh_metrics_collect',
+      'ssh_logs_tail',
+      'ssh_service_manage',
+      'ssh_containers_probe',
+      'ssh_review_propose',
+      'ssh_review_status',
+      'ssh_script_exec',
+      'ssh_batch_exec',
     ]);
     for (const app of SCENARIO_APPS) {
       for (const slug of app.skillSlugs) {

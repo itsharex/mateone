@@ -38,6 +38,7 @@ pub struct McpGatewayState {
     pub ghost: Arc<GhostPluginRegistry>,
     pub apps: Arc<McpAppViewStateStore>,
     pub browser: Arc<BrowserSessionManager>,
+    pub ssh_tools: Arc<crate::ssh_tools::SshMcpBridge>,
 }
 
 impl Default for McpGatewayState {
@@ -59,6 +60,14 @@ impl McpGatewayState {
         crate::memory_tools::install_memory_tools(&host);
         crate::project_tools::install_project_tools(&host);
         crate::orca_tools::install_orca_tools(&host);
+        let ssh_tools = Arc::new(crate::ssh_tools::SshMcpBridge::new());
+        host.register_server(RegisteredMcpServer {
+            id: "mateone-ssh".to_string(),
+            name: "MateOne SSH & Ops".to_string(),
+            transport: crate::host::McpTransportKind::Internal,
+            endpoint_or_command: "internal://ssh-ops".to_string(),
+            enabled: true,
+        });
         let external = Arc::new(ExternalMcpManager::new());
         Self {
             host,
@@ -66,6 +75,7 @@ impl McpGatewayState {
             ghost,
             apps,
             browser,
+            ssh_tools,
         }
     }
 }
@@ -209,12 +219,13 @@ async fn enforce_local_http_security(req: Request<Body>, next: Next) -> Response
 }
 
 async fn health(State(state): State<McpGatewayState>) -> impl IntoResponse {
+    let builtin_tools = state.host.list_tools().len() + state.ssh_tools.list_tools().len();
     let external_tools = state.external.list_aggregated_tools().len();
     Json(serde_json::json!({
         "status": "ok",
         "service": "mateone-mcp-gateway",
-        "tools": state.host.list_tools().len() + external_tools,
-        "builtinTools": state.host.list_tools().len(),
+        "tools": builtin_tools + external_tools,
+        "builtinTools": builtin_tools,
         "externalTools": external_tools,
         "servers": state.host.list_servers().len(),
     }))
@@ -230,7 +241,7 @@ async fn prometheus_metrics(State(state): State<McpGatewayState>) -> impl IntoRe
          mateone_ghost_plugins_total {}\n\
          # TYPE mateone_browser_sessions_total gauge\n\
          mateone_browser_sessions_total {}\n",
-        state.host.list_tools().len(),
+        state.host.list_tools().len() + state.ssh_tools.list_tools().len(),
         state.host.list_servers().len(),
         state.ghost.list_plugins(false).len(),
         state.browser.list_sessions().len(),
@@ -263,6 +274,7 @@ async fn handle_mcp_rpc(
     let resp = match req.method.as_str() {
         "tools/list" => {
             let mut tools = state.host.list_tools();
+            tools.extend(state.ssh_tools.list_tools());
             tools.extend(state.external.list_aggregated_tools());
             tools.sort_by(|a, b| a.name.cmp(&b.name));
             JsonRpcResponse::ok(id, serde_json::json!({ "tools": tools }))
@@ -281,7 +293,9 @@ async fn handle_mcp_rpc(
                 .cloned()
                 .unwrap_or_else(|| serde_json::json!({}));
             if let Ok(res) = state.host.call_tool(tool_name, args.clone()) {
-                JsonRpcResponse::ok(id, serde_json::to_value(res).unwrap())
+                JsonRpcResponse::ok(id, serde_json::to_value(res).unwrap_or_default())
+            } else if let Some(ssh_res) = state.ssh_tools.call_tool(tool_name, args.clone()).await {
+                JsonRpcResponse::ok(id, serde_json::to_value(ssh_res).unwrap_or_default())
             } else if let Some(ext_res) = state.external.call_aggregated_tool(tool_name, args).await {
                 match ext_res {
                     Ok(res) => JsonRpcResponse::ok(id, serde_json::to_value(res).unwrap()),
@@ -301,6 +315,7 @@ async fn handle_mcp_rpc(
 
 async fn list_tools(State(state): State<McpGatewayState>) -> impl IntoResponse {
     let mut tools = state.host.list_tools();
+    tools.extend(state.ssh_tools.list_tools());
     tools.extend(state.external.list_aggregated_tools());
     tools.sort_by(|a, b| a.name.cmp(&b.name));
     Json(tools)
@@ -311,7 +326,10 @@ async fn call_tool_direct(
     Json(req): Json<DirectToolCallRequest>,
 ) -> impl IntoResponse {
     if let Ok(res) = state.host.call_tool(&req.name, req.arguments.clone()) {
-        return (StatusCode::OK, Json(serde_json::to_value(res).unwrap()));
+        return (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default()));
+    }
+    if let Some(ssh_res) = state.ssh_tools.call_tool(&req.name, req.arguments.clone()).await {
+        return (StatusCode::OK, Json(serde_json::to_value(ssh_res).unwrap_or_default()));
     }
     if let Some(ext_res) = state.external.call_aggregated_tool(&req.name, req.arguments).await {
         return match ext_res {
