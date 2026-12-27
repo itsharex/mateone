@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Columns2, Plus, ShieldAlert, Square, Terminal, X, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  Columns2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  ShieldAlert,
+  Square,
+  Terminal,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { UiModal, UiPageHeader, UiSegmentedControl, UiTextarea } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { AdversarialReviewPanel } from './AdversarialReviewPanel';
@@ -36,6 +47,7 @@ export function SshOpsWorkbenchView() {
   const [activeTermTabId, setActiveTermTabId] = useState<string | null>(null);
   const [splitMode, setSplitMode] = useState(false);
   const [sftpOpen, setSftpOpen] = useState(false);
+  const [hostsSidebarOpen, setHostsSidebarOpen] = useState(true);
 
   const [hostModalOpen, setHostModalOpen] = useState(false);
   const [editingHost, setEditingHost] = useState<SshHostAsset | null>(null);
@@ -218,31 +230,37 @@ export function SshOpsWorkbenchView() {
         }}
       >
         <div
-          className={tab === 'terminal' ? 'flex min-h-0 w-full flex-col lg:flex-row' : 'hidden'}
+          className={
+            tab === 'terminal'
+              ? 'flex min-h-0 w-full flex-1 flex-col md:flex-row'
+              : 'hidden'
+          }
         >
-          <SshHostSidebar
-            hosts={hosts}
-            activeHostId={activeTab?.hostId ?? null}
-            onSelectConnect={(h, lb) => void handleSelectConnect(h, lb)}
-            onDisconnect={(id) => {
-              void sshTransport.disconnectHost(id).then(() => refreshAll());
-            }}
-            onAddHost={() => {
-              setEditingHost(null);
-              setHostModalOpen(true);
-            }}
-            onEditHost={(h) => {
-              setEditingHost(h);
-              setHostModalOpen(true);
-            }}
-            onDeleteHost={(id) => {
-              void sshTransport.deleteHost(id).then(() => refreshAll());
-            }}
-            onOpenImport={() => setImportOpen(true)}
-            onOpenLocalPreview={() => openTermTab('local-preview', t('ssh.tabs.newLocal'), true)}
-          />
+          {hostsSidebarOpen && (
+            <SshHostSidebar
+              hosts={hosts}
+              activeHostId={activeTab?.hostId ?? null}
+              onSelectConnect={(h, lb) => void handleSelectConnect(h, lb)}
+              onDisconnect={(id) => {
+                void sshTransport.disconnectHost(id).then(() => refreshAll());
+              }}
+              onAddHost={() => {
+                setEditingHost(null);
+                setHostModalOpen(true);
+              }}
+              onEditHost={(h) => {
+                setEditingHost(h);
+                setHostModalOpen(true);
+              }}
+              onDeleteHost={(id) => {
+                void sshTransport.deleteHost(id).then(() => refreshAll());
+              }}
+              onOpenImport={() => setImportOpen(true)}
+              onOpenLocalPreview={() => openTermTab('local-preview', t('ssh.tabs.newLocal'), true)}
+            />
+          )}
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-2.5">
+          <div className="flex min-h-[280px] min-w-0 flex-1 flex-col gap-2 p-2.5">
             {/* Non-intrusive Pending Review Alert Banner (never rips user out of active terminal) */}
             {activeQuickReview && (
               <div
@@ -309,6 +327,21 @@ export function SshOpsWorkbenchView() {
             {/* Multi-tab bar + split toggle */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                <button
+                  type="button"
+                  data-testid="ssh-toggle-hosts-btn"
+                  onClick={() => setHostsSidebarOpen((v) => !v)}
+                  className="mo-hover inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                  title={t('ssh.hosts.title')}
+                  aria-label={t('ssh.hosts.title')}
+                >
+                  {hostsSidebarOpen ? (
+                    <PanelLeftClose className="h-3.5 w-3.5" />
+                  ) : (
+                    <PanelLeftOpen className="h-3.5 w-3.5" />
+                  )}
+                </button>
                 {termTabs.map((item) => {
                   const active = item.id === activeTermTabId;
                   return (

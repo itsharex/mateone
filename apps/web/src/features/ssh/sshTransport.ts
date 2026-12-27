@@ -57,7 +57,20 @@ async function httpJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
-    throw new Error(txt || `HTTP ${res.status}`);
+    let message = txt;
+    if (txt) {
+      try {
+        const parsed = JSON.parse(txt) as { error?: unknown; message?: unknown };
+        if (typeof parsed.error === 'string' && parsed.error.trim()) {
+          message = parsed.error.trim();
+        } else if (typeof parsed.message === 'string' && parsed.message.trim()) {
+          message = parsed.message.trim();
+        }
+      } catch {
+        // keep plain text body
+      }
+    }
+    throw new Error(message || `HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }

@@ -84,7 +84,7 @@ export function SshHostSidebar({
   return (
     <aside
       data-testid="ssh-host-sidebar"
-      className="flex h-full min-h-0 w-full flex-col border-b lg:w-[260px] lg:shrink-0 lg:border-b-0 lg:border-r"
+      className="flex max-h-[210px] min-h-0 w-full shrink-0 flex-col border-b md:h-full md:max-h-none md:w-[228px] md:border-b-0 md:border-r lg:w-[256px]"
       style={{
         backgroundColor: 'var(--mo-bg-surface)',
         borderColor: 'var(--mo-border-default)',
