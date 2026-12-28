@@ -5,6 +5,7 @@ import {
   Laptop,
   Monitor,
   Plus,
+  Power,
   RefreshCw,
   Search,
   Server,
@@ -40,6 +41,7 @@ interface DeviceStatusSidebarProps {
   onNavigateSection: (section: NavSection) => void;
   onOpenDesktop: () => void;
   onOpenTerminal: () => void;
+  onWakePeer?: (macAddress: string) => void;
 }
 
 function ItemIcon({ item }: { item: UnifiedDeviceItem }) {
@@ -69,6 +71,7 @@ export function DeviceStatusSidebar({
   onNavigateSection,
   onOpenDesktop,
   onOpenTerminal,
+  onWakePeer,
 }: DeviceStatusSidebarProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -235,6 +238,23 @@ export function DeviceStatusSidebar({
               aria-label={t('statusDevices.openTerminal')}
             >
               <Terminal className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {!item.online && !item.revoked && item.rawPeer?.macAddress && onWakePeer && (
+          <div className="flex shrink-0 items-center pr-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onWakePeer(item.rawPeer!.macAddress!);
+              }}
+              className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg"
+              style={{ color: 'var(--mo-fg-secondary)' }}
+              title={t('statusDevices.wakeWol')}
+              aria-label={t('statusDevices.wakeWol')}
+            >
+              <Power className="h-3.5 w-3.5" />
             </button>
           </div>
         )}

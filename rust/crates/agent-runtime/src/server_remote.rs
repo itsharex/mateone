@@ -191,8 +191,11 @@ struct WolBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RenamePeerBody {
-    device_name: String,
+struct UpdatePeerBody {
+    #[serde(default)]
+    device_name: Option<String>,
+    #[serde(default)]
+    mac_address: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -507,13 +510,13 @@ async fn disconnect_peer(
 async fn rename_peer(
     State(state): State<RuntimeAppState>,
     AxumPath(peer_id): AxumPath<String>,
-    Json(body): Json<RenamePeerBody>,
+    Json(body): Json<UpdatePeerBody>,
 ) -> impl IntoResponse {
-    match state
-        .remote_access
-        .access
-        .rename_peer(&peer_id, &body.device_name)
-    {
+    match state.remote_access.access.update_peer(
+        &peer_id,
+        body.device_name.as_deref(),
+        body.mac_address.as_deref(),
+    ) {
         Ok(Some(peer)) => Json(json!({ "peer": peer })).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,

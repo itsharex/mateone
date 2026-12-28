@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, Cpu, Settings } from 'lucide-react';
+import { Activity, Cpu, LogIn, Settings } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { ExecutionMode } from '../lib/connection';
 import type { NavSection } from '../lib/router';
@@ -92,6 +92,25 @@ export function SidebarUserFooter({
           data-testid="sidebar-user-menu"
           className="mo-popover-panel absolute bottom-full left-2.5 right-2.5 z-50 mb-1.5 rounded-2xl p-1.5 shadow-xl"
         >
+          {connMode === 'local' && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="sidebar-menu-sign-in"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNavigate('settings');
+                }}
+                className="mo-hover flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors"
+                style={{ color: 'var(--mo-fg-primary)' }}
+              >
+                <LogIn className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-fg-secondary)' }} />
+                <span className="truncate">{t('statusDevices.menuSignIn')}</span>
+              </button>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--mo-border-default)' }} />
+            </>
+          )}
           <button
             type="button"
             role="menuitem"

@@ -8,12 +8,16 @@ import {
   type DesktopAppUpdateInfo,
 } from '../../../lib/localRuntime';
 import { UiButton } from '../../../components/ui';
+import type { UnifiedDeviceItem } from './deviceStatusStore';
+import { MiniSwitch } from './StatusPrimitives';
 
 const GITHUB_RELEASES_URL = 'https://github.com/mateaix/mateone/releases';
 const GITEE_RELEASES_URL = 'https://gitee.com/mateos/mateone/releases';
+const IDLE_UPDATE_PREF_KEY = 'mateone_idle_auto_update_v1';
 
 interface AppUpdatesPaneProps {
   appVersion: string;
+  items?: UnifiedDeviceItem[];
   backendHealthy: boolean | null;
   updateInfo: DesktopAppUpdateInfo | null;
   onUpdateInfoChange: (info: DesktopAppUpdateInfo | null) => void;
@@ -21,6 +25,7 @@ interface AppUpdatesPaneProps {
 
 export function AppUpdatesPane({
   appVersion,
+  items = [],
   backendHealthy,
   updateInfo,
   onUpdateInfoChange,
@@ -31,6 +36,29 @@ export function AppUpdatesPane({
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [idleAutoUpdate, setIdleAutoUpdate] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(IDLE_UPDATE_PREF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const versionedDevices = items.filter(
+    (it) => it.kind === 'account' && it.rawAccount?.appVersion,
+  );
+
+  const toggleIdleUpdate = () => {
+    setIdleAutoUpdate((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(IDLE_UPDATE_PREF_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const handleCheck = useCallback(async () => {
     if (!isDesktop || checking) return;
@@ -202,6 +230,63 @@ export function AppUpdatesPane({
           </div>
         )}
       </section>
+
+      {/* Idle Auto-Update Preference */}
+      <section
+        className="flex items-center justify-between gap-3 rounded-2xl border p-4 text-xs"
+        style={{
+          backgroundColor: 'var(--mo-bg-surface)',
+          borderColor: 'var(--mo-border-default)',
+        }}
+      >
+        <div>
+          <div className="font-semibold">{t('statusDevices.idleAutoUpdate')}</div>
+          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+            {t('statusDevices.idleAutoUpdateDesc')}
+          </div>
+        </div>
+        <MiniSwitch
+          checked={idleAutoUpdate}
+          ariaLabel={t('statusDevices.idleAutoUpdate')}
+          onToggle={toggleIdleUpdate}
+        />
+      </section>
+
+      {/* Fleet Version Matrix */}
+      {versionedDevices.length > 0 && (
+        <section
+          className="divide-y rounded-2xl border px-4 py-1"
+          style={{
+            backgroundColor: 'var(--mo-bg-surface)',
+            borderColor: 'var(--mo-border-default)',
+          }}
+        >
+          <div className="py-2.5 text-xs font-semibold">{t('statusDevices.fleetVersionsTitle')}</div>
+          {versionedDevices.map((dev) => {
+            const ver = dev.rawAccount!.appVersion;
+            const matches = ver === appVersion;
+            return (
+              <div key={dev.key} className="flex items-center justify-between gap-3 py-2 text-xs">
+                <span className="truncate font-medium">{dev.name}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    v{ver}
+                  </span>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: matches ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)',
+                      color: matches ? '#10b981' : '#d97706',
+                    }}
+                  >
+                    {matches ? t('statusDevices.versionMatch') : t('statusDevices.versionDiff')}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {/* Environment Summary */}
       <section

@@ -74,6 +74,7 @@ export interface PairedPeerView {
   sshKeyInstalled: boolean;
   activity?: PeerActivity;
   activityAtMs?: number;
+  macAddress?: string | null;
 }
 
 export interface RemotePresenceEvent {
@@ -212,6 +213,11 @@ export const remoteAccessApi = {
     remoteJson<{ peer: PairedPeerView }>(
       `/v1/remote/peers/${encodeURIComponent(peerId)}`,
       { method: 'PATCH', body: JSON.stringify({ deviceName }) },
+    ),
+  updatePeer: (peerId: string, patch: { deviceName?: string; macAddress?: string }) =>
+    remoteJson<{ peer: PairedPeerView }>(
+      `/v1/remote/peers/${encodeURIComponent(peerId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
     ),
   deletePeer: (peerId: string) =>
     remoteJson<{ deleted: boolean }>(

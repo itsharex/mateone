@@ -100,6 +100,8 @@ pub struct PairedPeerRecord {
     pub revoked: bool,
     #[serde(default)]
     pub ssh_key_installed: bool,
+    #[serde(default)]
+    pub mac_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +121,8 @@ pub struct PairedPeerView {
     pub activity: String,
     #[serde(default)]
     pub activity_at_ms: i64,
+    #[serde(default)]
+    pub mac_address: Option<String>,
 }
 
 fn default_activity() -> String {
@@ -146,6 +150,7 @@ impl From<&PairedPeerRecord> for PairedPeerView {
             ssh_key_installed: r.ssh_key_installed,
             activity: default_activity(),
             activity_at_ms: 0,
+            mac_address: r.mac_address.clone(),
         }
     }
 }
@@ -461,6 +466,7 @@ struct PeerHotEntry {
     ssh_key_installed: Arc<AtomicBool>,
     activity: Arc<RwLock<String>>,
     activity_at_ms: Arc<AtomicI64>,
+    mac_address: Arc<RwLock<Option<String>>>,
 }
 
 impl PeerHotEntry {
@@ -477,6 +483,7 @@ impl PeerHotEntry {
             ssh_key_installed: Arc::new(AtomicBool::new(r.ssh_key_installed)),
             activity: Arc::new(RwLock::new(default_activity())),
             activity_at_ms: Arc::new(AtomicI64::new(0)),
+            mac_address: Arc::new(RwLock::new(r.mac_address.clone())),
         }
     }
 
@@ -516,6 +523,7 @@ impl PeerHotEntry {
             ssh_key_installed: self.ssh_key_installed.load(Ordering::Relaxed),
             activity,
             activity_at_ms,
+            mac_address: self.mac_address.read().clone(),
         }
     }
 }
@@ -894,6 +902,7 @@ impl RemoteAccessManager {
             online: true,
             revoked: false,
             ssh_key_installed: false,
+            mac_address: None,
         };
         let hot_entry = PeerHotEntry::from_record(&record);
         let view = PairedPeerView::from(&record);
@@ -938,6 +947,7 @@ impl RemoteAccessManager {
                     ssh_key_installed: false,
                     activity: default_activity(),
                     activity_at_ms: 0,
+                    mac_address: None,
                 });
             }
         }
@@ -998,18 +1008,58 @@ impl RemoteAccessManager {
     }
 
     pub fn rename_peer(&self, peer_id: &str, new_name: &str) -> Result<Option<PairedPeerView>, String> {
-        let trimmed: String = new_name.trim().chars().take(64).collect();
-        if trimmed.is_empty() {
-            return Err("DEVICE_NAME_REQUIRED".to_string());
-        }
+        self.update_peer(peer_id, Some(new_name), None)
+    }
+
+    pub fn update_peer(
+        &self,
+        peer_id: &str,
+        device_name: Option<&str>,
+        mac_address: Option<&str>,
+    ) -> Result<Option<PairedPeerView>, String> {
+        let next_name: Option<String> = match device_name {
+            Some(raw) => {
+                let trimmed: String = raw.trim().chars().take(64).collect();
+                if trimmed.is_empty() {
+                    return Err("DEVICE_NAME_REQUIRED".to_string());
+                }
+                Some(trimmed)
+            }
+            None => None,
+        };
+        let next_mac: Option<Option<String>> = match mac_address {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    Some(None)
+                } else {
+                    parse_mac_address(trimmed)?;
+                    Some(Some(trimmed.to_uppercase()))
+                }
+            }
+            None => None,
+        };
+
         self.reload_if_modified();
         let mut guard = self.state.write();
         let mut updated_view: Option<PairedPeerView> = None;
+        let mut renamed_label: Option<String> = None;
         for peer in &mut guard.peers {
             if peer.peer_id == peer_id {
-                peer.device_name = trimmed.clone();
+                if let Some(ref name) = next_name {
+                    peer.device_name = name.clone();
+                    renamed_label = Some(name.clone());
+                }
+                if let Some(ref mac) = next_mac {
+                    peer.mac_address = mac.clone();
+                }
                 if let Some(live) = self.hot_peers.read().get(&peer.token_hash) {
-                    *live.device_name.write() = trimmed.clone();
+                    if let Some(ref name) = next_name {
+                        *live.device_name.write() = name.clone();
+                    }
+                    if let Some(ref mac) = next_mac {
+                        *live.mac_address.write() = mac.clone();
+                    }
                     updated_view = Some(live.to_view());
                 } else {
                     updated_view = Some(PairedPeerView::from(&*peer));
@@ -1021,8 +1071,9 @@ impl RemoteAccessManager {
             self.persist_locked(&guard)?;
         }
         drop(guard);
-        if updated_view.is_some() {
-            self.record_event("renamed", Some(peer_id), Some(&trimmed), None);
+        if let Some(ref view) = updated_view {
+            let kind = if renamed_label.is_some() { "renamed" } else { "updated" };
+            self.record_event(kind, Some(peer_id), Some(&view.device_name), None);
         }
         Ok(updated_view)
     }
@@ -1476,6 +1527,16 @@ mod tests {
             peers_after.iter().find(|p| p.peer_id == peer_b.peer_id).unwrap().activity,
             "idle"
         );
+
+        // MAC validation & persistence
+        assert!(mgr.update_peer(&peer_a.peer_id, None, Some("not-a-mac")).is_err());
+        let with_mac = mgr
+            .update_peer(&peer_a.peer_id, None, Some("aa:bb:cc:dd:ee:ff"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(with_mac.mac_address.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+        let cleared = mgr.update_peer(&peer_a.peer_id, None, Some("")).unwrap().unwrap();
+        assert!(cleared.mac_address.is_none());
 
         // Stream receiver received immediate notifications
         let mut seen = Vec::new();

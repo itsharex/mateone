@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -6,6 +6,7 @@ import {
   Monitor,
   Pencil,
   Play,
+  Power,
   Server,
   Smartphone,
   Square,
@@ -98,6 +99,11 @@ export function PeerDeviceDetailPane({
   const [busy, setBusy] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const [macDraft, setMacDraft] = useState('');
+
+  useEffect(() => {
+    setMacDraft(item.rawPeer?.macAddress ?? '');
+  }, [item.key, item.rawPeer?.macAddress]);
 
   const icon =
     item.kind === 'ssh' ? (
@@ -282,6 +288,33 @@ export function PeerDeviceDetailPane({
                   : t('statusDevices.sshKeyNo')
               }
             />
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <span style={{ color: 'var(--mo-fg-muted)' }}>{t('statusDevices.macAddress')}</span>
+              <div className="flex items-center gap-1.5">
+                <UiInput
+                  value={macDraft}
+                  onChange={(e) => setMacDraft(e.target.value)}
+                  placeholder={t('statusDevices.macPlaceholder')}
+                  className="h-7 w-44 font-mono text-[11px]"
+                />
+                <UiButton
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await remoteAccessApi.updatePeer(item.rawPeer!.peerId, {
+                        macAddress: macDraft.trim(),
+                      });
+                      onOverviewUpdated(await remoteAccessApi.overview());
+                      onNotice(t('statusDevices.saved'));
+                    })
+                  }
+                >
+                  {t('statusDevices.renameSave')}
+                </UiButton>
+              </div>
+            </div>
           </>
         )}
 
@@ -353,6 +386,22 @@ export function PeerDeviceDetailPane({
               <Terminal className="h-3.5 w-3.5" />
               <span>{t('statusDevices.openTerminal')}</span>
             </UiButton>
+            {item.rawPeer.macAddress && (
+              <UiButton
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(async () => {
+                    await remoteAccessApi.sendWol(item.rawPeer!.macAddress!);
+                    onNotice(t('statusDevices.wolSent'));
+                  })
+                }
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>{t('statusDevices.wakeWol')}</span>
+              </UiButton>
+            )}
             {item.online && !item.rawPeer.revoked && (
               <UiButton
                 variant="secondary"

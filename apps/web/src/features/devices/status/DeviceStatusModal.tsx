@@ -22,7 +22,7 @@ import {
   RemoteTerminalModal,
 } from '../RemoteInteractiveModals';
 import { UnattendedStartupModal } from '../UnattendedStartupModal';
-import type { RemoteOverview } from '../remoteAccessApi';
+import { remoteAccessApi, type RemoteOverview } from '../remoteAccessApi';
 import { AppUpdatesPane } from './AppUpdatesPane';
 import { DeviceStatusSidebar } from './DeviceStatusSidebar';
 import { NetworkOverviewPane } from './NetworkOverviewPane';
@@ -250,6 +250,12 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
                   onNavigateSection={handleNavigateAndClose}
                   onOpenDesktop={() => setDesktopOpen(true)}
                   onOpenTerminal={() => setTerminalOpen(true)}
+                  onWakePeer={(mac) => {
+                    void remoteAccessApi
+                      .sendWol(mac)
+                      .then(() => setNotice(t('statusDevices.wolSent')))
+                      .catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
+                  }}
                 />
               </div>
 
@@ -333,6 +339,7 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
                 {effectiveTab === 'updates' && (
                   <AppUpdatesPane
                     appVersion={appVersion}
+                    items={items}
                     backendHealthy={backendHealthy}
                     updateInfo={updateInfo}
                     onUpdateInfoChange={setUpdateInfo}

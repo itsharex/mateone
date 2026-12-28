@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { renderSVG } from 'uqr';
 import {
   Check,
+  ChevronRight,
   Copy,
   Globe,
   Play,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import type { NavSection } from '../../../lib/router';
-import { UiButton, UiSegmentedControl } from '../../../components/ui';
+import { UiButton, UiInput, UiSegmentedControl } from '../../../components/ui';
 import {
   formatBytes,
   remoteAccessApi,
@@ -58,6 +59,14 @@ export function NetworkOverviewPane({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [trafficWindow, setTrafficWindow] = useState<'5m' | '1h' | '24h'>('5m');
   const [trafficRows, setTrafficRows] = useState<TrafficSummaryRow[]>(overview?.traffic ?? []);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [relayDraft, setRelayDraft] = useState(overview?.config.relayUrl ?? '');
+  const [customUrlDraft, setCustomUrlDraft] = useState(overview?.config.customPublicUrl ?? '');
+
+  useEffect(() => {
+    setRelayDraft(overview?.config.relayUrl ?? '');
+    setCustomUrlDraft(overview?.config.customPublicUrl ?? '');
+  }, [overview?.config.relayUrl, overview?.config.customPublicUrl]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -356,6 +365,77 @@ export function NetworkOverviewPane({
 
           {/* Topology Graph, RTT Probe & Presence Timeline */}
           <ConnectionGraphCard overview={overview} />
+
+          {/* Inline Advanced Network Config */}
+          <section
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: 'var(--mo-bg-surface)',
+              borderColor: 'var(--mo-border-default)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between text-xs font-semibold"
+            >
+              <span>{t('statusDevices.advancedNetworkTitle')}</span>
+              <ChevronRight
+                className={`h-4 w-4 transition-transform ${advancedOpen ? 'rotate-90' : ''}`}
+                style={{ color: 'var(--mo-fg-muted)' }}
+              />
+            </button>
+            {advancedOpen && (
+              <div className="mt-3 space-y-3 text-xs">
+                <div className="space-y-1">
+                  <label className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    {t('statusDevices.relayUrlLabel')}
+                  </label>
+                  <UiInput
+                    value={relayDraft}
+                    onChange={(e) => setRelayDraft(e.target.value)}
+                    placeholder="https://relay.example.com"
+                    className="font-mono text-[11px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    {t('statusDevices.customPublicUrlLabel')}
+                  </label>
+                  <UiInput
+                    value={customUrlDraft}
+                    onChange={(e) => setCustomUrlDraft(e.target.value)}
+                    placeholder="https://home.example.com"
+                    className="font-mono text-[11px]"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <UiButton
+                    size="sm"
+                    variant="primary"
+                    disabled={busy === 'adv'}
+                    onClick={async () => {
+                      setBusy('adv');
+                      try {
+                        const next = await remoteAccessApi.updateConfig({
+                          relayUrl: relayDraft.trim(),
+                          customPublicUrl: customUrlDraft.trim(),
+                        });
+                        onOverviewUpdated(next);
+                        onNotice(t('statusDevices.saved'));
+                      } catch (err) {
+                        onNotice(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  >
+                    {t('statusDevices.saveNetworkConfig')}
+                  </UiButton>
+                </div>
+              </div>
+            )}
+          </section>
 
           {/* Traffic */}
           <section
