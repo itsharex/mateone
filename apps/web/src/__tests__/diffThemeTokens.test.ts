@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getDiffFileBadgeTokens, getDiffLineTone } from '../features/workspace/diffTheme';
+import { THEME_PRESETS } from '../theme';
 
 describe('diffTheme semantic token helpers', () => {
   it('maps file kinds to theme-aware CSS badge tokens', () => {
@@ -59,5 +60,14 @@ describe('diffTheme semantic token helpers', () => {
       textFg: 'var(--mo-fg-muted)',
       prefix: ' ',
     });
+  });
+
+  it('registers eye-care green preset with balanced light contrast tokens', () => {
+    const preset = THEME_PRESETS.find((p) => p.id === 'mateone-eyecare-green');
+    expect(preset).toBeDefined();
+    expect(preset?.appearance).toBe('light');
+    expect(preset?.tokens.bgCanvas).toBe('#e3efe0');
+    expect(preset?.tokens.accentPrimary).toBe('#2d7a4d');
+    expect(preset?.tokens.sendBg).toBe('#235c3a');
   });
 });

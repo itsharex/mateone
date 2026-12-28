@@ -4582,5 +4582,9 @@
   "gitStudio.reader.blameBanner": "提交追溯 (Blame) · 显示每行最后修改的作者、日期与提交说明（点击任意行查看详情）",
   "gitStudio.reader.blameLoading": "正在加载提交追溯信息（代码可先正常阅读）...",
   "gitStudio.reader.uncommitted": "未提交改动",
-  "gitStudio.reader.viewFileDiffInLog": "查看此文件改动 Diff"
+  "gitStudio.reader.viewFileDiffInLog": "查看此文件改动 Diff",
+  "appearance.colorScheme": "界面配色",
+  "appearance.schemeLight": "浅色",
+  "appearance.schemeEyecare": "护眼绿",
+  "appearance.schemeDark": "深色"
 }

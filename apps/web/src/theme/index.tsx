@@ -156,6 +156,36 @@ export const THEME_PRESETS: ThemePreset[] = [
       sendDisabledFg: '#a3a39e',
     },
   },
+  {
+    id: 'mateone-eyecare-green',
+    name: 'MateOne 护眼绿 (Eye-Care)',
+    appearance: 'light',
+    tokens: {
+      bgCanvas: '#e3efe0',
+      bgSurface: '#d9e8d5',
+      bgElevated: '#cfe2cb',
+      bgHover: '#c4dac0',
+      bgSidebar: '#d7e6d3',
+      fgPrimary: '#1a2c1f',
+      fgSecondary: '#3b5442',
+      fgMuted: '#607a67',
+      borderDefault: '#c3d6bf',
+      borderFocus: '#2d7a4d',
+      accentPrimary: '#2d7a4d',
+      accentHover: '#23633e',
+      codeBg: '#d8e7d4',
+      composerBg: '#edf5ea',
+      composerBorder: '#c2d6be',
+      composerBorderFocus: '#6ca37f',
+      composerShadow: '0 0 0 1px rgba(26, 44, 31, 0.04), 0 2px 10px rgba(26, 44, 31, 0.05), 0 8px 30px rgba(26, 44, 31, 0.03)',
+      popoverShadow: '0 4px 16px rgba(26, 44, 31, 0.09), 0 12px 32px rgba(26, 44, 31, 0.07), 0 0 0 1px rgba(26, 44, 31, 0.05)',
+      pillBg: '#d2e4ce',
+      sendBg: '#235c3a',
+      sendFg: '#ffffff',
+      sendDisabledBg: '#c5d7c1',
+      sendDisabledFg: '#7d9483',
+    },
+  },
 ];
 
 interface ThemeContextValue {
@@ -216,6 +246,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', resolvedAppearance);
+    root.setAttribute('data-theme-id', activePreset.id);
     root.style.colorScheme = resolvedAppearance;
     const t = activePreset.tokens;
     root.style.setProperty('--mo-bg-canvas', t.bgCanvas);

@@ -4582,5 +4582,9 @@
   "gitStudio.reader.blameBanner": "Git Blame · Last commit author, date & summary per line (click any entry for details)",
   "gitStudio.reader.blameLoading": "Loading blame annotations (code remains readable)...",
   "gitStudio.reader.uncommitted": "Uncommitted change",
-  "gitStudio.reader.viewFileDiffInLog": "View file diff in Log"
+  "gitStudio.reader.viewFileDiffInLog": "View file diff in Log",
+  "appearance.colorScheme": "Color scheme",
+  "appearance.schemeLight": "Light",
+  "appearance.schemeEyecare": "Eye-Care",
+  "appearance.schemeDark": "Dark"
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw, Type } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { useTheme } from '../theme';
 import {
   APPEARANCE_PREFS_CHANGED_EVENT,
   DEFAULT_APPEARANCE_PREFS,
@@ -18,6 +19,7 @@ const QUICK_PRESETS: readonly FontScaleStep[] = [90, 100, 110, 125];
 
 export function AppearanceTuningPopover() {
   const { t } = useI18n();
+  const { themeId, resolvedAppearance, setThemeId } = useTheme();
   const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState<AppearancePrefs>(() => readAppearancePrefs());
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -90,6 +92,12 @@ export function AppearanceTuningPopover() {
     { id: 'minimal', label: t('appearance.bubbleMinimal') },
   ];
 
+  const schemeOptions: Array<{ id: string; label: string; swatch: string; ring: string }> = [
+    { id: 'mateone-light', label: t('appearance.schemeLight'), swatch: '#f8f8f6', ring: '#d4d4d0' },
+    { id: 'mateone-eyecare-green', label: t('appearance.schemeEyecare'), swatch: '#cfe6cb', ring: '#6ca37f' },
+    { id: 'mateone-dark', label: t('appearance.schemeDark'), swatch: '#181817', ring: '#525252' },
+  ];
+
   return (
     <div ref={rootRef} className="relative inline-flex items-center">
       <button
@@ -117,7 +125,7 @@ export function AppearanceTuningPopover() {
       {open && (
         <div
           data-testid="appearance-tuning-popover"
-          className="mo-popover-panel absolute right-0 top-9 z-50 w-[240px] rounded-2xl p-3 text-xs shadow-xl"
+          className="mo-popover-panel absolute right-0 top-9 z-50 w-[264px] rounded-2xl p-3 text-xs shadow-xl"
         >
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
@@ -199,6 +207,49 @@ export function AppearanceTuningPopover() {
                     }}
                   >
                     {pct}%
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Color scheme */}
+          <div
+            className="mt-3 space-y-1.5 border-t pt-2.5"
+            style={{ borderColor: 'var(--mo-border-default)' }}
+          >
+            <div className="text-[11px]" style={{ color: 'var(--mo-fg-secondary)' }}>
+              {t('appearance.colorScheme')}
+            </div>
+            <div
+              className="grid grid-cols-3 gap-1 rounded-xl border p-0.5"
+              style={{
+                borderColor: 'var(--mo-border-default)',
+                backgroundColor: 'var(--mo-bg-canvas)',
+              }}
+            >
+              {schemeOptions.map((opt) => {
+                const active =
+                  opt.id === 'mateone-dark'
+                    ? resolvedAppearance === 'dark'
+                    : themeId === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`appearance-scheme-${opt.id}`}
+                    onClick={() => setThemeId(opt.id)}
+                    className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--mo-send-bg)' : 'transparent',
+                      color: active ? 'var(--mo-send-fg)' : 'var(--mo-fg-secondary)',
+                    }}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full border"
+                      style={{ backgroundColor: opt.swatch, borderColor: active ? 'rgba(255,255,255,0.45)' : opt.ring }}
+                    />
+                    <span>{opt.label}</span>
                   </button>
                 );
               })}

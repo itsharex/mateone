@@ -100,6 +100,37 @@
   --mo-diff-error-fg: #b91c1c;
 }
 
+:root[data-theme-id="mateone-eyecare-green"] {
+  --mo-warning-bg: #f1f0dc;
+  --mo-warning-border: #d8d39a;
+  --mo-warning-fg: #5c5319;
+  --mo-warning-icon: #9e8618;
+  --mo-warning-btn-bg: #f7f7e9;
+  --mo-warning-btn-border: #b8a836;
+  --mo-warning-btn-fg: #5c5319;
+  --mo-diff-surface: #ecf5e9;
+  --mo-diff-header-bg: #dcead8;
+  --mo-diff-hunk-bg: #d9ecdf;
+  --mo-diff-hunk-fg: #1d643b;
+  --mo-diff-add-bg: #d4edd9;
+  --mo-diff-add-gutter-bg: #bce2c5;
+  --mo-diff-add-fg: #14532d;
+  --mo-diff-add-text: #142c1d;
+  --mo-diff-del-bg: #f5e2e0;
+  --mo-diff-del-gutter-bg: #eccac6;
+  --mo-diff-del-fg: #9f2d26;
+  --mo-diff-del-text: #3d1c1a;
+  --mo-diff-badge-add-bg: #c6e6cd;
+  --mo-diff-badge-add-fg: #166534;
+  --mo-diff-badge-mod-bg: #e9e4b8;
+  --mo-diff-badge-mod-fg: #7a6612;
+  --mo-diff-badge-del-bg: #edd0cc;
+  --mo-diff-badge-del-fg: #9f2d26;
+  --mo-diff-error-bg: #f4e1df;
+  --mo-diff-error-border: #e2b8b4;
+  --mo-diff-error-fg: #9f2d26;
+}
+
 * {
   box-sizing: border-box;
 }
