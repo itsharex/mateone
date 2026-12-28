@@ -4,6 +4,8 @@
 
 [工具选型](content/zh-CN/start/compare.md)对比了 Orca、T3 Code、AionUi、cmux、Happy 与 MateOne 管理多个本机 CLI 的方式；已有 Magpie 模型和路由组可以[直接接入](content/zh-CN/models/local.md#接入-magpie)。
 
+想系统提升 AI 编程效率与代码质量，可直接按这 **13 篇实战攻略**逐篇练习：[四段式提示词](content/zh-CN/playbooks/prompt-engineering.md) · [先规划再编码](content/zh-CN/playbooks/plan-before-code.md) · [上下文与记忆](content/zh-CN/playbooks/context-and-memory.md) · [并行 Worktree](content/zh-CN/playbooks/parallel-worktrees.md) · [盲测方案评审](content/zh-CN/playbooks/arena-design-review.md) · [对抗式 Review](content/zh-CN/playbooks/adversarial-review.md) · [证据排障与 TDD](content/zh-CN/playbooks/tdd-bug-hunting.md) · [多角色分工交接](content/zh-CN/playbooks/multi-agent-handoff.md) · [技能复利沉淀](content/zh-CN/playbooks/skill-compounding.md) · [存量安全重构](content/zh-CN/playbooks/legacy-refactoring.md) · [SSH 运维审查](content/zh-CN/playbooks/ssh-adversarial-ops.md) · [浏览器与桌面操控](content/zh-CN/playbooks/browser-computer-automation.md) · [自动化工程巡检](content/zh-CN/playbooks/scheduled-engineering-audits.md)。
+
 ## 常用入口
 
 | 想做什么 | 入口 | 第一步 |

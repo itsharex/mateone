@@ -168,7 +168,7 @@ Codex, Claude Code, Gemini CLI를 함께 쓰고 계신가요? [Orca·T3 Code·Ai
 
 이미 Magpie를 쓰고 있다면 [Magpie 연결](docs/content/ko/models/local.md#magpie-연결)로 활성화된 모델과 라우팅 그룹을 바로 동기화할 수 있습니다.
 
-- **사용 안내** · [한국어 매뉴얼 홈](docs/content/ko/start/home.md) · [30종 로컬 CLI 및 브리지](docs/CLI_AND_BRIDGE.md) · [Blender 3D 및 MCP](docs/content/ko/workspace/blender-mcp.md)
+- **사용 안내** · [한국어 매뉴얼 홈](docs/content/ko/start/home.md) · [13편 실전 공략(프롬프트·리뷰)](docs/content/ko/playbooks/prompt-engineering.md) · [적대적 리뷰](docs/content/ko/playbooks/adversarial-review.md) · [30종 로컬 CLI 및 브리지](docs/CLI_AND_BRIDGE.md) · [Blender 3D 및 MCP](docs/content/ko/workspace/blender-mcp.md)
 - **배포 및 API** · [설치와 실행](docs/content/ko/start/install.md) · [API 레퍼런스](docs/API.md) · [Architecture](ARCHITECTURE.md)
 - **기여 및 정책** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [전체 문서](docs/README.md)
 

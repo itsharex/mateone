@@ -168,7 +168,7 @@ Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tare
 
 ¿Ya usas Magpie? [Conecta su pasarela](docs/content/es/models/local.md#conectar-magpie) para sincronizar tus modelos y grupos de enrutamiento activos.
 
-- **Uso diario** · [Guía en español](docs/content/es/start/home.md) · [30 CLI locales y puente](docs/CLI_AND_BRIDGE.md) · [Blender 3D y MCP](docs/content/es/workspace/blender-mcp.md)
+- **Uso diario** · [Guía en español](docs/content/es/start/home.md) · [13 Guías prácticas (Prompts y Revisión)](docs/content/es/playbooks/prompt-engineering.md) · [Revisión Adversarial](docs/content/es/playbooks/adversarial-review.md) · [30 CLI locales y puente](docs/CLI_AND_BRIDGE.md) · [Blender 3D y MCP](docs/content/es/workspace/blender-mcp.md)
 - **Despliegue y API** · [Instalación e inicio](docs/content/es/start/install.md) · [Referencia API](docs/API.md) · [Architecture](ARCHITECTURE.md)
 - **Contribuir** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [Toda la documentación](docs/README.md)
 

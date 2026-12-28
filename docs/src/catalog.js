@@ -23,6 +23,19 @@ import {
   Database,
   LifeBuoy,
   History,
+  BookOpen,
+  ClipboardList,
+  Brain,
+  GitBranch,
+  Swords,
+  ShieldCheck,
+  Bug,
+  UserCheck,
+  Sparkles,
+  RotateCcw,
+  Terminal,
+  MousePointerClick,
+  Clock,
 } from 'lucide-react';
 
 export const languages = {
@@ -34,11 +47,11 @@ export const languages = {
 };
 export const labels = {
   'zh-CN':
-    '文档中心|搜索文档|快速入门|日常使用|使用帮助|本页目录|上一页|下一页|外观|暗黑|浅色|跟随系统|复制|已复制|没有找到相关内容|关闭|展开导航|语言|放大截图|返回顶部|示例界面|复制失败，请手动复制|模型配置|源代码仓库|工程指南',
-  en: 'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering',
-  ja: 'ドキュメント|ドキュメントを検索|はじめに|ワークスペース|ヘルプ|このページの内容|前へ|次へ|外観|ダーク|ライト|システム|コピー|コピーしました|該当する記事はありません|閉じる|メニュー|言語|画像を拡大|トップへ|画面例|手動でコピーしてください|モデル設定|ソースコード|開発ガイド',
-  es: 'Documentación|Buscar en la guía|Primeros pasos|Espacio de trabajo|Ayuda|En esta página|Anterior|Siguiente|Apariencia|Oscuro|Claro|Sistema|Copiar|Copiado|Sin resultados|Cerrar|Abrir menú|Idioma|Ampliar imagen|Volver arriba|Pantalla de ejemplo|Copia el texto manualmente|Configurar modelos|Repositorio de código|Guía técnica',
-  ko: '문서|문서 검색|시작하기|작업 공간|도움말|이 페이지에서|이전|다음|화면 설정|다크|라이트|시스템|복사|복사됨|검색 결과 없음|닫기|메뉴 열기|언어|이미지 확대|맨 위로|화면 예시|직접 복사하세요|모델 설정|소스 저장소|개발 가이드',
+    '文档中心|搜索文档|快速入门|日常使用|使用帮助|本页目录|上一页|下一页|外观|暗黑|浅色|跟随系统|复制|已复制|没有找到相关内容|关闭|展开导航|语言|放大截图|返回顶部|示例界面|复制失败，请手动复制|模型配置|源代码仓库|工程指南|编程攻略',
+  en: 'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering|Playbooks',
+  ja: 'ドキュメント|ドキュメントを検索|はじめに|ワークスペース|ヘルプ|このページの内容|前へ|次へ|外観|ダーク|ライト|システム|コピー|コピーしました|該当する記事はありません|閉じる|メニュー|言語|画像を拡大|トップへ|画面例|手動でコピーしてください|モデル設定|ソースコード|開発ガイド|実践ガイド',
+  es: 'Documentación|Buscar en la guía|Primeros pasos|Espacio de trabajo|Ayuda|En esta página|Anterior|Siguiente|Apariencia|Oscuro|Claro|Sistema|Copiar|Copiado|Sin resultados|Cerrar|Abrir menú|Idioma|Ampliar imagen|Volver arriba|Pantalla de ejemplo|Copia el texto manualmente|Configurar modelos|Repositorio de código|Guía técnica|Guías prácticas',
+  ko: '문서|문서 검색|시작하기|작업 공간|도움말|이 페이지에서|이전|다음|화면 설정|다크|라이트|시스템|복사|복사됨|검색 결과 없음|닫기|메뉴 열기|언어|이미지 확대|맨 위로|화면 예시|직접 복사하세요|모델 설정|소스 저장소|개발 가이드|실전 공략',
 };
 const productMenus = { en: 'Meet MateOne', ja: '製品紹介', es: 'Conoce MateOne', ko: '제품 소개' };
 const homeMenus = { en: 'Home', ja: 'ホーム', es: 'Inicio', ko: '홈' };
@@ -62,6 +75,19 @@ const topics = [
   ['agents', Users, 'workspace', '定时任务'],
   ['workflow', Workflow, 'workspace', '流程审批'],
   ['blender-mcp', Box, 'workspace', 'Blender 3D'],
+  ['prompt-engineering', BookOpen, 'playbooks', '四段式提示词'],
+  ['plan-before-code', ClipboardList, 'playbooks', '先规划再编码'],
+  ['context-and-memory', Brain, 'playbooks', '上下文与记忆'],
+  ['parallel-worktrees', GitBranch, 'playbooks', '并行 Worktree'],
+  ['arena-design-review', Swords, 'playbooks', '盲测方案评审'],
+  ['adversarial-review', ShieldCheck, 'playbooks', '对抗式 Review'],
+  ['tdd-bug-hunting', Bug, 'playbooks', '证据排障与 TDD'],
+  ['multi-agent-handoff', UserCheck, 'playbooks', '多角色分工交接'],
+  ['skill-compounding', Sparkles, 'playbooks', '技能复利沉淀'],
+  ['legacy-refactoring', RotateCcw, 'playbooks', '存量安全重构'],
+  ['ssh-adversarial-ops', Terminal, 'playbooks', 'SSH 运维审查'],
+  ['browser-computer-automation', MousePointerClick, 'playbooks', '浏览器与桌面操控'],
+  ['scheduled-engineering-audits', Clock, 'playbooks', '自动化工程巡检'],
   ['packaging', Package, 'engineering', '桌面打包'],
   ['architecture', Network, 'engineering', '技术架构'],
   ['storage', Database, 'engineering', '本地数据'],
@@ -87,7 +113,7 @@ export function restoreHome(entries) {
   });
 }
 
-const groups = { start: 2, models: 22, workspace: 3, engineering: 24, support: 4 };
+const groups = { start: 2, models: 22, workspace: 3, playbooks: 25, engineering: 24, support: 4 };
 export const sectionOrder = Object.values(groups);
 // A single dynamic entry per language avoids one loader request per article.
 const bundles = import.meta.glob('./guides/guide-*.js', { import: 'default' });

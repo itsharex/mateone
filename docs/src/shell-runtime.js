@@ -11,7 +11,7 @@ export const languages = {
 };
 
 const fallbackUI =
-  'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering';
+  'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering|Playbooks';
 
 export const themes = ['dark', 'light', 'system'];
 
@@ -68,10 +68,24 @@ const VALID_IDS = new Set([
   'agents',
   'workflow',
   'blender-mcp',
+  'prompt-engineering',
+  'plan-before-code',
+  'context-and-memory',
+  'parallel-worktrees',
+  'arena-design-review',
+  'adversarial-review',
+  'tdd-bug-hunting',
+  'multi-agent-handoff',
+  'skill-compounding',
+  'legacy-refactoring',
+  'ssh-adversarial-ops',
+  'browser-computer-automation',
+  'scheduled-engineering-audits',
   'packaging',
   'architecture',
   'storage',
   'help',
+  'changelog',
 ]);
 
 export function initShell({ onRedirect } = {}) {
