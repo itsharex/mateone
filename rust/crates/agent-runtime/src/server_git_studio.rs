@@ -6,12 +6,12 @@ use axum::{
     Json, Router,
 };
 use mateone_git_studio::{
-    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files,
-    list_branches_and_tags, list_directory, list_file_index, list_project_tree, pull_changes,
-    push_changes, read_code_file, read_commit_detail, read_commit_graph, read_diff,
+    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files, fetch_remote,
+    list_branches_and_tags, list_directory, list_file_index, list_project_tree, list_stashes,
+    pull_changes, push_changes, read_code_file, read_commit_detail, read_commit_graph, read_diff,
     read_file_blame, read_status, revert_commit, save_code_file, search_project_code, stage_all,
-    stage_files, unstage_all, unstage_files, CommitLogQuery, DiffRequest, GitStudioError,
-    HunkActionRequest,
+    stage_files, stash_apply_or_pop, stash_drop, stash_push, unstage_all, unstage_files,
+    CommitLogQuery, DiffRequest, GitStudioError, HunkActionRequest,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -83,6 +83,40 @@ pub struct PullRequest {
     pub root: String,
     #[serde(default)]
     pub rebase: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchRequest {
+    pub root: String,
+    #[serde(default)]
+    pub remote: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPushRequest {
+    pub root: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub include_untracked: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashApplyRequest {
+    pub root: String,
+    pub index: usize,
+    #[serde(default)]
+    pub pop: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashDropRequest {
+    pub root: String,
+    pub index: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,6 +272,41 @@ async fn post_pull(Json(req): Json<PullRequest>) -> impl IntoResponse {
     }
 }
 
+async fn post_fetch(Json(req): Json<FetchRequest>) -> impl IntoResponse {
+    match fetch_remote(&req.root, req.remote.as_deref()).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_stashes(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match list_stashes(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_stash_push(Json(req): Json<StashPushRequest>) -> impl IntoResponse {
+    match stash_push(&req.root, req.message.as_deref(), req.include_untracked).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_stash_apply(Json(req): Json<StashApplyRequest>) -> impl IntoResponse {
+    match stash_apply_or_pop(&req.root, req.index, req.pop).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_stash_drop(Json(req): Json<StashDropRequest>) -> impl IntoResponse {
+    match stash_drop(&req.root, req.index).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
 async fn post_checkout(Json(req): Json<CheckoutRequest>) -> impl IntoResponse {
     match checkout_branch(&req.root, &req.target, req.create).await {
         Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
@@ -322,6 +391,11 @@ pub fn git_studio_routes() -> Router<RuntimeAppState> {
         .route("/v1/git-studio/commit", post(post_commit))
         .route("/v1/git-studio/push", post(post_push))
         .route("/v1/git-studio/pull", post(post_pull))
+        .route("/v1/git-studio/fetch", post(post_fetch))
+        .route("/v1/git-studio/stashes", get(get_stashes))
+        .route("/v1/git-studio/stash/push", post(post_stash_push))
+        .route("/v1/git-studio/stash/apply", post(post_stash_apply))
+        .route("/v1/git-studio/stash/drop", post(post_stash_drop))
         .route("/v1/git-studio/checkout", post(post_checkout))
         .route("/v1/git-studio/cherry-pick", post(post_cherry_pick))
         .route("/v1/git-studio/revert", post(post_revert))

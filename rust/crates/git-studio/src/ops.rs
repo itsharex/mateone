@@ -3,7 +3,9 @@ use crate::runner::{
     run_git_ok, run_git_raw, validate_git_ref, validate_oid, validate_rel_path,
     DEFAULT_GIT_TIMEOUT, DEFAULT_NETWORK_TIMEOUT,
 };
-use crate::types::{GitOpResult, GitStudioError, HunkActionRequest, Result};
+use crate::types::{
+    GitOpResult, GitStudioError, HunkActionRequest, Result, StashEntry, StashListResponse,
+};
 
 fn normalize_paths(paths: &[String]) -> Result<Vec<String>> {
     if paths.is_empty() {
@@ -404,5 +406,130 @@ pub async fn revert_commit(raw_root: &str, raw_oid: &str) -> Result<GitOpResult>
         message: format!("reverted {oid}"),
         oid: Some(oid),
         output: out.stdout_lossy(),
+    })
+}
+
+pub async fn fetch_remote(raw_root: &str, remote: Option<&str>) -> Result<GitOpResult> {
+    let repo_root = require_git_root(raw_root).await?;
+    let mut args = vec!["fetch".to_string(), "--prune".to_string()];
+    match remote.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(r) => args.push(validate_git_ref(r)?),
+        None => args.push("--all".to_string()),
+    }
+    let out = run_git_raw(&repo_root, &args, None, DEFAULT_NETWORK_TIMEOUT, 512 * 1024).await?;
+    if out.exit_code != 0 {
+        return Err(GitStudioError::GitFailed(if out.stderr.is_empty() {
+            out.stdout_lossy()
+        } else {
+            out.stderr
+        }));
+    }
+    Ok(GitOpResult {
+        ok: true,
+        message: "fetched".to_string(),
+        oid: None,
+        output: format!("{}{}", out.stdout_lossy(), out.stderr),
+    })
+}
+
+pub async fn list_stashes(raw_root: &str) -> Result<StashListResponse> {
+    let repo_root = require_git_root(raw_root).await?;
+    let args = vec![
+        "stash".to_string(),
+        "list".to_string(),
+        "--format=%H%x1f%gd%x1f%gs%x1f%aI".to_string(),
+    ];
+    let out = run_git_ok(&repo_root, &args).await?;
+    let text = out.stdout_lossy();
+    let mut stashes = Vec::new();
+    for (fallback_idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_end_matches('\r');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split('\x1f');
+        let oid = parts.next().unwrap_or("").trim().to_string();
+        let selector = parts.next().unwrap_or("").trim().to_string();
+        let message = parts.next().unwrap_or("").trim().to_string();
+        let date = parts.next().unwrap_or("").trim().to_string();
+        let index = selector
+            .strip_prefix("stash@{")
+            .and_then(|s| s.strip_suffix('}'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(fallback_idx);
+        stashes.push(StashEntry {
+            index,
+            selector: if selector.is_empty() {
+                format!("stash@{{{index}}}")
+            } else {
+                selector
+            },
+            oid,
+            message,
+            date,
+        });
+    }
+    Ok(StashListResponse {
+        repo_root: repo_root.to_string_lossy().to_string(),
+        stashes,
+    })
+}
+
+pub async fn stash_push(
+    raw_root: &str,
+    message: Option<&str>,
+    include_untracked: bool,
+) -> Result<GitOpResult> {
+    let repo_root = require_git_root(raw_root).await?;
+    let mut args = vec!["stash".to_string(), "push".to_string()];
+    if include_untracked {
+        args.push("-u".to_string());
+    }
+    if let Some(msg) = message.map(str::trim).filter(|s| !s.is_empty()) {
+        if msg.len() > 500 {
+            return Err(GitStudioError::InvalidInput(
+                "stash message too long".into(),
+            ));
+        }
+        args.push("-m".to_string());
+        args.push(msg.to_string());
+    }
+    let out = run_git_ok(&repo_root, &args).await?;
+    Ok(GitOpResult {
+        ok: true,
+        message: "stashed changes".to_string(),
+        oid: None,
+        output: format!("{}{}", out.stdout_lossy(), out.stderr),
+    })
+}
+
+pub async fn stash_apply_or_pop(raw_root: &str, index: usize, pop: bool) -> Result<GitOpResult> {
+    let repo_root = require_git_root(raw_root).await?;
+    let selector = format!("stash@{{{index}}}");
+    let subcmd = if pop { "pop" } else { "apply" };
+    let args = vec!["stash".to_string(), subcmd.to_string(), selector.clone()];
+    let out = run_git_ok(&repo_root, &args).await?;
+    Ok(GitOpResult {
+        ok: true,
+        message: if pop {
+            format!("popped {selector}")
+        } else {
+            format!("applied {selector}")
+        },
+        oid: None,
+        output: format!("{}{}", out.stdout_lossy(), out.stderr),
+    })
+}
+
+pub async fn stash_drop(raw_root: &str, index: usize) -> Result<GitOpResult> {
+    let repo_root = require_git_root(raw_root).await?;
+    let selector = format!("stash@{{{index}}}");
+    let args = vec!["stash".to_string(), "drop".to_string(), selector.clone()];
+    let out = run_git_ok(&repo_root, &args).await?;
+    Ok(GitOpResult {
+        ok: true,
+        message: format!("dropped {selector}"),
+        oid: None,
+        output: format!("{}{}", out.stdout_lossy(), out.stderr),
     })
 }

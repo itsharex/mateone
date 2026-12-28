@@ -3,15 +3,19 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
+  Crosshair,
   Edit3,
   Eye,
   FileCode2,
   Folder,
   FolderOpen,
   History,
+  ListTree,
   Loader2,
   MessageSquarePlus,
+  RefreshCw,
   Save,
   Search,
   UserCheck,
@@ -19,6 +23,11 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import {
+  extractCodeSymbols,
+  findMatchesInLines,
+  symbolKindBadge,
+} from './codeOutline';
 import {
   fetchCodeBlame,
   fetchCodeFile,
@@ -33,6 +42,7 @@ import {
   type DirEntryItem,
   type SearchMatchItem,
 } from './gitStudioApi';
+import { SplitResizer, readStoredSplitSize } from './SplitResizer';
 import { highlightCodeLine, inferLanguageFromPath } from './syntaxHighlight';
 import { gpuTransformStyle, useVirtualRows } from './useVirtualRows';
 
@@ -58,6 +68,68 @@ export interface GitCodeReaderPanelProps {
 }
 
 const CODE_ROW_HEIGHT = 20;
+const READER_TREE_WIDTH_KEY = 'mateone.gitStudio.readerTreeWidth';
+
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderLineWithFindMatches(
+  rawLine: string,
+  lineMatches: Array<{ column: number; length: number; isActive: boolean }>,
+  codeLang: string | undefined,
+): React.ReactNode {
+  if (lineMatches.length === 0) {
+    const html = highlightCodeLine(rawLine, codeLang);
+    return (
+      <span
+        className="px-3 whitespace-pre"
+        style={{ color: 'var(--mo-fg-primary)' }}
+        dangerouslySetInnerHTML={{ __html: html || ' ' }}
+      />
+    );
+  }
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < lineMatches.length; i += 1) {
+    const m = lineMatches[i];
+    if (m.column < cursor) continue;
+    if (m.column > cursor) {
+      parts.push(<span key={`t-${i}`}>{rawLine.slice(cursor, m.column)}</span>);
+    }
+    parts.push(
+      <mark
+        key={`m-${i}`}
+        style={{
+          backgroundColor: m.isActive ? 'rgba(245, 158, 11, 0.55)' : 'rgba(250, 204, 21, 0.30)',
+          color: 'var(--mo-fg-primary)',
+          borderRadius: '2px',
+        }}
+      >
+        {rawLine.slice(m.column, m.column + m.length)}
+      </mark>,
+    );
+    cursor = m.column + m.length;
+  }
+  if (cursor < rawLine.length) {
+    parts.push(<span key="tail">{rawLine.slice(cursor)}</span>);
+  }
+  return (
+    <span className="px-3 whitespace-pre" style={{ color: 'var(--mo-fg-primary)' }}>
+      {parts.length > 0 ? parts : escapeHtml(rawLine) || ' '}
+    </span>
+  );
+}
 
 function formatShortDate(unixSec: number): string {
   if (!Number.isFinite(unixSec) || unixSec <= 0) return '';
@@ -90,6 +162,7 @@ export function GitCodeReaderPanel({
   const isZh = locale.startsWith('zh');
 
   const [sidebarTab, setSidebarTab] = useState<'tree' | 'search'>('tree');
+  const [treeWidth, setTreeWidth] = useState(() => readStoredSplitSize(READER_TREE_WIDTH_KEY, 260, 170, 480));
   // Zed-style lazy directory cache: relDir -> DirEntryItem[] ("" = repo root)
   const [dirCache, setDirCache] = useState<Map<string, DirEntryItem[]>>(() => new Map());
   const [loadingDirs, setLoadingDirs] = useState<Set<string>>(() => new Set());
@@ -110,6 +183,17 @@ export function GitCodeReaderPanel({
 
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickOpenQuery, setQuickOpenQuery] = useState('');
+
+  // In-file Find (⌘F) state
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findActiveIdx, setFindActiveIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Symbol Outline (⌘⇧O) state
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outlineQuery, setOutlineQuery] = useState('');
 
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -335,11 +419,22 @@ export function GitCodeReaderPanel({
     }
   }, [activeTab, rootPath, saving, onNotify, t, showBlame, loadBlameForTab]);
 
-  // Keyboard shortcuts: Cmd+P quick open, Cmd+Shift+F search, Cmd+S save, Escape closes popover
+  // Keyboard shortcuts: Cmd+P quick open, Cmd+F in-file find, Cmd+Shift+O outline, Cmd+Shift+F search, Cmd+S save, Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && selectedBlame) {
-        setSelectedBlame(null);
+      if (e.key === 'Escape') {
+        if (outlineOpen) {
+          setOutlineOpen(false);
+          return;
+        }
+        if (findOpen) {
+          setFindOpen(false);
+          return;
+        }
+        if (selectedBlame) {
+          setSelectedBlame(null);
+          return;
+        }
         return;
       }
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -352,6 +447,14 @@ export function GitCodeReaderPanel({
         e.preventDefault();
         setSidebarTab('search');
         window.setTimeout(() => searchInputRef.current?.focus(), 40);
+      } else if (key === 'f' && !e.shiftKey && activeTab?.data && !activeTab.data.binary) {
+        e.preventDefault();
+        setFindOpen(true);
+        window.setTimeout(() => findInputRef.current?.focus(), 30);
+      } else if (key === 'o' && e.shiftKey && activeTab?.data && !activeTab.data.binary) {
+        e.preventDefault();
+        setOutlineOpen((v) => !v);
+        setOutlineQuery('');
       } else if (key === 's' && editing && activeTab?.dirty) {
         e.preventDefault();
         void handleSave();
@@ -359,7 +462,7 @@ export function GitCodeReaderPanel({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editing, activeTab, handleSave, selectedBlame]);
+  }, [editing, activeTab, handleSave, selectedBlame, findOpen, outlineOpen]);
 
   const closeTab = (path: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -416,11 +519,86 @@ export function GitCodeReaderPanel({
   );
   const codeLang = activeTab?.data?.language || inferLanguageFromPath(activeTab?.path);
 
+  const findMatches = useMemo(
+    () => (findOpen && findQuery ? findMatchesInLines(rawLines, findQuery, findCaseSensitive) : []),
+    [findOpen, findQuery, findCaseSensitive, rawLines],
+  );
+
+  const findMatchesByLine = useMemo(() => {
+    const map = new Map<number, Array<{ column: number; length: number; isActive: boolean }>>();
+    findMatches.forEach((m, idx) => {
+      const list = map.get(m.line) ?? [];
+      list.push({ column: m.column, length: m.length, isActive: idx === findActiveIdx });
+      map.set(m.line, list);
+    });
+    return map;
+  }, [findMatches, findActiveIdx]);
+
+  useEffect(() => {
+    setFindActiveIdx(0);
+  }, [findQuery, findCaseSensitive, activeTab?.path]);
+
+  const codeSymbols = useMemo(
+    () => (activeTab?.data && !activeTab.data.binary ? extractCodeSymbols(activeTab.data.content, codeLang) : []),
+    [activeTab?.data, codeLang],
+  );
+
+  const filteredSymbols = useMemo(() => {
+    const q = outlineQuery.trim().toLowerCase();
+    if (!q) return codeSymbols;
+    return codeSymbols.filter((s) => s.name.toLowerCase().includes(q));
+  }, [codeSymbols, outlineQuery]);
+
   const codeVirtual = useVirtualRows(rawLines.length, CODE_ROW_HEIGHT, 24);
   const visibleLines = useMemo(
     () => rawLines.slice(codeVirtual.startIndex, codeVirtual.endIndex),
     [rawLines, codeVirtual.startIndex, codeVirtual.endIndex],
   );
+
+  // Scroll to active find match
+  useEffect(() => {
+    if (!findOpen || findMatches.length === 0 || editing) return;
+    const active = findMatches[Math.min(findActiveIdx, findMatches.length - 1)];
+    if (active) {
+      codeVirtual.scrollToIndex(active.line - 1, 'center');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findActiveIdx, findMatches.length, findOpen, editing]);
+
+  const stepFindMatch = (delta: number) => {
+    if (findMatches.length === 0) return;
+    setFindActiveIdx((prev) => (prev + delta + findMatches.length) % findMatches.length);
+  };
+
+  const revealActiveFile = useCallback(async () => {
+    if (!activePath) return;
+    setSidebarTab('tree');
+    setTreeFilter('');
+    const parts = activePath.split('/').filter(Boolean);
+    const ancestors: string[] = [];
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      ancestors.push(parts.slice(0, i + 1).join('/'));
+    }
+    setExpandedDirs((prev) => {
+      const next = new Set(prev);
+      for (const a of ancestors) next.add(a);
+      return next;
+    });
+    for (const a of ancestors) {
+      if (!dirCache.has(a)) {
+        await loadDirectory(a);
+      }
+    }
+  }, [activePath, dirCache, loadDirectory]);
+
+  const refreshTree = useCallback(() => {
+    setDirCache(new Map());
+    setFileIndex(null);
+    void loadDirectory('');
+    for (const d of expandedDirs) {
+      void loadDirectory(d);
+    }
+  }, [expandedDirs, loadDirectory]);
 
   // Scroll to target line when jumping from search results.
   useEffect(() => {
@@ -571,9 +749,9 @@ export function GitCodeReaderPanel({
     <div className="relative flex h-full min-h-0 flex-1 overflow-hidden" data-testid="git-code-reader">
       {/* Left Sidebar: Zed-style Lazy Tree / Search */}
       <aside
-        className="flex w-[260px] shrink-0 flex-col border-r"
+        className="flex shrink-0 flex-col"
         style={{
-          borderColor: 'var(--mo-border-default)',
+          width: `${treeWidth}px`,
           backgroundColor: 'var(--mo-bg-surface)',
         }}
       >
@@ -608,8 +786,8 @@ export function GitCodeReaderPanel({
 
         {sidebarTab === 'tree' ? (
           <>
-            <div className="shrink-0 p-2">
-              <div className="relative flex items-center">
+            <div className="flex shrink-0 items-center gap-1 p-2">
+              <div className="relative flex min-w-0 flex-1 items-center">
                 <Search className="pointer-events-none absolute left-2 h-3 w-3" style={{ color: 'var(--mo-fg-muted)' }} />
                 <input
                   value={treeFilter}
@@ -629,6 +807,26 @@ export function GitCodeReaderPanel({
                   </button>
                 )}
               </div>
+              {activePath && (
+                <button
+                  type="button"
+                  onClick={() => void revealActiveFile()}
+                  className="mo-hover inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                  title={t('gitStudio.reader.revealActiveFile')}
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={refreshTree}
+                className="mo-hover inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border"
+                style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                title={t('gitStudio.action.refresh')}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pb-2">
               {treeFilter.trim() ? (
@@ -755,6 +953,16 @@ export function GitCodeReaderPanel({
         )}
       </aside>
 
+      <SplitResizer
+        direction="vertical"
+        size={treeWidth}
+        min={170}
+        max={480}
+        defaultSize={260}
+        storageKey={READER_TREE_WIDTH_KEY}
+        onChange={setTreeWidth}
+      />
+
       {/* Right: Multi-tab GPU-Virtualized Code Reader with On-Demand Blame */}
       <div
         data-testid="code-reader-pane"
@@ -818,13 +1026,60 @@ export function GitCodeReaderPanel({
               backgroundColor: 'var(--mo-bg-canvas)',
             }}
           >
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-mono" style={{ color: 'var(--mo-fg-secondary)' }}>
-                {activeTab.path}
-              </span>
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              <div className="flex min-w-0 items-center gap-0.5 overflow-hidden font-mono" style={{ color: 'var(--mo-fg-secondary)' }}>
+                {activeTab.path.split('/').map((seg, i, arr) => {
+                  const isLast = i === arr.length - 1;
+                  const dirPath = arr.slice(0, i + 1).join('/');
+                  return (
+                    <span key={`${dirPath}-${i}`} className="flex min-w-0 shrink-0 items-center gap-0.5">
+                      {i > 0 && <ChevronRight className="h-3 w-3 shrink-0 opacity-45" />}
+                      {isLast ? (
+                        <span className="truncate font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+                          {seg}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSidebarTab('tree');
+                            setTreeFilter('');
+                            setExpandedDirs((prev) => {
+                              const next = new Set(prev);
+                              for (let j = 0; j <= i; j += 1) {
+                                next.add(arr.slice(0, j + 1).join('/'));
+                              }
+                              return next;
+                            });
+                            if (!dirCache.has(dirPath)) {
+                              void loadDirectory(dirPath);
+                            }
+                          }}
+                          className="mo-hover cursor-pointer rounded px-0.5 hover:underline"
+                          style={{ color: 'var(--mo-fg-muted)' }}
+                        >
+                          {seg}
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await copyTextToClipboard(activeTab.path);
+                  onNotify(t('gitStudio.reader.copiedPath'));
+                }}
+                className="mo-hover inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded"
+                style={{ color: 'var(--mo-fg-muted)' }}
+                title={t('gitStudio.reader.copyPath')}
+              >
+                <Copy className="h-3 w-3" />
+              </button>
               {activeTab.data?.gitStatus && (
                 <span
-                  className="rounded px-1.5 py-0 font-mono text-[10px] font-bold"
+                  className="shrink-0 rounded px-1.5 py-0 font-mono text-[10px] font-bold"
                   style={{
                     color: statusBadgeColor(activeTab.data.gitStatus),
                     backgroundColor: `${statusBadgeColor(activeTab.data.gitStatus)}1f`,
@@ -833,17 +1088,62 @@ export function GitCodeReaderPanel({
                   {activeTab.data.gitStatus}
                 </span>
               )}
-              {normalizedRange && (
-                <span className="rounded bg-blue-500/12 px-1.5 py-0 text-[10px] text-blue-600 dark:text-blue-400">
-                  {t('gitStudio.reader.linesSelected', {
-                    start: normalizedRange.start,
-                    end: normalizedRange.end,
-                  })}
+              {activeTab.data && !activeTab.data.binary && (
+                <span
+                  className="hidden shrink-0 rounded px-1.5 py-0 font-mono text-[10px] xl:inline"
+                  style={{ backgroundColor: 'var(--mo-bg-elevated)', color: 'var(--mo-fg-muted)' }}
+                >
+                  {[
+                    codeLang ?? 'text',
+                    `${activeTab.data.lineCount}L`,
+                    formatByteSize(activeTab.data.sizeBytes),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              {activeTab.data && !activeTab.data.binary && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="reader-find-btn"
+                    onClick={() => {
+                      setFindOpen((v) => !v);
+                      window.setTimeout(() => findInputRef.current?.focus(), 30);
+                    }}
+                    className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded border px-1.5 font-medium"
+                    style={{
+                      borderColor: findOpen ? 'rgba(245, 158, 11, 0.45)' : 'var(--mo-border-default)',
+                      backgroundColor: findOpen ? 'rgba(245, 158, 11, 0.12)' : 'transparent',
+                      color: findOpen ? '#b45309' : 'var(--mo-fg-secondary)',
+                    }}
+                    title={t('gitStudio.reader.findTooltip')}
+                  >
+                    <Search className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="reader-outline-btn"
+                    onClick={() => {
+                      setOutlineOpen((v) => !v);
+                      setOutlineQuery('');
+                    }}
+                    className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded border px-2 font-medium"
+                    style={{
+                      borderColor: outlineOpen ? 'rgba(16, 185, 129, 0.45)' : 'var(--mo-border-default)',
+                      backgroundColor: outlineOpen ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
+                      color: outlineOpen ? '#059669' : 'var(--mo-fg-secondary)',
+                    }}
+                    title={t('gitStudio.reader.outlineTooltip')}
+                  >
+                    <ListTree className="h-3 w-3" />
+                    <span className="hidden md:inline">{t('gitStudio.reader.outline')}</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 data-testid="reader-toggle-blame-btn"
@@ -912,6 +1212,79 @@ export function GitCodeReaderPanel({
                 </>
               )}
             </div>
+          </div>
+        )}
+
+        {/* In-file Find Bar (⌘F) */}
+        {activeTab && findOpen && !editing && !activeTab.data?.binary && (
+          <div
+            data-testid="reader-find-bar"
+            className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs"
+            style={{
+              borderColor: 'var(--mo-border-default)',
+              backgroundColor: 'var(--mo-bg-surface)',
+            }}
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--mo-fg-muted)' }} />
+            <input
+              ref={findInputRef}
+              data-testid="reader-find-input"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  stepFindMatch(e.shiftKey ? -1 : 1);
+                } else if (e.key === 'Escape') {
+                  setFindOpen(false);
+                }
+              }}
+              placeholder={t('gitStudio.reader.findPlaceholder')}
+              className="h-6 min-w-[160px] flex-1 max-w-xs rounded border bg-transparent px-2 text-xs outline-none"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+            />
+            <button
+              type="button"
+              onClick={() => setFindCaseSensitive((v) => !v)}
+              className="mo-hover inline-flex h-6 cursor-pointer items-center rounded border px-1.5 font-mono text-[10.5px] font-semibold"
+              style={{
+                borderColor: findCaseSensitive ? 'rgba(16, 185, 129, 0.5)' : 'var(--mo-border-default)',
+                backgroundColor: findCaseSensitive ? 'rgba(16, 185, 129, 0.14)' : 'transparent',
+                color: findCaseSensitive ? '#059669' : 'var(--mo-fg-muted)',
+              }}
+              title={t('gitStudio.reader.caseSensitive')}
+            >
+              Aa
+            </button>
+            <span className="min-w-[44px] text-center font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+              {findQuery ? `${findMatches.length > 0 ? findActiveIdx + 1 : 0} / ${findMatches.length}` : ''}
+            </span>
+            <button
+              type="button"
+              disabled={findMatches.length === 0}
+              onClick={() => stepFindMatch(-1)}
+              className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border disabled:opacity-40"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={findMatches.length === 0}
+              onClick={() => stepFindMatch(1)}
+              className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border disabled:opacity-40"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFindOpen(false)}
+              className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded"
+              style={{ color: 'var(--mo-fg-muted)' }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
@@ -1007,7 +1380,7 @@ export function GitCodeReaderPanel({
                     const isHighlighted = highlightLine === ln;
                     const inSelection =
                       normalizedRange !== null && ln >= normalizedRange.start && ln <= normalizedRange.end;
-                    const html = highlightCodeLine(rawLine, codeLang);
+                    const lineMatches = findOpen && findQuery ? findMatchesByLine.get(ln) ?? [] : [];
                     const barColor = blame
                       ? blame.isUncommitted
                         ? '#f59e0b'
@@ -1084,11 +1457,7 @@ export function GitCodeReaderPanel({
                         >
                           {ln}
                         </span>
-                        <span
-                          className="px-3 whitespace-pre"
-                          style={{ color: 'var(--mo-fg-primary)' }}
-                          dangerouslySetInnerHTML={{ __html: html || ' ' }}
-                        />
+                        {renderLineWithFindMatches(rawLine, lineMatches, codeLang)}
                       </div>
                     );
                   })}
@@ -1097,6 +1466,142 @@ export function GitCodeReaderPanel({
             </div>
           )}
         </div>
+
+        {/* Symbol Outline Popover (⌘⇧O) */}
+        {outlineOpen && activeTab?.data && !activeTab.data.binary && (
+          <div
+            data-testid="reader-outline-popover"
+            className="absolute right-3 top-20 z-40 w-[300px] overflow-hidden rounded-xl border shadow-2xl"
+            style={{
+              backgroundColor: 'var(--mo-bg-canvas)',
+              borderColor: 'var(--mo-border-default)',
+              boxShadow: '0 18px 42px rgba(0,0,0,0.24)',
+            }}
+          >
+            <div
+              className="flex items-center gap-2 border-b px-2.5 py-2"
+              style={{ borderColor: 'var(--mo-border-default)' }}
+            >
+              <ListTree className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--mo-fg-muted)' }} />
+              <input
+                value={outlineQuery}
+                onChange={(e) => setOutlineQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setOutlineOpen(false);
+                  if (e.key === 'Enter' && filteredSymbols.length > 0) {
+                    const sym = filteredSymbols[0];
+                    setHighlightLine(sym.line);
+                    codeVirtual.scrollToIndex(sym.line - 1, 'center');
+                    setOutlineOpen(false);
+                  }
+                }}
+                placeholder={t('gitStudio.reader.outlinePlaceholder')}
+                autoFocus
+                className="w-full bg-transparent text-xs outline-none"
+                style={{ color: 'var(--mo-fg-primary)' }}
+              />
+              <button
+                type="button"
+                onClick={() => setOutlineOpen(false)}
+                className="mo-hover inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-1">
+              {filteredSymbols.length === 0 ? (
+                <div className="py-6 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                  {t('gitStudio.reader.outlineEmpty')}
+                </div>
+              ) : (
+                filteredSymbols.map((sym, idx) => {
+                  const badge = symbolKindBadge(sym.kind);
+                  return (
+                    <button
+                      key={`${sym.line}:${sym.name}:${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setHighlightLine(sym.line);
+                        codeVirtual.scrollToIndex(sym.line - 1, 'center');
+                        setOutlineOpen(false);
+                      }}
+                      className="mo-hover flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-left text-[11.5px]"
+                      style={{ color: 'var(--mo-fg-primary)' }}
+                    >
+                      <span
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded font-mono text-[9.5px] font-bold"
+                        style={{ color: badge.color, backgroundColor: `${badge.color}1f` }}
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-mono">{sym.name}</span>
+                      <span className="shrink-0 font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                        :{sym.line}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Floating Selection Action Bar */}
+        {normalizedRange && activeTab?.data && !activeTab.data.binary && !editing && (
+          <div
+            data-testid="reader-selection-bar"
+            className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs shadow-xl"
+            style={{
+              backgroundColor: 'var(--mo-bg-canvas)',
+              borderColor: 'var(--mo-border-default)',
+              boxShadow: '0 10px 30px rgba(0,0,0,0.22)',
+            }}
+          >
+            <span className="font-mono text-[11px] font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
+              {t('gitStudio.reader.linesSelected', {
+                start: normalizedRange.start,
+                end: normalizedRange.end,
+              })}
+            </span>
+            <span className="h-3.5 w-px" style={{ backgroundColor: 'var(--mo-border-default)' }} />
+            {onSendToChat && (
+              <button
+                type="button"
+                onClick={handleSendSelectionToChat}
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold"
+                style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
+              >
+                <MessageSquarePlus className="h-3 w-3" />
+                <span>{t('gitStudio.reader.askAi')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                const snippet = rawLines.slice(normalizedRange.start - 1, normalizedRange.end).join('\n');
+                await copyTextToClipboard(snippet);
+                onNotify(t('gitStudio.reader.copiedCode'));
+              }}
+              className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px]"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            >
+              <Copy className="h-3 w-3" />
+              <span>{t('gitStudio.reader.copyCode')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelStart(null);
+                setSelEnd(null);
+              }}
+              className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full"
+              style={{ color: 'var(--mo-fg-muted)' }}
+              title={t('gitStudio.common.cancel')}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Instant Blame Commit Popover Card (anchored inside code pane, never overlaps file tree!) */}
         {selectedBlame && activeTab && (

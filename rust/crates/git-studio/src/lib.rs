@@ -9,8 +9,9 @@ pub mod types;
 pub use diff::read_diff;
 pub use graph::{compute_graph_lanes, read_commit_detail, read_commit_graph};
 pub use ops::{
-    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files, pull_changes,
-    push_changes, revert_commit, stage_all, stage_files, unstage_all, unstage_files,
+    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files, fetch_remote,
+    list_stashes, pull_changes, push_changes, revert_commit, stage_all, stage_files,
+    stash_apply_or_pop, stash_drop, stash_push, unstage_all, unstage_files,
 };
 pub use reader::{
     list_directory, list_file_index, list_project_tree, read_code_file, read_file_blame,

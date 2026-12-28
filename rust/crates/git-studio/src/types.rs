@@ -512,3 +512,20 @@ pub struct SearchCodeResponse {
     pub matches: Vec<SearchMatchItem>,
     pub truncated: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashEntry {
+    pub index: usize,
+    pub selector: String,
+    pub oid: String,
+    pub message: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashListResponse {
+    pub repo_root: String,
+    pub stashes: Vec<StashEntry>,
+}

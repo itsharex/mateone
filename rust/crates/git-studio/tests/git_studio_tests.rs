@@ -4,10 +4,10 @@ use std::process::Command;
 
 use mateone_git_studio::{
     apply_hunk_action, commit_changes, discard_files, list_branches_and_tags, list_directory,
-    list_file_index, list_project_tree, read_code_file, read_commit_detail, read_commit_graph,
-    read_diff, read_file_blame, read_status, save_code_file, search_project_code, stage_files,
-    unstage_files, validate_rel_path, CommitLogQuery, DiffRequest, FileChangeKind,
-    HunkActionRequest,
+    list_file_index, list_project_tree, list_stashes, read_code_file, read_commit_detail,
+    read_commit_graph, read_diff, read_file_blame, read_status, save_code_file,
+    search_project_code, stage_files, stash_apply_or_pop, stash_drop, stash_push, unstage_files,
+    validate_rel_path, CommitLogQuery, DiffRequest, FileChangeKind, HunkActionRequest,
 };
 
 struct TempDir(PathBuf);
@@ -307,4 +307,50 @@ async fn lazy_directory_compaction_ignored_index_and_blame() {
     let blame_res = read_file_blame(tmp.str(), "mate-ui/package.json").await.unwrap();
     assert_eq!(blame_res.blame.len(), 1);
     assert_eq!(blame_res.blame[0].summary, "feat: add mate-ui structure");
+}
+
+#[tokio::test]
+async fn stash_push_list_apply_pop_and_drop_workflow() {
+    let tmp = TempDir::new("mateone-stash-it");
+    init_repo(tmp.path());
+
+    fs::write(tmp.path().join("tracked.txt"), "v1\n").unwrap();
+    git(tmp.path(), &["add", "tracked.txt"]);
+    git(tmp.path(), &["commit", "-m", "init"]);
+
+    assert!(list_stashes(tmp.str()).await.unwrap().stashes.is_empty());
+
+    // Push stash with untracked file
+    fs::write(tmp.path().join("tracked.txt"), "v2-wip\n").unwrap();
+    fs::write(tmp.path().join("scratch.txt"), "temp notes\n").unwrap();
+    let pushed = stash_push(tmp.str(), Some("wip: feature draft"), true)
+        .await
+        .unwrap();
+    assert!(pushed.ok);
+    assert_eq!(fs::read_to_string(tmp.path().join("tracked.txt")).unwrap(), "v1\n");
+    assert!(!tmp.path().join("scratch.txt").exists());
+
+    let listed = list_stashes(tmp.str()).await.unwrap();
+    assert_eq!(listed.stashes.len(), 1);
+    assert_eq!(listed.stashes[0].index, 0);
+    assert!(listed.stashes[0].message.contains("wip: feature draft"));
+
+    // Apply keeps stash entry
+    stash_apply_or_pop(tmp.str(), 0, false).await.unwrap();
+    assert_eq!(fs::read_to_string(tmp.path().join("tracked.txt")).unwrap(), "v2-wip\n");
+    assert!(tmp.path().join("scratch.txt").exists());
+    assert_eq!(list_stashes(tmp.str()).await.unwrap().stashes.len(), 1);
+
+    // Drop removes stash entry
+    stash_drop(tmp.str(), 0).await.unwrap();
+    assert!(list_stashes(tmp.str()).await.unwrap().stashes.is_empty());
+
+    // Reset worktree, create another stash, and pop it
+    fs::remove_file(tmp.path().join("scratch.txt")).unwrap();
+    fs::write(tmp.path().join("tracked.txt"), "v3-pop\n").unwrap();
+    stash_push(tmp.str(), Some("wip: pop test"), false).await.unwrap();
+    assert_eq!(fs::read_to_string(tmp.path().join("tracked.txt")).unwrap(), "v1\n");
+    stash_apply_or_pop(tmp.str(), 0, true).await.unwrap();
+    assert_eq!(fs::read_to_string(tmp.path().join("tracked.txt")).unwrap(), "v3-pop\n");
+    assert!(list_stashes(tmp.str()).await.unwrap().stashes.is_empty());
 }

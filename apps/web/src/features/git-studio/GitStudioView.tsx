@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CloudDownload,
   Code2,
   FolderOpen,
   GitBranch,
@@ -27,6 +28,7 @@ import { GitLogPanel } from './GitLogPanel';
 import { GitCodeReaderPanel } from './GitCodeReaderPanel';
 import { GitProjectPicker } from './GitProjectPicker';
 import {
+  fetchGitRemote,
   fetchGitStatus,
   pullGitChanges,
   pushGitChanges,
@@ -34,6 +36,8 @@ import {
   type GitStudioTab,
   type OpenGitStudioDetail,
 } from './gitStudioApi';
+
+const LAST_ROOT_STORAGE_KEY = 'mateone.gitStudio.lastRoot';
 
 export interface GitStudioViewProps {
   initialTarget?: OpenGitStudioDetail | null;
@@ -45,6 +49,8 @@ export interface GitStudioViewProps {
 
 function resolveDefaultRoot(): string {
   try {
+    const last = window.localStorage.getItem(LAST_ROOT_STORAGE_KEY);
+    if (last && last.trim() && last.trim() !== '.') return last.trim();
     const stored = window.localStorage.getItem(WORKSPACE_ROOT_STORAGE_KEY);
     if (stored && stored.trim() && stored.trim() !== '.') return stored.trim();
   } catch {
@@ -87,8 +93,39 @@ export function GitStudioView({
   }, []);
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busyNet, setBusyNet] = useState<'pull' | 'push' | null>(null);
+  const [busyNet, setBusyNet] = useState<'fetch' | 'pull' | 'push' | null>(null);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!rootPath.trim()) return;
+    try {
+      window.localStorage.setItem(LAST_ROOT_STORAGE_KEY, rootPath.trim());
+    } catch {
+      // ignore
+    }
+  }, [rootPath]);
+
+  // ⌘1 / ⌘2 / ⌘3 tab shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      if (e.key === '1') {
+        e.preventDefault();
+        switchTab('commit');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        switchTab('log');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        switchTab('reader');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [switchTab]);
 
   useEffect(() => {
     const sync = () => setProjects(readManagedProjects());
@@ -133,6 +170,20 @@ export function GitStudioView({
     void refreshStatus();
   }, [refreshStatus]);
 
+  const handleFetch = async () => {
+    if (!rootPath || busyNet) return;
+    setBusyNet('fetch');
+    try {
+      await fetchGitRemote(rootPath);
+      notify(t('gitStudio.toast.fetched'));
+      await refreshStatus();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setBusyNet(null);
+    }
+  };
+
   const handlePull = async () => {
     if (!rootPath || busyNet) return;
     setBusyNet('pull');
@@ -165,8 +216,21 @@ export function GitStudioView({
     const clean = nextPath.trim();
     if (!clean) return;
     addRecentWorkspaceRoot(clean);
+    setStatus(null);
+    setFocusCommitOid(null);
+    setFocusFilePath(null);
+    setLogPathFilter(null);
+    setReaderFilePath(null);
     setRootPath(clean);
   }, []);
+
+  const handleOpenInReader = useCallback(
+    (filePath: string) => {
+      setReaderFilePath(filePath);
+      switchTab('reader');
+    },
+    [switchTab],
+  );
 
   const tabs: { id: GitStudioTab; label: string; icon: typeof GitCommitHorizontal; badge?: number }[] = [
     {
@@ -257,6 +321,18 @@ export function GitStudioView({
         <div data-tauri-drag-region="false" className="flex shrink-0 items-center gap-1.5">
           {status?.isGitRepo && (
             <>
+              <button
+                type="button"
+                data-testid="git-fetch-btn"
+                disabled={Boolean(busyNet)}
+                onClick={() => void handleFetch()}
+                className="mo-hover inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium disabled:opacity-50"
+                style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                title="git fetch --all --prune"
+              >
+                <CloudDownload className={`h-3.5 w-3.5 ${busyNet === 'fetch' ? 'animate-pulse' : ''}`} />
+                <span className="hidden lg:inline">{t('gitStudio.action.fetch')}</span>
+              </button>
               <button
                 type="button"
                 disabled={Boolean(busyNet)}
@@ -389,6 +465,8 @@ export function GitStudioView({
                   status={status}
                   onRefresh={refreshStatus}
                   onNotify={notify}
+                  onOpenInReader={handleOpenInReader}
+                  onSendToChat={onSendToChat}
                 />
               </div>
             )}
@@ -400,6 +478,7 @@ export function GitStudioView({
                   preferredFilePath={focusFilePath}
                   pathFilter={logPathFilter}
                   onClearPathFilter={() => setLogPathFilter(null)}
+                  onOpenInReader={handleOpenInReader}
                   onRefreshParent={refreshStatus}
                   onNotify={notify}
                 />

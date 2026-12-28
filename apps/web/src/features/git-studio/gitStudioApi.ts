@@ -363,6 +363,19 @@ export interface SearchCodeResponse {
   truncated: boolean;
 }
 
+export interface StashEntry {
+  index: number;
+  selector: string;
+  oid: string;
+  message: string;
+  date: string;
+}
+
+export interface StashListResponse {
+  repoRoot: string;
+  stashes: StashEntry[];
+}
+
 export function fetchGitStatus(root: string, signal?: AbortSignal): Promise<GitStatusResponse> {
   return reqJson(`/v1/git-studio/status?root=${encodeURIComponent(root)}`, { signal });
 }
@@ -482,6 +495,42 @@ export function pullGitChanges(root: string, rebase = false): Promise<GitOpResul
   return reqJson('/v1/git-studio/pull', {
     method: 'POST',
     body: JSON.stringify({ root, rebase }),
+  });
+}
+
+export function fetchGitRemote(root: string, remote?: string): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/fetch', {
+    method: 'POST',
+    body: JSON.stringify({ root, remote }),
+  });
+}
+
+export function fetchGitStashes(root: string, signal?: AbortSignal): Promise<StashListResponse> {
+  return reqJson(`/v1/git-studio/stashes?root=${encodeURIComponent(root)}`, { signal });
+}
+
+export function pushGitStash(
+  root: string,
+  message?: string,
+  includeUntracked = true,
+): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/stash/push', {
+    method: 'POST',
+    body: JSON.stringify({ root, message, includeUntracked }),
+  });
+}
+
+export function applyGitStash(root: string, index: number, pop = false): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/stash/apply', {
+    method: 'POST',
+    body: JSON.stringify({ root, index, pop }),
+  });
+}
+
+export function dropGitStash(root: string, index: number): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/stash/drop', {
+    method: 'POST',
+    body: JSON.stringify({ root, index }),
   });
 }
 
@@ -631,4 +680,70 @@ export function formatRelativeDate(isoOrUnix: string | number, isZh = true): str
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const da = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${da}`;
+}
+
+export function suggestCommitMessage(status: GitStatusResponse | null): string {
+  if (!status) return '';
+  const source =
+    status.staged.length > 0
+      ? status.staged
+      : [...status.unstaged, ...status.untracked];
+  if (source.length === 0) return '';
+
+  const allAdded = source.every((f) => f.kind === 'added' || f.kind === 'untracked');
+  const allDeleted = source.every((f) => f.kind === 'deleted');
+  const allDocs = source.every((f) => /\.(md|mdx|txt|rst)$/i.test(f.path) || f.path.startsWith('docs/'));
+  const allTests = source.every((f) => /(?:^|\/)(?:tests?|__tests__)\/|\.test\.|\.spec\.|_test\.rs$/i.test(f.path));
+  const allStyle = source.every((f) => /\.(css|scss|less|styl)$/i.test(f.path));
+  const allChore = source.every((f) =>
+    /(?:package\.json|Cargo\.toml|Cargo\.lock|tsconfig|\.gitignore|\.yml|\.yaml)$/i.test(f.path),
+  );
+
+  let type = 'chore';
+  if (allDocs) type = 'docs';
+  else if (allTests) type = 'test';
+  else if (allStyle) type = 'style';
+  else if (allAdded) type = 'feat';
+  else if (allDeleted) type = 'chore';
+  else if (allChore) type = 'chore';
+  else type = 'feat';
+
+  const topSegments = Array.from(
+    new Set(
+      source
+        .map((f) => {
+          const parts = f.path.split('/').filter(Boolean);
+          if (parts.length <= 1) return '';
+          if ((parts[0] === 'apps' || parts[0] === 'crates' || parts[0] === 'packages') && parts[1]) {
+            return parts[1];
+          }
+          if (parts[0] === 'rust' && parts[1] === 'crates' && parts[2]) {
+            return parts[2];
+          }
+          return parts[0];
+        })
+        .filter(Boolean),
+    ),
+  );
+  const scope = topSegments.length === 1 ? `(${topSegments[0]})` : '';
+
+  const baseName = (p: string) => p.split('/').pop() || p;
+  if (source.length === 1) {
+    const f = source[0];
+    const name = baseName(f.path);
+    const verb =
+      f.kind === 'added' || f.kind === 'untracked'
+        ? 'add'
+        : f.kind === 'deleted'
+          ? 'remove'
+          : f.kind === 'renamed'
+            ? 'rename'
+            : 'update';
+    return `${type}${scope}: ${verb} ${name}`;
+  }
+
+  const names = source.slice(0, 2).map((f) => baseName(f.path)).join(', ');
+  const suffix = source.length > 2 ? ` (+${source.length - 2} files)` : '';
+  const verb = allAdded ? 'add' : allDeleted ? 'remove' : 'update';
+  return `${type}${scope}: ${verb} ${names}${suffix}`;
 }

@@ -6,7 +6,10 @@ import {
   fetchCodeFile,
   searchProjectCode,
   statusBadgeColor,
+  suggestCommitMessage,
+  type GitStatusResponse,
 } from '../features/git-studio/gitStudioApi';
+import { extractCodeSymbols, findMatchesInLines } from '../features/git-studio/codeOutline';
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
 import { computeGraphSvgWidth, graphColor, laneX } from '../features/git-studio/GitLogGraphSvg';
 import { buildGitProjectPickerSections } from '../features/git-studio/GitProjectPicker';
@@ -113,5 +116,128 @@ describe('Git Studio navigation and helpers', () => {
       query: 'SCRATCH',
     });
     expect(filtered.flat.map((x) => x.name)).toEqual(['scratch-repo']);
+  });
+
+  it('extracts symbols accurately across Rust, TypeScript, and Markdown', () => {
+    const rustSrc = [
+      '// fn commented_out()',
+      'pub struct StashEntry {',
+      '    pub index: usize,',
+      '}',
+      'pub async fn list_stashes(root: &str) -> Result<()> {',
+      '    Ok(())',
+      '}',
+      'impl StashEntry {}',
+    ].join('\n');
+    const rs = extractCodeSymbols(rustSrc, 'rust');
+    expect(rs.map((s) => `${s.kind}:${s.name}:${s.line}`)).toEqual([
+      'struct:StashEntry:2',
+      'fn:list_stashes:5',
+      'impl:StashEntry:8',
+    ]);
+
+    const tsSrc = [
+      'import {',
+      '  type IgnoredImportedType,',
+      '} from "./types";',
+      'export type RealAlias = string;',
+      'export interface FooProps { a: number }',
+      'export const helper = (x: number) => x + 1;',
+      'export function renderPanel() {}',
+    ].join('\n');
+    const ts = extractCodeSymbols(tsSrc, 'typescript');
+    expect(ts.map((s) => `${s.kind}:${s.name}:${s.line}`)).toEqual([
+      'type:RealAlias:4',
+      'interface:FooProps:5',
+      'fn:helper:6',
+      'fn:renderPanel:7',
+    ]);
+
+    const md = extractCodeSymbols('# Title\nbody\n## Section A\n### Sub B', 'markdown');
+    expect(md.map((s) => `${s.name}:${s.line}`)).toEqual(['Title:1', 'Section A:3', 'Sub B:4']);
+  });
+
+  it('finds in-file matches with optional case sensitivity', () => {
+    const lines = ['Foo bar foo', 'baz FOO', 'clean'];
+    const ci = findMatchesInLines(lines, 'foo', false);
+    expect(ci).toEqual([
+      { line: 1, column: 0, length: 3 },
+      { line: 1, column: 8, length: 3 },
+      { line: 2, column: 4, length: 3 },
+    ]);
+    const cs = findMatchesInLines(lines, 'FOO', true);
+    expect(cs).toEqual([{ line: 2, column: 4, length: 3 }]);
+  });
+
+  it('drafts concise conventional commit messages from status', () => {
+    const base: GitStatusResponse = {
+      rootPath: '/repo',
+      isGitRepo: true,
+      detached: false,
+      ahead: 0,
+      behind: 0,
+      staged: [],
+      unstaged: [],
+      untracked: [],
+      conflicted: [],
+      totalChanges: 0,
+    };
+    expect(suggestCommitMessage(base)).toBe('');
+
+    const docsStatus: GitStatusResponse = {
+      ...base,
+      staged: [
+        {
+          path: 'docs/guide.md',
+          kind: 'modified',
+          indexStatus: 'M',
+          worktreeStatus: ' ',
+          staged: true,
+          unstaged: false,
+          conflicted: false,
+          untracked: false,
+        },
+      ],
+      totalChanges: 1,
+    };
+    expect(suggestCommitMessage(docsStatus)).toBe('docs(docs): update guide.md');
+
+    const multiStatus: GitStatusResponse = {
+      ...base,
+      unstaged: [
+        {
+          path: 'apps/web/src/a.tsx',
+          kind: 'modified',
+          indexStatus: ' ',
+          worktreeStatus: 'M',
+          staged: false,
+          unstaged: true,
+          conflicted: false,
+          untracked: false,
+        },
+        {
+          path: 'apps/web/src/b.tsx',
+          kind: 'modified',
+          indexStatus: ' ',
+          worktreeStatus: 'M',
+          staged: false,
+          unstaged: true,
+          conflicted: false,
+          untracked: false,
+        },
+        {
+          path: 'apps/web/src/c.tsx',
+          kind: 'added',
+          indexStatus: ' ',
+          worktreeStatus: 'A',
+          staged: false,
+          unstaged: true,
+          conflicted: false,
+          untracked: false,
+        },
+      ],
+      totalChanges: 3,
+    };
+    expect(suggestCommitMessage(multiStatus)).toBe('feat(web): update a.tsx, b.tsx (+1 files)');
   });
 });

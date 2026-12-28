@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Code2,
   Copy,
   GitBranch,
   GitCommitHorizontal,
@@ -16,6 +17,7 @@ import { useI18n } from '../../i18n';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { GitDiffViewer } from './GitDiffViewer';
 import { GRAPH_ROW_HEIGHT, GitLogGraphRow } from './GitLogGraphSvg';
+import { SplitResizer, readStoredSplitSize } from './SplitResizer';
 import {
   changeKindShort,
   checkoutGitBranch,
@@ -41,6 +43,7 @@ export interface GitLogPanelProps {
   preferredFilePath?: string | null;
   pathFilter?: string | null;
   onClearPathFilter?: () => void;
+  onOpenInReader?: (path: string) => void;
   onRefreshParent: () => Promise<void> | void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
@@ -48,6 +51,8 @@ export interface GitLogPanelProps {
 const LOG_PAGE_SIZE = 100;
 const FILE_ROW_HEIGHT = 38;
 const MAX_ALL_FILES_DIFF_COUNT = 25;
+const LOG_TOP_HEIGHT_KEY = 'mateone.gitStudio.logTopHeight';
+const LOG_FILES_WIDTH_KEY = 'mateone.gitStudio.logFilesWidth';
 
 export function GitLogPanel({
   rootPath,
@@ -55,11 +60,14 @@ export function GitLogPanel({
   preferredFilePath,
   pathFilter,
   onClearPathFilter,
+  onOpenInReader,
   onRefreshParent,
   onNotify,
 }: GitLogPanelProps) {
   const { t, locale } = useI18n();
   const isZh = locale.startsWith('zh');
+  const [topHeight, setTopHeight] = useState(() => readStoredSplitSize(LOG_TOP_HEIGHT_KEY, 280, 140, 620));
+  const [filesWidth, setFilesWidth] = useState(() => readStoredSplitSize(LOG_FILES_WIDTH_KEY, 264, 180, 480));
 
   const [branches, setBranches] = useState<BranchesResponse | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
@@ -532,12 +540,12 @@ export function GitLogPanel({
           )}
         </div>
 
-        {/* Virtualized Commit Graph Table (top 44%) */}
+        {/* Virtualized Commit Graph Table (resizable top pane) */}
         <div
           ref={logVirtual.containerRef}
           onScroll={logVirtual.onScroll}
-          className="h-[44%] min-h-[180px] shrink-0 overflow-auto border-b"
-          style={{ borderColor: 'var(--mo-border-default)' }}
+          className="shrink-0 overflow-auto"
+          style={{ height: `${topHeight}px` }}
         >
           {loadingLog && commits.length === 0 ? (
             <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
@@ -618,6 +626,16 @@ export function GitLogPanel({
           )}
         </div>
 
+        <SplitResizer
+          direction="horizontal"
+          size={topHeight}
+          min={140}
+          max={620}
+          defaultSize={280}
+          storageKey={LOG_TOP_HEIGHT_KEY}
+          onChange={setTopHeight}
+        />
+
         {/* Bottom Split: Commit Detail + Virtualized Changed Files | Live Virtualized Diff */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!selectedOid ? (
@@ -627,9 +645,9 @@ export function GitLogPanel({
           ) : (
             <>
               <div
-                className="flex w-[240px] shrink-0 flex-col border-r xl:w-[276px]"
+                className="flex shrink-0 flex-col"
                 style={{
-                  borderColor: 'var(--mo-border-default)',
+                  width: `${filesWidth}px`,
                   backgroundColor: 'var(--mo-bg-surface)',
                 }}
               >
@@ -745,44 +763,61 @@ export function GitLogPanel({
                             const name = slash >= 0 ? f.path.slice(slash + 1) : f.path;
                             const dir = slash >= 0 ? f.path.slice(0, slash) : '';
                             return (
-                              <button
+                              <div
                                 key={f.path}
-                                type="button"
-                                onClick={() => {
-                                  setViewAllFiles(false);
-                                  setTooManyFilesNotice(null);
-                                  setSelectedFilePath(f.path);
-                                }}
-                                className="mo-hover flex w-full cursor-pointer items-center gap-1.5 px-2.5 text-left text-xs"
+                                className="group mo-hover flex w-full items-center gap-1.5 px-2.5 text-left text-xs"
                                 style={{
                                   height: `${FILE_ROW_HEIGHT}px`,
                                   backgroundColor: active ? 'var(--mo-bg-elevated)' : 'transparent',
                                 }}
                                 title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
                               >
-                                <span
-                                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
-                                  style={{ color, backgroundColor: `${color}1f` }}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setViewAllFiles(false);
+                                    setTooManyFilesNotice(null);
+                                    setSelectedFilePath(f.path);
+                                  }}
+                                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
                                 >
-                                  {badge}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <div className="truncate text-[11.5px] leading-tight" style={{ color: 'var(--mo-fg-primary)' }}>
-                                    {name}
-                                  </div>
-                                  {dir && (
-                                    <div className="truncate text-[10px] leading-tight" style={{ color: 'var(--mo-fg-muted)' }}>
-                                      {dir}
+                                  <span
+                                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
+                                    style={{ color, backgroundColor: `${color}1f` }}
+                                  >
+                                    {badge}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[11.5px] leading-tight" style={{ color: 'var(--mo-fg-primary)' }}>
+                                      {name}
                                     </div>
+                                    {dir && (
+                                      <div className="truncate text-[10px] leading-tight" style={{ color: 'var(--mo-fg-muted)' }}>
+                                        {dir}
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-1 font-mono text-[9.5px]">
+                                  {!f.binary && (
+                                    <>
+                                      {f.additions > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{f.additions}</span>}
+                                      {f.deletions > 0 && <span className="text-red-600 dark:text-red-400">-{f.deletions}</span>}
+                                    </>
+                                  )}
+                                  {onOpenInReader && f.kind !== 'deleted' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenInReader(f.path)}
+                                      className="mo-hover hidden h-4 w-4 cursor-pointer items-center justify-center rounded group-hover:inline-flex"
+                                      style={{ color: 'var(--mo-fg-muted)' }}
+                                      title={t('gitStudio.action.openInReader')}
+                                    >
+                                      <Code2 className="h-3 w-3" />
+                                    </button>
                                   )}
                                 </div>
-                                {!f.binary && (
-                                  <div className="flex shrink-0 items-center gap-1 font-mono text-[9.5px]">
-                                    {f.additions > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{f.additions}</span>}
-                                    {f.deletions > 0 && <span className="text-red-600 dark:text-red-400">-{f.deletions}</span>}
-                                  </div>
-                                )}
-                              </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -791,6 +826,16 @@ export function GitLogPanel({
                   </>
                 ) : null}
               </div>
+
+              <SplitResizer
+                direction="vertical"
+                size={filesWidth}
+                min={180}
+                max={480}
+                defaultSize={264}
+                storageKey={LOG_FILES_WIDTH_KEY}
+                onChange={setFilesWidth}
+              />
 
               <div className="min-w-0 flex-1 overflow-hidden">
                 {tooManyFilesNotice !== null ? (
@@ -807,6 +852,7 @@ export function GitLogPanel({
                     error={diffError}
                     contextLines={contextLines}
                     onContextLinesChange={setContextLines}
+                    onOpenInReader={onOpenInReader}
                   />
                 )}
               </div>

@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Code2,
   Columns2,
   FileCode2,
   MinusCircle,
@@ -36,6 +39,7 @@ export interface GitDiffViewerProps {
   hunkActionKind?: 'stage' | 'unstage' | 'none';
   onHunkAction?: (file: FileDiff, hunk: DiffHunk, action: 'stage' | 'unstage' | 'discard') => void;
   busyHunkKey?: string | null;
+  onOpenInReader?: (path: string) => void;
 }
 
 type FlatDiffItem =
@@ -57,9 +61,9 @@ function renderSpansOrHighlight(
   if (spans && spans.length > 0) {
     const hlBg =
       tone === 'del'
-        ? 'rgba(239, 68, 68, 0.30)'
+        ? 'var(--mo-diff-del-gutter-bg)'
         : tone === 'add'
-          ? 'rgba(16, 185, 129, 0.30)'
+          ? 'var(--mo-diff-add-gutter-bg)'
           : 'transparent';
     return (
       <span>
@@ -90,9 +94,11 @@ export function GitDiffViewer({
   hunkActionKind = 'none',
   onHunkAction,
   busyHunkKey = null,
+  onOpenInReader,
 }: GitDiffViewerProps) {
   const { t } = useI18n();
   const [internalMode, setInternalMode] = useState<DiffViewMode>('split');
+  const [activeHunkPos, setActiveHunkPos] = useState(0);
   const mode = controlledMode ?? internalMode;
   const setMode = (next: DiffViewMode) => {
     setInternalMode(next);
@@ -101,9 +107,13 @@ export function GitDiffViewer({
 
   const files = useMemo(() => diff?.files ?? [], [diff]);
 
-  const flatItems = useMemo<FlatDiffItem[]>(() => {
-    if (!diff || files.length === 0) return [];
+  const { flatItems, hunkIndices } = useMemo<{
+    flatItems: FlatDiffItem[];
+    hunkIndices: number[];
+  }>(() => {
+    if (!diff || files.length === 0) return { flatItems: [], hunkIndices: [] };
     const items: FlatDiffItem[] = [];
+    const hunks: number[] = [];
     if (diff.truncated) {
       items.push({ kind: 'truncated-banner' });
     }
@@ -121,6 +131,7 @@ export function GitDiffViewer({
         continue;
       }
       for (const hunk of file.hunks) {
+        hunks.push(items.length);
         items.push({ kind: 'hunk-header', file, hunk });
         if (mode === 'split') {
           for (const row of hunk.rows) {
@@ -133,8 +144,12 @@ export function GitDiffViewer({
         }
       }
     }
-    return items;
+    return { flatItems: items, hunkIndices: hunks };
   }, [diff, files, mode, t]);
+
+  useEffect(() => {
+    setActiveHunkPos(0);
+  }, [diff]);
 
   const virtual = useVirtualRows(flatItems.length, DIFF_ROW_HEIGHT, 24);
   const visibleItems = useMemo(
@@ -142,14 +157,25 @@ export function GitDiffViewer({
     [flatItems, virtual.startIndex, virtual.endIndex],
   );
 
+  const jumpToHunk = (delta: number) => {
+    if (hunkIndices.length === 0) return;
+    const nextPos = (activeHunkPos + delta + hunkIndices.length) % hunkIndices.length;
+    setActiveHunkPos(nextPos);
+    virtual.scrollToIndex(hunkIndices[nextPos], 'start');
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="git-diff-viewer">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      style={{ backgroundColor: 'var(--mo-diff-surface)' }}
+      data-testid="git-diff-viewer"
+    >
       {/* Toolbar */}
       <div
         className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
         style={{
           borderColor: 'var(--mo-border-default)',
-          backgroundColor: 'var(--mo-bg-surface)',
+          backgroundColor: 'var(--mo-diff-header-bg)',
         }}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -163,12 +189,34 @@ export function GitDiffViewer({
               >
                 {files.length === 1 ? files[0].path : t('gitStudio.diff.filesCount', { count: files.length })}
               </span>
-              <span className="shrink-0 font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+              <span
+                className="shrink-0 font-mono text-[10px] font-semibold"
+                style={{ color: 'var(--mo-diff-add-fg)' }}
+              >
                 +{diff.totalAdditions}
               </span>
-              <span className="shrink-0 font-mono text-[10px] text-red-600 dark:text-red-400">
+              <span
+                className="shrink-0 font-mono text-[10px] font-semibold"
+                style={{ color: 'var(--mo-diff-del-fg)' }}
+              >
                 -{diff.totalDeletions}
               </span>
+              {files.length === 1 && onOpenInReader && (
+                <button
+                  type="button"
+                  data-testid="diff-open-in-reader-btn"
+                  onClick={() => onOpenInReader(files[0].path)}
+                  className="mo-hover inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+                  style={{
+                    borderColor: 'var(--mo-border-default)',
+                    color: 'var(--mo-fg-secondary)',
+                  }}
+                  title={t('gitStudio.action.openInReader')}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span className="hidden md:inline">{t('gitStudio.action.openInReader')}</span>
+                </button>
+              )}
             </>
           ) : (
             <span className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
@@ -178,6 +226,41 @@ export function GitDiffViewer({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {hunkIndices.length > 1 && (
+            <div
+              className="inline-flex items-center rounded-md border px-0.5 py-0.5"
+              style={{ borderColor: 'var(--mo-border-default)' }}
+              data-testid="diff-hunk-nav"
+            >
+              <button
+                type="button"
+                data-testid="diff-prev-hunk"
+                onClick={() => jumpToHunk(-1)}
+                className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
+                style={{ color: 'var(--mo-fg-secondary)' }}
+                title={t('gitStudio.diff.prevHunk')}
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <span
+                className="min-w-[36px] text-center font-mono text-[10.5px]"
+                style={{ color: 'var(--mo-fg-muted)' }}
+              >
+                {activeHunkPos + 1} / {hunkIndices.length}
+              </span>
+              <button
+                type="button"
+                data-testid="diff-next-hunk"
+                onClick={() => jumpToHunk(1)}
+                className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
+                style={{ color: 'var(--mo-fg-secondary)' }}
+                title={t('gitStudio.diff.nextHunk')}
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {onContextLinesChange && (
             <div
               className="inline-flex items-center rounded-md border p-0.5"
@@ -249,7 +332,10 @@ export function GitDiffViewer({
             {t('gitStudio.common.loading')}
           </div>
         ) : error ? (
-          <div className="flex h-full items-center justify-center p-8 text-xs text-red-500">
+          <div
+            className="flex h-full items-center justify-center p-8 text-xs"
+            style={{ color: 'var(--mo-diff-error-fg)' }}
+          >
             {error}
           </div>
         ) : !diff || flatItems.length === 0 ? (
@@ -271,8 +357,12 @@ export function GitDiffViewer({
                   return (
                     <div
                       key={key}
-                      className="flex items-center gap-1.5 bg-amber-500/10 px-3 text-[11px] text-amber-700 dark:text-amber-300"
-                      style={{ height: `${DIFF_ROW_HEIGHT}px` }}
+                      className="flex items-center gap-1.5 px-3 text-[11px]"
+                      style={{
+                        height: `${DIFF_ROW_HEIGHT}px`,
+                        backgroundColor: 'var(--mo-diff-badge-mod-bg)',
+                        color: 'var(--mo-diff-badge-mod-fg)',
+                      }}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{t('gitStudio.diff.truncatedWarning')}</span>
@@ -289,7 +379,7 @@ export function GitDiffViewer({
                       className="flex items-center justify-between gap-2 border-y px-3 text-[11px]"
                       style={{
                         height: `${DIFF_ROW_HEIGHT}px`,
-                        backgroundColor: 'var(--mo-bg-elevated)',
+                        backgroundColor: 'var(--mo-diff-header-bg)',
                         borderColor: 'var(--mo-border-default)',
                       }}
                     >
@@ -305,8 +395,19 @@ export function GitDiffViewer({
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-2 text-[10px]">
-                        <span className="text-emerald-600 dark:text-emerald-400">+{item.file.additions}</span>
-                        <span className="text-red-600 dark:text-red-400">-{item.file.deletions}</span>
+                        <span style={{ color: 'var(--mo-diff-add-fg)' }}>+{item.file.additions}</span>
+                        <span style={{ color: 'var(--mo-diff-del-fg)' }}>-{item.file.deletions}</span>
+                        {onOpenInReader && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenInReader(item.file.path)}
+                            className="mo-hover inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded"
+                            style={{ color: 'var(--mo-fg-muted)' }}
+                            title={t('gitStudio.action.openInReader')}
+                          >
+                            <Code2 className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -334,12 +435,12 @@ export function GitDiffViewer({
                       className="flex items-center justify-between gap-2 border-y px-3 text-[10.5px]"
                       style={{
                         height: `${DIFF_ROW_HEIGHT}px`,
-                        backgroundColor: 'rgba(14, 165, 233, 0.08)',
+                        backgroundColor: 'var(--mo-diff-hunk-bg)',
                         borderColor: 'var(--mo-border-default)',
-                        color: 'var(--mo-fg-muted)',
+                        color: 'var(--mo-diff-hunk-fg)',
                       }}
                     >
-                      <span className="truncate">{item.hunk.header}</span>
+                      <span className="truncate font-medium">{item.hunk.header}</span>
                       {canHunkOp && (
                         <div className="flex shrink-0 items-center gap-1">
                           {hunkActionKind === 'stage' && (
@@ -348,7 +449,8 @@ export function GitDiffViewer({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => onHunkAction?.(item.file, item.hunk, 'stage')}
-                                className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium text-emerald-600 disabled:opacity-50 dark:text-emerald-400"
+                                className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium disabled:opacity-50"
+                                style={{ color: 'var(--mo-diff-add-fg)' }}
                               >
                                 <PlusCircle className="h-3 w-3" />
                                 <span>{t('gitStudio.commit.stageHunk')}</span>
@@ -357,7 +459,8 @@ export function GitDiffViewer({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => onHunkAction?.(item.file, item.hunk, 'discard')}
-                                className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium text-red-600 disabled:opacity-50 dark:text-red-400"
+                                className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium disabled:opacity-50"
+                                style={{ color: 'var(--mo-diff-del-fg)' }}
                               >
                                 <RotateCcw className="h-3 w-3" />
                                 <span>{t('gitStudio.commit.discardHunk')}</span>
@@ -369,7 +472,8 @@ export function GitDiffViewer({
                               type="button"
                               disabled={isBusy}
                               onClick={() => onHunkAction?.(item.file, item.hunk, 'unstage')}
-                              className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium text-amber-600 disabled:opacity-50 dark:text-amber-400"
+                              className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0 text-[10px] font-medium disabled:opacity-50"
+                              style={{ color: 'var(--mo-diff-badge-mod-fg)' }}
                             >
                               <MinusCircle className="h-3 w-3" />
                               <span>{t('gitStudio.commit.unstageHunk')}</span>
@@ -385,16 +489,26 @@ export function GitDiffViewer({
                   const { row, lang } = item;
                   const leftBg =
                     row.left.kind === 'del'
-                      ? 'rgba(239, 68, 68, 0.12)'
+                      ? 'var(--mo-diff-del-bg)'
                       : row.left.kind === 'empty'
-                        ? 'var(--mo-bg-surface)'
+                        ? 'var(--mo-diff-header-bg)'
                         : 'transparent';
+                  const leftGutterBg =
+                    row.left.kind === 'del' ? 'var(--mo-diff-del-gutter-bg)' : 'transparent';
+                  const leftTextColor =
+                    row.left.kind === 'del' ? 'var(--mo-diff-del-text)' : 'var(--mo-fg-primary)';
+
                   const rightBg =
                     row.right.kind === 'add'
-                      ? 'rgba(16, 185, 129, 0.12)'
+                      ? 'var(--mo-diff-add-bg)'
                       : row.right.kind === 'empty'
-                        ? 'var(--mo-bg-surface)'
+                        ? 'var(--mo-diff-header-bg)'
                         : 'transparent';
+                  const rightGutterBg =
+                    row.right.kind === 'add' ? 'var(--mo-diff-add-gutter-bg)' : 'transparent';
+                  const rightTextColor =
+                    row.right.kind === 'add' ? 'var(--mo-diff-add-text)' : 'var(--mo-fg-primary)';
+
                   return (
                     <div
                       key={key}
@@ -407,13 +521,17 @@ export function GitDiffViewer({
                       >
                         <span
                           className="w-10 shrink-0 select-none border-r px-2 text-right text-[10px]"
-                          style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                          style={{
+                            borderColor: 'var(--mo-border-default)',
+                            backgroundColor: leftGutterBg,
+                            color: row.left.kind === 'del' ? 'var(--mo-diff-del-fg)' : 'var(--mo-fg-muted)',
+                          }}
                         >
                           {row.left.lineNo ?? ''}
                         </span>
                         <div
                           className="min-w-0 flex-1 overflow-x-hidden px-2 whitespace-pre"
-                          style={{ color: 'var(--mo-fg-primary)' }}
+                          style={{ color: leftTextColor }}
                           title={row.left.text || undefined}
                         >
                           {row.left.kind !== 'empty'
@@ -432,13 +550,17 @@ export function GitDiffViewer({
                       >
                         <span
                           className="w-10 shrink-0 select-none border-r px-2 text-right text-[10px]"
-                          style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                          style={{
+                            borderColor: 'var(--mo-border-default)',
+                            backgroundColor: rightGutterBg,
+                            color: row.right.kind === 'add' ? 'var(--mo-diff-add-fg)' : 'var(--mo-fg-muted)',
+                          }}
                         >
                           {row.right.lineNo ?? ''}
                         </span>
                         <div
                           className="min-w-0 flex-1 overflow-x-hidden px-2 whitespace-pre"
-                          style={{ color: 'var(--mo-fg-primary)' }}
+                          style={{ color: rightTextColor }}
                           title={row.right.text || undefined}
                         >
                           {row.right.kind !== 'empty'
@@ -459,16 +581,28 @@ export function GitDiffViewer({
                 const { line, lang } = item;
                 const bg =
                   line.kind === 'add'
-                    ? 'rgba(16, 185, 129, 0.12)'
+                    ? 'var(--mo-diff-add-bg)'
                     : line.kind === 'del'
-                      ? 'rgba(239, 68, 68, 0.12)'
+                      ? 'var(--mo-diff-del-bg)'
                       : 'transparent';
+                const gutterBg =
+                  line.kind === 'add'
+                    ? 'var(--mo-diff-add-gutter-bg)'
+                    : line.kind === 'del'
+                      ? 'var(--mo-diff-del-gutter-bg)'
+                      : 'transparent';
+                const textColor =
+                  line.kind === 'add'
+                    ? 'var(--mo-diff-add-text)'
+                    : line.kind === 'del'
+                      ? 'var(--mo-diff-del-text)'
+                      : 'var(--mo-fg-primary)';
                 const marker = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ';
                 const markerColor =
                   line.kind === 'add'
-                    ? '#10b981'
+                    ? 'var(--mo-diff-add-fg)'
                     : line.kind === 'del'
-                      ? '#ef4444'
+                      ? 'var(--mo-diff-del-fg)'
                       : 'var(--mo-fg-muted)';
                 return (
                   <div
@@ -482,13 +616,21 @@ export function GitDiffViewer({
                   >
                     <span
                       className="w-10 shrink-0 select-none border-r px-2 text-right text-[10px]"
-                      style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                      style={{
+                        borderColor: 'var(--mo-border-default)',
+                        backgroundColor: gutterBg,
+                        color: markerColor,
+                      }}
                     >
                       {line.oldLine ?? ''}
                     </span>
                     <span
                       className="w-10 shrink-0 select-none border-r px-2 text-right text-[10px]"
-                      style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                      style={{
+                        borderColor: 'var(--mo-border-default)',
+                        backgroundColor: gutterBg,
+                        color: markerColor,
+                      }}
                     >
                       {line.newLine ?? ''}
                     </span>
@@ -500,7 +642,7 @@ export function GitDiffViewer({
                     </span>
                     <div
                       className="min-w-0 flex-1 overflow-x-hidden px-2 whitespace-pre"
-                      style={{ color: 'var(--mo-fg-primary)' }}
+                      style={{ color: textColor }}
                       title={line.text || undefined}
                     >
                       {renderSpansOrHighlight(

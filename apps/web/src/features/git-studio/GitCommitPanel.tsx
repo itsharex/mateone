@@ -1,23 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code2,
   GitCommitHorizontal,
+  MessageSquareCode,
   Minus,
   Plus,
   RotateCcw,
+  Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { GitDiffViewer } from './GitDiffViewer';
+import { GitStashPopover } from './GitStashPopover';
+import { SplitResizer, readStoredSplitSize } from './SplitResizer';
 import {
   applyGitHunk,
   changeKindShort,
   commitGitChanges,
   discardGitFiles,
   fetchGitDiff,
+  isAbortError,
   stageGitFiles,
   statusBadgeColor,
+  suggestCommitMessage,
   unstageGitFiles,
   type DiffHunk,
   type DiffResponse,
@@ -38,15 +47,24 @@ export interface GitCommitPanelProps {
   status: GitStatusResponse | null;
   onRefresh: () => Promise<void> | void;
   onNotify: (msg: string, isError?: boolean) => void;
+  onOpenInReader?: (path: string) => void;
+  onSendToChat?: (prompt: string) => void;
 }
+
+const LEFT_WIDTH_KEY = 'mateone.gitStudio.commitLeftWidth';
 
 export function GitCommitPanel({
   rootPath,
   status,
   onRefresh,
   onNotify,
+  onOpenInReader,
+  onSendToChat,
 }: GitCommitPanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZh = locale.startsWith('zh');
+  const [leftWidth, setLeftWidth] = useState(() => readStoredSplitSize(LEFT_WIDTH_KEY, 320, 230, 520));
+  const [fileFilter, setFileFilter] = useState('');
   const [selected, setSelected] = useState<SelectedChange | null>(null);
   const [diff, setDiff] = useState<DiffResponse | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
@@ -63,6 +81,7 @@ export function GitCommitPanel({
     unstaged: true,
     untracked: true,
   });
+  const diffAbortRef = useRef<AbortController | null>(null);
 
   const allGroupsEmpty = useMemo(() => {
     if (!status) return true;
@@ -73,6 +92,17 @@ export function GitCommitPanel({
       status.untracked.length === 0
     );
   }, [status]);
+
+  const filterEntry = useCallback(
+    (items: StatusFileEntry[]) => {
+      const q = fileFilter.trim().toLowerCase();
+      if (!q) return items;
+      return items.filter(
+        (f) => f.path.toLowerCase().includes(q) || (f.oldPath?.toLowerCase().includes(q) ?? false),
+      );
+    },
+    [fileFilter],
+  );
 
   // Auto-select first changed file when status changes and current selection vanished.
   useEffect(() => {
@@ -102,29 +132,43 @@ export function GitCommitPanel({
 
   const loadDiff = useCallback(async () => {
     if (!rootPath || !selected) {
+      diffAbortRef.current?.abort();
       setDiff(null);
       return;
     }
+    diffAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    diffAbortRef.current = ctrl;
     setDiffLoading(true);
     setDiffError(null);
     try {
-      const res = await fetchGitDiff({
-        root: rootPath,
-        scope: selected.scope,
-        path: selected.path,
-        contextLines,
-      });
-      setDiff(res);
+      const res = await fetchGitDiff(
+        {
+          root: rootPath,
+          scope: selected.scope,
+          path: selected.path,
+          contextLines,
+        },
+        ctrl.signal,
+      );
+      if (!ctrl.signal.aborted) {
+        setDiff(res);
+      }
     } catch (err) {
-      setDiffError(err instanceof Error ? err.message : String(err));
-      setDiff(null);
+      if (!ctrl.signal.aborted && !isAbortError(err)) {
+        setDiffError(err instanceof Error ? err.message : String(err));
+        setDiff(null);
+      }
     } finally {
-      setDiffLoading(false);
+      if (diffAbortRef.current === ctrl) {
+        setDiffLoading(false);
+      }
     }
   }, [rootPath, selected, contextLines]);
 
   useEffect(() => {
     void loadDiff();
+    return () => diffAbortRef.current?.abort();
   }, [loadDiff]);
 
   const handleStage = async (paths: string[], all = false) => {
@@ -213,13 +257,37 @@ export function GitCommitPanel({
     }
   };
 
+  const handleAutoDraft = () => {
+    const draft = suggestCommitMessage(status);
+    if (!draft) {
+      onNotify(t('gitStudio.commit.cleanWorkingTree'), true);
+      return;
+    }
+    setMessage(draft);
+    onNotify(t('gitStudio.commit.draftGenerated'));
+  };
+
+  const handleAiReview = () => {
+    if (!onSendToChat || !diff || diff.files.length === 0) return;
+    const f = diff.files[0];
+    const patchSnippet = f.hunks
+      .map((h) => h.rawPatch)
+      .join('\n')
+      .slice(0, 6_000);
+    const prompt = isZh
+      ? `请以严谨的代码审查视角检查以下 Git 改动（\`${f.path}\`，+${f.additions} / -${f.deletions}），指出潜在 Bug、边界条件或可优化点：\n\n\`\`\`diff\n${patchSnippet}\n\`\`\``
+      : `Please perform a strict code review on this Git diff for \`${f.path}\` (+${f.additions} / -${f.deletions}), highlighting bugs, edge cases, or improvements:\n\n\`\`\`diff\n${patchSnippet}\n\`\`\``;
+    onSendToChat(prompt);
+  };
+
   const renderGroup = (
     key: 'conflicted' | 'staged' | 'unstaged' | 'untracked',
     title: string,
-    items: StatusFileEntry[],
+    rawItems: StatusFileEntry[],
     scope: SelectedScope,
     headerAction?: React.ReactNode,
   ) => {
+    const items = filterEntry(rawItems);
     if (items.length === 0) return null;
     const isOpen = openGroups[key];
     return (
@@ -288,6 +356,17 @@ export function GitCommitPanel({
                     )}
                   </button>
                   <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
+                    {onOpenInReader && key !== 'conflicted' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenInReader(item.path)}
+                        className="mo-hover hidden h-5 w-5 cursor-pointer items-center justify-center rounded group-hover:inline-flex"
+                        style={{ color: 'var(--mo-fg-muted)' }}
+                        title={t('gitStudio.action.openInReader')}
+                      >
+                        <Code2 className="h-3 w-3" />
+                      </button>
+                    )}
                     {key === 'staged' ? (
                       <button
                         type="button"
@@ -349,18 +428,26 @@ export function GitCommitPanel({
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="git-commit-panel">
       {/* Left: IDEA-style Changelist + Commit Box */}
       <div
-        className="flex w-[320px] shrink-0 flex-col border-r"
+        className="flex shrink-0 flex-col"
         style={{
-          borderColor: 'var(--mo-border-default)',
+          width: `${leftWidth}px`,
           backgroundColor: 'var(--mo-bg-surface)',
         }}
       >
         <div
-          className="flex shrink-0 items-center justify-between border-b px-3 py-2 text-[11px] font-semibold"
+          className="flex shrink-0 items-center justify-between gap-1 border-b px-3 py-2 text-[11px] font-semibold"
           style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
         >
-          <span>{t('gitStudio.commit.changesTitle', { count: status?.totalChanges ?? 0 })}</span>
-          <div className="flex items-center gap-1">
+          <span className="truncate">{t('gitStudio.commit.changesTitle', { count: status?.totalChanges ?? 0 })}</span>
+          <div className="flex shrink-0 items-center gap-1">
+            {status?.isGitRepo && (
+              <GitStashPopover
+                rootPath={rootPath}
+                hasChanges={!allGroupsEmpty}
+                onChanged={onRefresh}
+                onNotify={onNotify}
+              />
+            )}
             {stagedCount > 0 && (
               <button
                 type="button"
@@ -382,6 +469,32 @@ export function GitCommitPanel({
             )}
           </div>
         </div>
+
+        {/* Changelist Filter */}
+        {!allGroupsEmpty && (
+          <div className="shrink-0 border-b px-2 py-1.5" style={{ borderColor: 'var(--mo-border-default)' }}>
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2 h-3 w-3" style={{ color: 'var(--mo-fg-muted)' }} />
+              <input
+                value={fileFilter}
+                onChange={(e) => setFileFilter(e.target.value)}
+                placeholder={t('gitStudio.commit.filterPlaceholder')}
+                className="h-6 w-full rounded-md border bg-transparent pl-6 pr-6 text-[11px] outline-none"
+                style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+              />
+              {fileFilter && (
+                <button
+                  type="button"
+                  onClick={() => setFileFilter('')}
+                  className="absolute right-1.5 cursor-pointer opacity-60 hover:opacity-100"
+                  style={{ color: 'var(--mo-fg-muted)' }}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {allGroupsEmpty ? (
@@ -406,7 +519,41 @@ export function GitCommitPanel({
             backgroundColor: 'var(--mo-bg-canvas)',
           }}
         >
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="commit-auto-draft-btn"
+                disabled={allGroupsEmpty}
+                onClick={handleAutoDraft}
+                className="mo-hover inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 text-[10px] font-medium disabled:opacity-40"
+                style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                title={t('gitStudio.commit.autoDraftTooltip')}
+              >
+                <Sparkles className="h-3 w-3 text-emerald-500" />
+                <span>{t('gitStudio.commit.autoDraft')}</span>
+              </button>
+              {onSendToChat && diff && diff.files.length > 0 && diff.files[0].hunks.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="commit-ai-review-btn"
+                  onClick={handleAiReview}
+                  className="mo-hover inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                  title={t('gitStudio.commit.aiReviewTooltip')}
+                >
+                  <MessageSquareCode className="h-3 w-3" />
+                  <span>{t('gitStudio.commit.aiReview')}</span>
+                </button>
+              )}
+            </div>
+            <span className="font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+              {message.length > 0 ? message.length : ''}
+            </span>
+          </div>
+
           <textarea
+            data-testid="commit-message-input"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
@@ -438,7 +585,7 @@ export function GitCommitPanel({
             </label>
             <button
               type="button"
-              disabled={submitting || (!message.trim()) || (!amend && allGroupsEmpty)}
+              disabled={submitting || !message.trim() || (!amend && allGroupsEmpty)}
               onClick={() => void handleCommit()}
               className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
               style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
@@ -455,6 +602,16 @@ export function GitCommitPanel({
           </div>
         </div>
       </div>
+
+      <SplitResizer
+        direction="vertical"
+        size={leftWidth}
+        min={230}
+        max={520}
+        defaultSize={320}
+        storageKey={LEFT_WIDTH_KEY}
+        onChange={setLeftWidth}
+      />
 
       {/* Right: Dual Diff Viewer */}
       <div className="min-w-0 flex-1 overflow-hidden">
@@ -473,6 +630,7 @@ export function GitCommitPanel({
           }
           onHunkAction={(file, hunk, action) => void handleHunkAction(file, hunk, action)}
           busyHunkKey={busyHunkKey}
+          onOpenInReader={onOpenInReader}
           emptyLabel={t('gitStudio.commit.selectFileHint')}
         />
       </div>
