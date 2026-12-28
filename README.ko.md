@@ -34,6 +34,8 @@
 | **SSH 운영 워크벤치 & 홈 게이트웨이** | 순수 Rust SSH 워크벤치(`/ssh`, C 의존성 없음): `~/.ssh/config` 자동 동기화, 키체인/SSH Agent 인증, JumpHost·포트 포워딩, 멀티탭/분할 `xterm.js` WebGL 터미널, SFTP 드래그 업로드 및 LF/CRLF 편집기, 고위험 차단·**적대적 리뷰** 게이트, SQLite 감사 원장, 녹화 재생, 일괄 실행 및 13개 `ssh_*` MCP 도구. 단일 포트 홈 원격 게이트웨이는 페어링 잠금 해제, Wake-on-LAN(WOL), SSH 키 배포와 원격 터미널을 지원합니다. |
 | **브라우저 조작·Computer Use·Android ADB** | Chrome/Edge MV3 확장(`apps/chrome-extension`)과 격리 Chrome CDP를 내장하며 `sidebar` 기본값·미연결 시 자동 폴백과 URL 보정을 지원합니다. macOS / Windows / Linux Computer Use(13개 함수 동등성, 다국어 앱 별칭 가시 실행, 안전 가드)와 Android ADB가 43개 자동화 MCP 도구(`:8084/mcp` 총 73개)를 제공하며 CLI와 직접 연결 클라우드/로컬/BYOK 모델에서 바로 호출됩니다. |
 | **서명된 데스크톱 자동 업데이트** | `v0.2.0`부터 Ed25519 서명 검증을 거치는 앱 내 자동 업데이트를 지원합니다(GitHub Releases 기본 + Gitee `docs/releases/latest-gitee.json` 폴백). |
+| **순수 Rust 코드·Git 워크벤치(`/git`)** | IDE 없이 4개 탭으로 동작(`mateone-git-studio`): 커밋·이중 Diff(우클릭 삭제/되돌리기/`.gitignore`), SVG 토폴로지 로그, 멀티탭 가상 코드 리더(Blame, `⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`, 우클릭 모두 닫기/다른 탭 닫기, 8탭 LRU 상한), 통합 PR 탭과 커밋 후 자동 새로고침 지원. |
+| **Artifacts·자동 승인·아이케어 그린·내보내기** | `/artifacts` 스튜디오(`mateone-artifact-engine`, 격리 `/a/{ref}/`, Three.js PBR 3D), `기본 / 자동 승인 / 전체 접근 / 계획` 권한 모드, 눈 보호 그린 테마와 전체 글꼴 확대(`90%–125%`), 완전한 GFM HTML 내보내기 및 네이티브 PDF 인쇄 지원. 웹 메인 번들 **−56.8% gzip** 절감. |
 
 ## 빠른 시작
 

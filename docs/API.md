@@ -101,3 +101,18 @@ All enterprise endpoints enforce workspace membership and RBAC via `EnterpriseTe
 - **Runtime Process & Resource Monitor**
   - `GET /v1/runtime/resources`: Report host CPU/memory telemetry, active CLI turns, and warm daemon process pools.
   - `POST /v1/runtime/pools/evict`: Evict idle runtime/CLI worker pools to reclaim host memory.
+- **Pure-Rust Code & Git Studio (`mateone-git-studio`, `/v1/git-studio/**`)**
+  - `GET /v1/git-studio/status`, `GET /v1/git-studio/branches` (`localOnly`, `limit`): Cached status & bounded branch/tag listings (`Arc` zero-copy status cache; immediately invalidated on mutations).
+  - `POST /v1/git-studio/log`, `GET /v1/git-studio/commit-detail`, `POST /v1/git-studio/diff`: Commit topology graph, commit detail, and Side-by-Side/Unified/untracked diff (`File::take` bounded reads in `spawn_blocking`).
+  - `POST /v1/git-studio/{stage,unstage,hunk,discard,commit,push,pull,fetch,checkout,cherry-pick,revert}`: Stage/unstage/hunk ops, discard/delete confined to repo root, commit, sync, branch switching, cherry-pick, and revert.
+  - `GET /v1/git-studio/stashes`, `POST /v1/git-studio/stash/{push,apply,drop}`: Stash management.
+  - `GET /v1/git-studio/{tree,dir,files-index,file,blame,search}`, `POST /v1/git-studio/file/save`: Lazy directory tree, server-filtered file index, bounded code file reads, on-demand Blame, full-text search (Git grep + `spawn_blocking` fallback), and atomic save.
+  - `GET /v1/git-studio/pr/{context,list,detail,resolve-url}`, `POST /v1/git-studio/pr/{create,merge,comment,checkout}`: Unified GitHub/GitLab/Gitee PR workbench with bounded TTL/LRU caches (`64` max).
+- **Artifacts Studio & Sandboxed Runtime (`mateone-artifact-engine`)**
+  - `GET/POST /v1/artifacts`, `GET /v1/artifacts/templates`, `GET /v1/artifacts/events` (SSE), `POST /v1/artifacts/{from-template,import}`: Artifact CRUD, templates, live event stream, and import.
+  - `GET /v1/artifacts/blender/status`, `POST /v1/artifacts/blender/compile`: Blender 3D compilation pipeline.
+  - `POST /v1/artifacts/{id}/{duplicate,rollback,audit,clear,db}`, `GET /v1/artifacts/{id}/{diff,source,files/*,export/html,export/zip}`: Versioning, diff/rollback, audit, export, and per-artifact database admin.
+  - `GET /a/{ref}`, `GET /a/{ref}/`, `GET /a/{ref}/{*path}`, `POST /a/{ref}/_api/db`: Sandboxed live artifact serving (paired with 11 `artifact_*` MCP tools on `:8084/mcp`).
+- **Permission Modes & Tauri v2 Desktop Commands**
+  - `POST /v1/cli/turns/stream` supports `permissionMode`: `default` | `auto` | `bypassPermissions` | `plan` (auto mode delegates to the Rust `auto_reviewer` classifier using the loopback-guarded `:8081` bridge).
+  - Desktop Tauri commands (`apps/desktop/src-tauri`): `desktop_print_webview` (requires `core:webview:allow-print`) for native macOS/Windows/Linux PDF printing and `open_external_url` for safe `http(s)://` opening.

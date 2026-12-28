@@ -34,6 +34,8 @@
 | **SSH 运维工作台与远程回家网关** | 纯 Rust 组件化 SSH 工作台（`/ssh`，零 C 依赖）：`~/.ssh/config` 自动同步、钥匙串/SSH Agent 认证、JumpHost 多跳与端口转发、多标签/分屏 `xterm.js` WebGL 终端、双栏 SFTP 拖拽上传与 LF/CRLF 编辑器、高危拦截与**对抗性审查**门禁、SQLite 审计账本、终端录像回放、批量执行及 13 个 `ssh_*` MCP 工具。单端口家庭远程网关支持配对解锁、Wake-on-LAN（WOL）、SSH 节点密钥分发与远程终端。 |
 | **浏览器操作、桌面操控与 Android ADB** | 桌面端内置 Chrome/Edge MV3 扩展（`apps/chrome-extension`）与隔离 Chrome CDP 引擎，默认 `sidebar` 或扩展未连时自动回退并补全裸域名。macOS / Windows / Linux 三端 Computer Use（13 项接口对等、可见启动与中英文别名、宿主防误触与热键拦截）及 Android ADB 共暴露 43 个自动化 MCP 工具（`:8084/mcp` 总计 73 个），CLI 与直连云端/本地/BYOK 模型均可直接调用。 |
 | **桌面端签名自动更新** | 自 `v0.2.0` 起内置 Tauri v2 Ed25519 签名校验应用内自动更新（GitHub Releases 主源 + Gitee `docs/releases/latest-gitee.json` 回退）。 |
+| **纯 Rust 代码与 Git 工作台（`/git`）** | 免 IDE 四页签工作台（`mateone-git-studio`）：待提交与双栏 Diff（右键删除/放弃/加 `.gitignore`/定位）、彩色 SVG 拓扑提交历史、多标签虚拟化代码阅读（按需 Blame、`⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`、标签右键全部关闭/关闭其他、8 标签 LRU 内存上限）与统一 PR 评审页签。针对大仓完成有界读取、零拷贝 `Arc` 缓存与提交后自动刷新。 |
+| **Artifacts、自动审批、护眼绿与导出打印** | `/artifacts` 工作室（`mateone-artifact-engine`、隔离域 `/a/{ref}/`、11 个 `artifact_*` MCP 工具、Three.js PBR 3D 评论锚点），`默认 / 自动审批 / 完全访问 / 规划` 权限模式，护眼绿主题与全页字号缩放（`90%–125%`），完整 GFM HTML 导出与原生桌面打印/PDF（`desktop_print_webview`）。前端主包瘦身 **−56.8% gzip**。 |
 
 ## 快速开始
 

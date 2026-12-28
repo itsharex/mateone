@@ -34,6 +34,8 @@
 | **SSH 運用ワークベンチと自宅ゲートウェイ** | 純 Rust 製 SSH ワークベンチ（`/ssh`、C 依存なし）。SSH 設定自動同期、キーリング/SSH Agent 認証、踏み台/ポート転送、マルチタブ/分割 `xterm.js` WebGL 端末、SFTP ドラッグ送信・LF/CRLF 編集、高リスク遮断と**敵対的レビュー**門禁、監査台帳・録画再生、一括実行、13 個の `ssh_*` MCP ツールを内蔵。単一ポートの自宅リモート接続はペアリング解除・Wake-on-LAN（WOL）・SSH 鍵管理に対応します。 |
 | **ブラウザ操作・デスクトップ操作・Android ADB** | Chrome/Edge MV3 拡張機能（`apps/chrome-extension`）と隔離 Chrome CDP を同梱し、`sidebar` 既定や未接続時の自動フォールバック・URL 補完に対応。macOS / Windows / Linux 3 OS の Computer Use（13 関数パリティ・多言語エイリアス可視起動・誤操作防止）と Android ADB で計 43 個の自動化 MCP ツール（`:8084/mcp` 合計 73 個）を公開し、CLI と直連クラウド/ローカル/BYOK モデルの両方から呼び出せます。 |
 | **デスクトップ自動更新** | `v0.2.0` 以降、Ed25519 署名検証付きのアプリ内自動更新に対応しています（GitHub Releases 主系 + Gitee `docs/releases/latest-gitee.json` フォールバック）。 |
+| **純 Rust コード & Git ワークベンチ（`/git`）** | IDE 不要の 4 タブ統合画面（`mateone-git-studio`）：コミット＆2 ペイン Diff（右クリックで削除・破棄・`.gitignore` 追加）、SVG トポロジー履歴、マルチタブ仮想コードリーダー（Blame・`⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`・タブ右クリック一括閉じる・LRU 上限）、統合 PR タブ。巨大リポジトリ最適化とコミット後の自動更新に対応。 |
+| **Artifacts・自動承認・アイケア緑・出力** | `/artifacts` スタジオ（`mateone-artifact-engine`・隔離 `/a/{ref}/`・Three.js PBR 3D）、`既定 / 自動承認 / フルアクセス / プラン` 権限モード、アイケア緑テーマと全体フォント拡大（`90%–125%`）、完全 GFM HTML 出力とネイティブ PDF 印刷に対応。Web メインバンドルを **−56.8% gzip** 削減。 |
 
 ## クイックスタート
 
