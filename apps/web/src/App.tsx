@@ -625,8 +625,8 @@ function WorkspaceRoot() {
       onExitSettings={() =>
         navigateSection(lastMainSection, lastMainSection === 'chat' ? activeSessionId : null)
       }
-      hideTopHeader={section === 'chat'}
-      fullBleed={section === 'chat'}
+      hideTopHeader={section === 'chat' || section === 'git'}
+      fullBleed={section === 'chat' || section === 'git'}
       onSignOut={() => {
         setActiveDeviceId(null);
         void logoutSession();

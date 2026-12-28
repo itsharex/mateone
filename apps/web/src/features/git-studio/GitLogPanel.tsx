@@ -277,7 +277,7 @@ export function GitLogPanel({
     <div className="flex h-full min-h-0 flex-1 overflow-hidden" data-testid="git-log-panel">
       {/* Left Sidebar: Branches & Tags */}
       <aside
-        className="hidden w-[200px] shrink-0 flex-col border-r md:flex"
+        className="hidden w-[164px] shrink-0 flex-col border-r xl:flex xl:w-[188px]"
         style={{
           borderColor: 'var(--mo-border-default)',
           backgroundColor: 'var(--mo-bg-surface)',
@@ -466,7 +466,7 @@ export function GitLogPanel({
               {t('gitStudio.log.empty')}
             </div>
           ) : (
-            <div className="min-w-[640px]">
+            <div className="min-w-[500px]">
               {commits.map((commit) => {
                 const selected = selectedOid === commit.oid;
                 return (
@@ -484,7 +484,7 @@ export function GitLogPanel({
                   >
                     <GitLogGraphRow commit={commit} maxLanes={maxLanes} selected={selected} />
                     <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                      {commit.refs.slice(0, 3).map((r, ri) => (
+                      {commit.refs.slice(0, 2).map((r, ri) => (
                         <span
                           key={ri}
                           className="inline-flex shrink-0 items-center rounded border px-1.5 py-0 text-[10px] font-semibold"
@@ -503,13 +503,13 @@ export function GitLogPanel({
                         {commit.subject}
                       </span>
                     </div>
-                    <span className="hidden w-28 shrink-0 truncate text-right text-[11px] sm:inline" style={{ color: 'var(--mo-fg-secondary)' }}>
+                    <span className="hidden w-20 shrink-0 truncate text-right text-[11px] lg:inline" style={{ color: 'var(--mo-fg-secondary)' }}>
                       {commit.authorName}
                     </span>
-                    <span className="w-20 shrink-0 truncate text-right font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    <span className="w-[68px] shrink-0 truncate text-right font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
                       {commit.shortOid}
                     </span>
-                    <span className="w-24 shrink-0 truncate text-right text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    <span className="w-20 shrink-0 truncate text-right text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
                       {formatRelativeDate(commit.authorDate, isZh)}
                     </span>
                   </button>
@@ -541,7 +541,7 @@ export function GitLogPanel({
           ) : (
             <>
               <div
-                className="flex w-[290px] shrink-0 flex-col border-r"
+                className="flex w-[228px] shrink-0 flex-col border-r xl:w-[264px]"
                 style={{
                   borderColor: 'var(--mo-border-default)',
                   backgroundColor: 'var(--mo-bg-surface)',

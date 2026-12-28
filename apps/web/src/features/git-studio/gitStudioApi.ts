@@ -443,7 +443,7 @@ export function fetchCodeFile(
   blame = false,
 ): Promise<CodeFileResponse> {
   return reqJson(
-    `/v1/git-studio/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&blame=${blame ? '1' : '0'}`,
+    `/v1/git-studio/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&blame=${blame ? 'true' : 'false'}`,
   );
 }
 
@@ -465,7 +465,7 @@ export function searchProjectCode(
   limit = 150,
 ): Promise<SearchCodeResponse> {
   return reqJson(
-    `/v1/git-studio/search?root=${encodeURIComponent(root)}&query=${encodeURIComponent(query)}&caseSensitive=${caseSensitive ? '1' : '0'}&limit=${limit}`,
+    `/v1/git-studio/search?root=${encodeURIComponent(root)}&query=${encodeURIComponent(query)}&caseSensitive=${caseSensitive ? 'true' : 'false'}&limit=${limit}`,
   );
 }
 

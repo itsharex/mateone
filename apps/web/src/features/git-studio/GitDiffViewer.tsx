@@ -287,13 +287,13 @@ export function GitDiffViewer({
                           </div>
 
                           {mode === 'split' ? (
-                            <div className="min-w-full overflow-x-auto">
-                              <table className="w-full min-w-[700px] table-fixed border-collapse">
+                            <div className="w-full min-w-0 overflow-x-auto">
+                              <table className="w-full min-w-0 table-fixed border-collapse">
                                 <colgroup>
-                                  <col className="w-11" />
-                                  <col className="w-[calc(50%-2.75rem)]" />
-                                  <col className="w-11" />
-                                  <col className="w-[calc(50%-2.75rem)]" />
+                                  <col className="w-9" />
+                                  <col className="w-[calc(50%-2.25rem)]" />
+                                  <col className="w-9" />
+                                  <col className="w-[calc(50%-2.25rem)]" />
                                 </colgroup>
                                 <tbody>
                                   {hunk.rows.map((row, rIdx) => {

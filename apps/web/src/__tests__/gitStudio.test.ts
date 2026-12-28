@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseSectionFromPath, sectionToPath } from '../lib/router';
 import { DEFAULT_NAV_ORDER, DEFAULT_PINNED_NAV_IDS } from '../components/sidebarNavPrefs';
-import { changeKindShort, statusBadgeColor } from '../features/git-studio/gitStudioApi';
+import {
+  changeKindShort,
+  fetchCodeFile,
+  searchProjectCode,
+  statusBadgeColor,
+} from '../features/git-studio/gitStudioApi';
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
 import { computeGraphSvgWidth, graphColor, laneX } from '../features/git-studio/GitLogGraphSvg';
 
@@ -47,5 +52,23 @@ describe('Git Studio navigation and helpers', () => {
     expect(computeGraphSvgWidth(4)).toBeGreaterThan(computeGraphSvgWidth(1));
     expect(graphColor(0)).not.toBe(graphColor(1));
     expect(graphColor(8)).toBe(graphColor(0));
+  });
+
+  it('sends true/false boolean query strings for file blame and search', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    try {
+      await fetchCodeFile('/repo', 'a.rs', true);
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('blame=true');
+      await fetchCodeFile('/repo', 'a.rs', false);
+      expect(String(fetchSpy.mock.calls[1][0])).toContain('blame=false');
+      await searchProjectCode('/repo', 'foo', true, 10);
+      expect(String(fetchSpy.mock.calls[2][0])).toContain('caseSensitive=true');
+      await searchProjectCode('/repo', 'foo', false, 10);
+      expect(String(fetchSpy.mock.calls[3][0])).toContain('caseSensitive=false');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

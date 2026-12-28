@@ -96,6 +96,7 @@ export function GitCodeReaderPanel({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [searchMatches, setSearchMatches] = useState<SearchMatchItem[]>([]);
   const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -268,12 +269,16 @@ export function GitCodeReaderPanel({
     const q = searchQuery.trim();
     if (!q || !rootPath) return;
     setSearching(true);
+    setSearchError(null);
     try {
       const res = await searchProjectCode(rootPath, q, caseSensitive, 150);
       setSearchMatches(res.matches);
       setSearchTruncated(res.truncated);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : String(err), true);
+      const msg = err instanceof Error ? err.message : String(err);
+      setSearchError(msg);
+      setSearchMatches([]);
+      onNotify(msg, true);
     } finally {
       setSearching(false);
     }
@@ -493,7 +498,11 @@ export function GitCodeReaderPanel({
               </div>
             </form>
             <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-              {searchMatches.length === 0 ? (
+              {searchError ? (
+                <div className="p-3 text-center text-[11px] text-red-500">
+                  {searchError}
+                </div>
+              ) : searchMatches.length === 0 ? (
                 <div className="p-4 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
                   {t('gitStudio.reader.noMatches')}
                 </div>
