@@ -2,6 +2,7 @@ package vip.mate.mateone.interfaces.rest;
 
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -32,6 +33,24 @@ public class DeviceController {
     @GetMapping
     public ApiResponse<List<Device>> listDevices() {
         return ApiResponse.ok(deviceService.listDevices(AuthContext.requireAccountId()));
+    }
+
+    @GetMapping("/status")
+    public ApiResponse<DeviceApplicationService.DeviceFleetSummary> getFleetStatus() {
+        return ApiResponse.ok(deviceService.getDeviceFleetSummary(AuthContext.requireAccountId()));
+    }
+
+    @PatchMapping("/{id}")
+    public ApiResponse<Device> updateDevice(
+            @PathVariable("id") String id,
+            @RequestBody DeviceApplicationService.UpdateDeviceCommand cmd
+    ) {
+        return ApiResponse.ok(deviceService.updateDevice(AuthContext.requireAccountId(), id, cmd));
+    }
+
+    @PostMapping("/{id}/disconnect")
+    public ApiResponse<Device> disconnectDevice(@PathVariable("id") String id) {
+        return ApiResponse.ok(deviceService.disconnectDevice(AuthContext.requireAccountId(), id));
     }
 
     @PostMapping

@@ -93,6 +93,7 @@ export function DeviceStatusSidebar({
   const isSearching = query.trim().length > 0;
   const hasAnyResult =
     grouped.onlinePeers.length +
+      grouped.accountDevices.length +
       grouped.sshHosts.length +
       grouped.androidDevices.length +
       grouped.clouds.length +
@@ -459,6 +460,7 @@ export function DeviceStatusSidebar({
         </button>
 
         {renderGroup(t('statusDevices.groupOnline'), grouped.onlinePeers, true)}
+        {renderGroup(t('statusDevices.groupAccount'), grouped.accountDevices)}
         {renderGroup(t('statusDevices.groupSsh'), grouped.sshHosts)}
         {renderGroup(t('statusDevices.groupAndroid'), grouped.androidDevices)}
         {renderGroup(t('statusDevices.groupCloud'), grouped.clouds)}

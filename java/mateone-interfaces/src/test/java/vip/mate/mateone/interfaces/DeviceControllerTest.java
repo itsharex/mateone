@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -206,5 +207,47 @@ class DeviceControllerTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[?(@.deviceId=='" + devId + "' && @.keyVersion==2)]").exists());
+    }
+
+    @Test
+    void deviceFleetStatusUpdateAndDisconnectFlow() throws Exception {
+        String token = issueLocalToken();
+
+        var regRes = mockMvc.perform(post("/api/v1/devices")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceName\":\"FleetNode\",\"platform\":\"linux\",\"remoteControlEnabled\":true}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String devId = objectMapper.readTree(regRes.getResponse().getContentAsString()).at("/data/id").asText();
+
+        mockMvc.perform(post("/api/v1/devices/" + devId + "/heartbeat")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"busy\":true,\"online\":true}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/devices/" + devId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceName\":\"FleetNode-Renamed\",\"appVersion\":\"0.3.2-SNAPSHOT\",\"remoteDesktopEnabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deviceName").value("FleetNode-Renamed"))
+                .andExpect(jsonPath("$.data.remoteControlEnabled").value(true))
+                .andExpect(jsonPath("$.data.remoteDesktopEnabled").value(true));
+
+        mockMvc.perform(get("/api/v1/devices/status")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.data.onlineCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.data.busyCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.data.devices[?(@.id=='" + devId + "' && @.deviceName=='FleetNode-Renamed' && @.effectiveOnline==true)]").exists());
+
+        mockMvc.perform(post("/api/v1/devices/" + devId + "/disconnect")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.online").value(false))
+                .andExpect(jsonPath("$.data.busy").value(false));
     }
 }

@@ -13,7 +13,21 @@ export interface DeviceStatusModalState {
   pane: 'list' | 'detail';
 }
 
-export type UnifiedDeviceKind = 'peer' | 'ssh' | 'android' | 'cloud';
+export type UnifiedDeviceKind = 'peer' | 'account' | 'ssh' | 'android' | 'cloud';
+
+export interface AccountDeviceStatusView {
+  id: string;
+  deviceName: string;
+  platform: string;
+  appVersion: string;
+  remoteControlEnabled: boolean;
+  remoteDesktopEnabled: boolean;
+  online: boolean;
+  effectiveOnline?: boolean;
+  busy?: boolean;
+  lastSeenAt?: number;
+  staleSeconds?: number;
+}
 
 export interface CloudComputerSummary {
   id: string;
@@ -32,8 +46,10 @@ export interface UnifiedDeviceItem {
   online: boolean;
   revoked?: boolean;
   attention?: boolean;
+  active?: boolean;
   badge?: string;
   rawPeer?: PairedPeerView;
+  rawAccount?: AccountDeviceStatusView;
   rawSsh?: SshHostAsset;
   rawAndroid?: AndroidDeviceDto;
   rawCloud?: CloudComputerSummary;
@@ -41,6 +57,7 @@ export interface UnifiedDeviceItem {
 
 export interface GroupedUnifiedDevices {
   onlinePeers: UnifiedDeviceItem[];
+  accountDevices: UnifiedDeviceItem[];
   sshHosts: UnifiedDeviceItem[];
   androidDevices: UnifiedDeviceItem[];
   clouds: UnifiedDeviceItem[];
@@ -58,6 +75,8 @@ export interface DeviceStatusSummary {
   runtimeOnline: boolean;
   harnessesCount: number;
   activeSessions: number;
+  activeTerminalCount: number;
+  activeControllers: string[];
   onlinePeersCount: number;
   totalPeersCount: number;
   gatewayRunning: boolean;
@@ -146,6 +165,9 @@ export function useDeviceStatusModalState(): DeviceStatusModalState {
 
 export function buildUnifiedDeviceItems(input: {
   peers?: readonly PairedPeerView[];
+  accountDevices?: readonly AccountDeviceStatusView[];
+  selfDeviceId?: string | null;
+  selfDeviceName?: string | null;
   sshHosts?: readonly SshHostAsset[];
   androidDevices?: readonly AndroidDeviceDto[];
   clouds?: readonly CloudComputerSummary[];
@@ -161,6 +183,7 @@ export function buildUnifiedDeviceItems(input: {
 
   for (const peer of input.peers ?? []) {
     const isOnline = peer.online && !peer.revoked;
+    const isActive = isOnline && (peer.activity === 'viewing' || peer.activity === 'executing');
     pushUnique({
       key: `peer:${peer.peerId}`,
       kind: 'peer',
@@ -169,8 +192,34 @@ export function buildUnifiedDeviceItems(input: {
       online: isOnline,
       revoked: peer.revoked,
       attention: peer.revoked,
-      badge: peer.revoked ? 'REVOKED' : peer.transport.toUpperCase(),
+      active: isActive,
+      badge: peer.revoked
+        ? 'REVOKED'
+        : isActive
+          ? peer.activity!.toUpperCase()
+          : peer.transport.toUpperCase(),
       rawPeer: peer,
+    });
+  }
+
+  const selfIdNorm = input.selfDeviceId?.trim().toLowerCase() ?? '';
+  const selfNameNorm = input.selfDeviceName?.trim().toLowerCase() ?? '';
+  for (const dev of input.accountDevices ?? []) {
+    const idNorm = dev.id.trim().toLowerCase();
+    const nameNorm = dev.deviceName.trim().toLowerCase();
+    if ((selfIdNorm && idNorm === selfIdNorm) || (selfNameNorm && nameNorm === selfNameNorm)) {
+      continue;
+    }
+    const isOnline = typeof dev.effectiveOnline === 'boolean' ? dev.effectiveOnline : dev.online;
+    pushUnique({
+      key: `account:${dev.id}`,
+      kind: 'account',
+      name: dev.deviceName,
+      subtitle: [dev.platform, dev.appVersion ? `v${dev.appVersion}` : null].filter(Boolean).join(' · '),
+      online: isOnline,
+      active: Boolean(isOnline && dev.busy),
+      badge: dev.busy && isOnline ? 'BUSY' : dev.platform.toUpperCase(),
+      rawAccount: dev,
     });
   }
 
@@ -239,6 +288,7 @@ export function groupUnifiedDeviceItems(
 ): GroupedUnifiedDevices {
   const onlinePeers: UnifiedDeviceItem[] = [];
   const offlinePeers: UnifiedDeviceItem[] = [];
+  const accountDevices: UnifiedDeviceItem[] = [];
   const sshHosts: UnifiedDeviceItem[] = [];
   const androidDevices: UnifiedDeviceItem[] = [];
   const clouds: UnifiedDeviceItem[] = [];
@@ -247,6 +297,8 @@ export function groupUnifiedDeviceItems(
     if (item.kind === 'peer') {
       if (item.online) onlinePeers.push(item);
       else offlinePeers.push(item);
+    } else if (item.kind === 'account') {
+      accountDevices.push(item);
     } else if (item.kind === 'ssh') {
       sshHosts.push(item);
     } else if (item.kind === 'android') {
@@ -259,15 +311,18 @@ export function groupUnifiedDeviceItems(
   const byName = (a: UnifiedDeviceItem, b: UnifiedDeviceItem) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   const byOnlineThenName = (a: UnifiedDeviceItem, b: UnifiedDeviceItem) =>
-    Number(b.online) - Number(a.online) || byName(a, b);
+    Number(Boolean(b.active)) - Number(Boolean(a.active)) ||
+    Number(b.online) - Number(a.online) ||
+    byName(a, b);
 
-  onlinePeers.sort(byName);
+  onlinePeers.sort(byOnlineThenName);
+  accountDevices.sort(byOnlineThenName);
   offlinePeers.sort((a, b) => Number(Boolean(a.revoked)) - Number(Boolean(b.revoked)) || byName(a, b));
   sshHosts.sort(byOnlineThenName);
   androidDevices.sort(byOnlineThenName);
   clouds.sort(byOnlineThenName);
 
-  return { onlinePeers, sshHosts, androidDevices, clouds, offlinePeers };
+  return { onlinePeers, accountDevices, sshHosts, androidDevices, clouds, offlinePeers };
 }
 
 // ---------------------------------------------------------------------------
@@ -278,6 +333,8 @@ interface SummaryData {
   runtimeOnline: boolean;
   harnessesCount: number;
   activeSessions: number;
+  activeTerminalCount: number;
+  activeControllers: string[];
   onlinePeersCount: number;
   totalPeersCount: number;
   gatewayRunning: boolean;
@@ -290,6 +347,8 @@ const DEFAULT_SUMMARY_DATA: SummaryData = {
   runtimeOnline: false,
   harnessesCount: 0,
   activeSessions: 0,
+  activeTerminalCount: 0,
+  activeControllers: [],
   onlinePeersCount: 0,
   totalPeersCount: 0,
   gatewayRunning: false,
@@ -325,13 +384,18 @@ export async function refreshDeviceStatusSummary(): Promise<void> {
     const health = healthRes.status === 'fulfilled' ? healthRes.value : null;
     const overview = overviewRes.status === 'fulfilled' ? overviewRes.value : null;
     const peers = overview?.peers ?? [];
-    const onlinePeersCount = peers.filter((p) => p.online && !p.revoked).length;
+    const onlinePeers = peers.filter((p) => p.online && !p.revoked);
+    const activeControllers = onlinePeers
+      .filter((p) => p.activity === 'viewing' || p.activity === 'executing')
+      .map((p) => p.deviceName);
 
     summaryData = {
       runtimeOnline: health?.status === 'ok',
       harnessesCount: typeof health?.harnesses === 'number' ? health.harnesses : 0,
       activeSessions: typeof health?.active_sessions === 'number' ? health.active_sessions : 0,
-      onlinePeersCount,
+      activeTerminalCount: overview?.activeTerminalCount ?? 0,
+      activeControllers,
+      onlinePeersCount: onlinePeers.length,
       totalPeersCount: peers.length,
       gatewayRunning: Boolean(overview?.gateway.running),
       tunnelRunning:

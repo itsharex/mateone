@@ -1,13 +1,29 @@
-import { Cloud, Monitor, Server, Smartphone, Terminal } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Laptop,
+  Monitor,
+  Pencil,
+  Play,
+  Server,
+  Smartphone,
+  Square,
+  Terminal,
+  Trash2,
+  Unplug,
+} from 'lucide-react';
 import { useI18n } from '../../../i18n';
+import { apiRequest } from '../../../lib/api';
 import type { NavSection } from '../../../lib/router';
-import { UiButton } from '../../../components/ui';
+import { UiButton, UiInput } from '../../../components/ui';
 import { remoteAccessApi, type RemoteOverview } from '../remoteAccessApi';
 import type { UnifiedDeviceItem } from './deviceStatusStore';
 
 interface PeerDeviceDetailPaneProps {
   item: UnifiedDeviceItem;
   onOverviewUpdated: (next: RemoteOverview) => void;
+  onRefreshAll: () => void;
   onOpenDesktop: () => void;
   onOpenTerminal: () => void;
   onNavigateSection: (section: NavSection) => void;
@@ -34,15 +50,54 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function PermissionSwitch({
+  checked,
+  disabled,
+  label,
+  onToggle,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
+      <span>{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
+        onClick={onToggle}
+        className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-45"
+        style={{
+          backgroundColor: checked ? '#2563eb' : 'rgba(120, 120, 128, 0.36)',
+        }}
+      >
+        <span
+          className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
+          style={{ transform: checked ? 'translateX(18px)' : 'translateX(2px)' }}
+        />
+      </button>
+    </div>
+  );
+}
+
 export function PeerDeviceDetailPane({
   item,
   onOverviewUpdated,
+  onRefreshAll,
   onOpenDesktop,
   onOpenTerminal,
   onNavigateSection,
   onNotice,
 }: PeerDeviceDetailPaneProps) {
   const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const icon =
     item.kind === 'ssh' ? (
@@ -51,30 +106,76 @@ export function PeerDeviceDetailPane({
       <Smartphone className="h-6 w-6" />
     ) : item.kind === 'cloud' ? (
       <Cloud className="h-6 w-6" />
+    ) : item.kind === 'account' ? (
+      <Laptop className="h-6 w-6" />
     ) : (
       <Monitor className="h-6 w-6" />
     );
 
   const statusLabel = item.revoked
     ? t('statusDevices.deviceRevoked')
-    : item.online
-      ? t('statusDevices.deviceOnline')
-      : t('statusDevices.deviceOffline');
+    : item.active
+      ? t('statusDevices.busyStatus')
+      : item.online
+        ? t('statusDevices.deviceOnline')
+        : t('statusDevices.deviceOffline');
 
   const statusColor = item.revoked
     ? '#ef4444'
-    : item.online
-      ? '#10b981'
-      : 'var(--mo-fg-muted)';
+    : item.active
+      ? '#f59e0b'
+      : item.online
+        ? '#10b981'
+        : 'var(--mo-fg-muted)';
 
-  const handleRevoke = async () => {
-    if (!item.rawPeer) return;
+  const canRename = item.kind === 'peer' || item.kind === 'account';
+
+  const runAction = async (fn: () => Promise<void>) => {
+    setBusy(true);
     try {
-      await remoteAccessApi.revokePeer(item.rawPeer.peerId);
-      onOverviewUpdated(await remoteAccessApi.overview());
+      await fn();
     } catch (err) {
       onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
+  };
+
+  const handleSaveRename = async () => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setEditingName(false);
+      return;
+    }
+    await runAction(async () => {
+      if (item.kind === 'peer' && item.rawPeer) {
+        await remoteAccessApi.renamePeer(item.rawPeer.peerId, trimmed);
+        onOverviewUpdated(await remoteAccessApi.overview());
+      } else if (item.kind === 'account' && item.rawAccount) {
+        await apiRequest(`/api/v1/devices/${encodeURIComponent(item.rawAccount.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ deviceName: trimmed }),
+        });
+        onRefreshAll();
+      }
+      setEditingName(false);
+    });
+  };
+
+  const handleToggleAccountPerm = async (
+    key: 'remoteControlEnabled' | 'remoteDesktopEnabled',
+  ) => {
+    if (!item.rawAccount) return;
+    await runAction(async () => {
+      await apiRequest(
+        `/api/v1/devices/${encodeURIComponent(item.rawAccount!.id)}/permissions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ [key]: !item.rawAccount![key] }),
+        },
+      );
+      onRefreshAll();
+    });
   };
 
   return (
@@ -92,7 +193,51 @@ export function PeerDeviceDetailPane({
             {icon}
           </div>
           <div className="min-w-0 space-y-1">
-            <h3 className="truncate text-base font-semibold">{item.name}</h3>
+            {editingName ? (
+              <div className="flex items-center gap-1.5">
+                <UiInput
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleSaveRename();
+                    if (e.key === 'Escape') setEditingName(false);
+                  }}
+                  className="h-7 w-44 text-xs"
+                  autoFocus
+                />
+                <UiButton
+                  size="sm"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => void handleSaveRename()}
+                >
+                  <Check className="h-3 w-3" />
+                  <span>{t('statusDevices.renameSave')}</span>
+                </UiButton>
+                <UiButton size="sm" variant="secondary" onClick={() => setEditingName(false)}>
+                  {t('statusDevices.renameCancel')}
+                </UiButton>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <h3 className="truncate text-base font-semibold">{item.name}</h3>
+                {canRename && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(item.name);
+                      setEditingName(true);
+                    }}
+                    className="mo-hover inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg"
+                    style={{ color: 'var(--mo-fg-muted)' }}
+                    aria-label={t('statusDevices.rename')}
+                    title={t('statusDevices.rename')}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            )}
             <p className="truncate text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
               {item.subtitle}
             </p>
@@ -102,12 +247,15 @@ export function PeerDeviceDetailPane({
         <span
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
           style={{
-            borderColor: item.online ? 'rgba(16,185,129,0.35)' : 'var(--mo-border-default)',
-            backgroundColor: item.online ? 'rgba(16,185,129,0.1)' : 'var(--mo-bg-surface)',
+            borderColor: item.online ? `${statusColor}55` : 'var(--mo-border-default)',
+            backgroundColor: item.online ? `${statusColor}1A` : 'var(--mo-bg-surface)',
             color: statusColor,
           }}
         >
-          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: statusColor }} />
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${item.active ? 'animate-pulse' : ''}`}
+            style={{ backgroundColor: statusColor }}
+          />
           {statusLabel}
         </span>
       </div>
@@ -133,6 +281,25 @@ export function PeerDeviceDetailPane({
                   ? t('statusDevices.sshKeyYes')
                   : t('statusDevices.sshKeyNo')
               }
+            />
+          </>
+        )}
+
+        {item.kind === 'account' && item.rawAccount && (
+          <>
+            <InfoRow label={t('statusDevices.appVersion')} value={item.rawAccount.appVersion || '—'} />
+            <InfoRow label={t('statusDevices.lastSeen')} value={formatTs(item.rawAccount.lastSeenAt)} />
+            <PermissionSwitch
+              checked={item.rawAccount.remoteControlEnabled}
+              disabled={busy}
+              label={t('statusDevices.allowControl')}
+              onToggle={() => void handleToggleAccountPerm('remoteControlEnabled')}
+            />
+            <PermissionSwitch
+              checked={item.rawAccount.remoteDesktopEnabled}
+              disabled={busy}
+              label={t('statusDevices.allowDesktop')}
+              onToggle={() => void handleToggleAccountPerm('remoteDesktopEnabled')}
             />
           </>
         )}
@@ -186,11 +353,91 @@ export function PeerDeviceDetailPane({
               <Terminal className="h-3.5 w-3.5" />
               <span>{t('statusDevices.openTerminal')}</span>
             </UiButton>
+            {item.online && !item.rawPeer.revoked && (
+              <UiButton
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(async () => {
+                    await remoteAccessApi.disconnectPeer(item.rawPeer!.peerId);
+                    onOverviewUpdated(await remoteAccessApi.overview());
+                  })
+                }
+              >
+                <Unplug className="h-3.5 w-3.5" />
+                <span>{t('statusDevices.disconnect')}</span>
+              </UiButton>
+            )}
             {!item.rawPeer.revoked && (
-              <UiButton variant="danger" size="sm" onClick={() => void handleRevoke()}>
+              <UiButton
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(async () => {
+                    await remoteAccessApi.revokePeer(item.rawPeer!.peerId);
+                    onOverviewUpdated(await remoteAccessApi.overview());
+                  })
+                }
+              >
                 {t('statusDevices.revoke')}
               </UiButton>
             )}
+            <UiButton
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  await remoteAccessApi.deletePeer(item.rawPeer!.peerId);
+                  onOverviewUpdated(await remoteAccessApi.overview());
+                })
+              }
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('statusDevices.delete')}</span>
+            </UiButton>
+          </>
+        )}
+
+        {item.kind === 'account' && item.rawAccount && (
+          <>
+            {item.online && (
+              <UiButton
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiRequest(
+                      `/api/v1/devices/${encodeURIComponent(item.rawAccount!.id)}/disconnect`,
+                      { method: 'POST' },
+                    );
+                    onRefreshAll();
+                  })
+                }
+              >
+                <Unplug className="h-3.5 w-3.5" />
+                <span>{t('statusDevices.disconnect')}</span>
+              </UiButton>
+            )}
+            <UiButton
+              variant="danger"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  await apiRequest(`/api/v1/devices/${encodeURIComponent(item.rawAccount!.id)}`, {
+                    method: 'DELETE',
+                  });
+                  onRefreshAll();
+                })
+              }
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('statusDevices.delete')}</span>
+            </UiButton>
           </>
         )}
 
@@ -207,10 +454,49 @@ export function PeerDeviceDetailPane({
           </UiButton>
         )}
 
-        {item.kind === 'cloud' && (
-          <UiButton variant="primary" size="sm" onClick={() => onNavigateSection('devices')}>
-            <span>{t('statusDevices.openFullPage')}</span>
-          </UiButton>
+        {item.kind === 'cloud' && item.rawCloud && (
+          <>
+            <UiButton
+              variant={item.online ? 'secondary' : 'primary'}
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  const action = item.online ? 'stop' : 'start';
+                  await apiRequest(
+                    `/api/v1/cloud-computers/${encodeURIComponent(item.rawCloud!.id)}/${action}`,
+                    { method: 'POST' },
+                  );
+                  onRefreshAll();
+                })
+              }
+            >
+              {item.online ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              <span>
+                {item.online ? t('statusDevices.cloudStop') : t('statusDevices.cloudStart')}
+              </span>
+            </UiButton>
+            <UiButton
+              variant="danger"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  await apiRequest(
+                    `/api/v1/cloud-computers/${encodeURIComponent(item.rawCloud!.id)}`,
+                    { method: 'DELETE' },
+                  );
+                  onRefreshAll();
+                })
+              }
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('statusDevices.delete')}</span>
+            </UiButton>
+            <UiButton variant="secondary" size="sm" onClick={() => onNavigateSection('devices')}>
+              <span>{t('statusDevices.openFullPage')}</span>
+            </UiButton>
+          </>
         )}
       </div>
     </div>

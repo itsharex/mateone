@@ -35,6 +35,7 @@ import {
   setDeviceStatusPane,
   useDeviceStatusModalState,
   useDeviceStatusSummary,
+  type AccountDeviceStatusView,
   type CloudComputerSummary,
 } from './deviceStatusStore';
 import {
@@ -56,6 +57,7 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
   const [androidUse, setAndroidUse] = useState<AndroidUseStatusDto | null>(null);
   const [browserExt, setBrowserExt] = useState<BrowserExtStatusSummary | null>(null);
   const [sshHosts, setSshHosts] = useState<SshHostAsset[]>([]);
+  const [accountDevices, setAccountDevices] = useState<AccountDeviceStatusView[]>([]);
   const [clouds, setClouds] = useState<CloudComputerSummary[]>([]);
   const [backendHealthy, setBackendHealthy] = useState<boolean | null>(null);
   const [appVersion, setAppVersion] = useState('0.3.2-SNAPSHOT');
@@ -79,6 +81,7 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
         adRes,
         extRes,
         sshRes,
+        accountRes,
         cloudRes,
         backendRes,
         rtInfoRes,
@@ -94,6 +97,9 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
           r.ok ? ((await r.json()) as BrowserExtStatusSummary) : null,
         ),
         sshTransport.listHosts(),
+        apiRequest<{ devices?: AccountDeviceStatusView[] }>('/api/v1/devices/status')
+          .then((res) => res.devices ?? [])
+          .catch(() => apiRequest<AccountDeviceStatusView[]>('/api/v1/devices')),
         apiRequest<CloudComputerSummary[]>('/api/v1/cloud-computers'),
         apiRequest<{ status?: string }>('/api/v1/health'),
         isTauriDesktop() ? getDesktopRuntimeInfo() : Promise.resolve(null),
@@ -104,6 +110,9 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
       if (adRes.status === 'fulfilled') setAndroidUse(adRes.value);
       if (extRes.status === 'fulfilled') setBrowserExt(extRes.value);
       if (sshRes.status === 'fulfilled' && Array.isArray(sshRes.value)) setSshHosts(sshRes.value);
+      if (accountRes.status === 'fulfilled' && Array.isArray(accountRes.value)) {
+        setAccountDevices(accountRes.value);
+      }
       if (cloudRes.status === 'fulfilled' && Array.isArray(cloudRes.value)) setClouds(cloudRes.value);
       setBackendHealthy(backendRes.status === 'fulfilled');
       if (rtInfoRes.status === 'fulfilled' && rtInfoRes.value?.appVersion) {
@@ -146,11 +155,14 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
     () =>
       buildUnifiedDeviceItems({
         peers: overview?.peers ?? [],
+        accountDevices,
+        selfDeviceId: overview?.config.deviceId,
+        selfDeviceName: overview?.config.deviceName,
         sshHosts,
         androidDevices: androidUse?.devices ?? [],
         clouds,
       }),
-    [overview?.peers, sshHosts, androidUse?.devices, clouds],
+    [overview?.peers, overview?.config.deviceId, overview?.config.deviceName, accountDevices, sshHosts, androidUse?.devices, clouds],
   );
 
   const selectedItem = useMemo(
@@ -301,6 +313,7 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
                   <PeerDeviceDetailPane
                     item={selectedItem}
                     onOverviewUpdated={handleOverviewUpdated}
+                    onRefreshAll={() => void loadSnapshot()}
                     onOpenDesktop={() => setDesktopOpen(true)}
                     onOpenTerminal={() => setTerminalOpen(true)}
                     onNavigateSection={handleNavigateAndClose}

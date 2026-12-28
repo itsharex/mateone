@@ -35,6 +35,38 @@ public class DeviceApplicationService {
     public record UpdatePermissionsCommand(Boolean remoteControlEnabled, Boolean remoteDesktopEnabled) {
     }
 
+    public record UpdateDeviceCommand(
+            String deviceName,
+            String appVersion,
+            String deviceInfoJson,
+            Boolean remoteControlEnabled,
+            Boolean remoteDesktopEnabled
+    ) {
+    }
+
+    public record DeviceStatusView(
+            String id,
+            String deviceName,
+            String platform,
+            String appVersion,
+            boolean remoteControlEnabled,
+            boolean remoteDesktopEnabled,
+            boolean online,
+            boolean effectiveOnline,
+            boolean busy,
+            long lastSeenAt,
+            long staleSeconds
+    ) {
+    }
+
+    public record DeviceFleetSummary(
+            int totalCount,
+            int onlineCount,
+            int busyCount,
+            List<DeviceStatusView> devices
+    ) {
+    }
+
     public record ClaimPairingCommand(String pairingToken, String deviceName, String platform) {
     }
 
@@ -98,6 +130,57 @@ public class DeviceApplicationService {
 
     public List<Device> listDevices(String accountId) {
         return deviceRepo.findByAccountId(accountId);
+    }
+
+    public DeviceFleetSummary getDeviceFleetSummary(String accountId) {
+        long now = Instant.now().toEpochMilli();
+        long freshnessWindowMs = 300_000L; // 5 minutes
+        List<Device> devices = deviceRepo.findByAccountId(accountId);
+        List<DeviceStatusView> views = new java.util.ArrayList<>(devices.size());
+        int onlineCount = 0;
+        int busyCount = 0;
+        for (Device d : devices) {
+            long ageMs = Math.max(0L, now - d.lastSeenAt());
+            boolean effectiveOnline = d.online() && ageMs <= freshnessWindowMs;
+            boolean effectiveBusy = effectiveOnline && d.busy();
+            if (effectiveOnline) onlineCount++;
+            if (effectiveBusy) busyCount++;
+            views.add(new DeviceStatusView(
+                    d.id(), d.deviceName(), d.platform(), d.appVersion(),
+                    d.remoteControlEnabled(), d.remoteDesktopEnabled(),
+                    d.online(), effectiveOnline, d.busy(), d.lastSeenAt(), ageMs / 1000L
+            ));
+        }
+        return new DeviceFleetSummary(devices.size(), onlineCount, busyCount, views);
+    }
+
+    public Device updateDevice(String accountId, String deviceId, UpdateDeviceCommand cmd) {
+        Device d = requireOwnedDevice(accountId, deviceId);
+        if (cmd == null) return d;
+        String nextName = (cmd.deviceName() != null && !cmd.deviceName().isBlank())
+                ? cmd.deviceName().trim() : d.deviceName();
+        String nextVer = (cmd.appVersion() != null && !cmd.appVersion().isBlank())
+                ? cmd.appVersion().trim() : d.appVersion();
+        String nextInfo = (cmd.deviceInfoJson() != null && !cmd.deviceInfoJson().isBlank())
+                ? cmd.deviceInfoJson() : d.deviceInfoJson();
+        boolean rc = cmd.remoteControlEnabled() != null ? cmd.remoteControlEnabled() : d.remoteControlEnabled();
+        boolean rd = cmd.remoteDesktopEnabled() != null ? cmd.remoteDesktopEnabled() : d.remoteDesktopEnabled();
+        Device updated = new Device(
+                d.id(), d.accountId(), nextName, d.platform(), nextVer,
+                nextInfo, rc, rd, d.online(), d.busy(),
+                Instant.now().toEpochMilli(), d.pairingToken(), d.createdAt()
+        );
+        return deviceRepo.save(updated);
+    }
+
+    public Device disconnectDevice(String accountId, String deviceId) {
+        Device d = requireOwnedDevice(accountId, deviceId);
+        Device updated = new Device(
+                d.id(), d.accountId(), d.deviceName(), d.platform(), d.appVersion(),
+                d.deviceInfoJson(), d.remoteControlEnabled(), d.remoteDesktopEnabled(),
+                false, false, Instant.now().toEpochMilli(), d.pairingToken(), d.createdAt()
+        );
+        return deviceRepo.save(updated);
     }
 
     public Device registerDevice(String accountId, RegisterDeviceCommand cmd) {
