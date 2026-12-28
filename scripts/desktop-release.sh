@@ -743,7 +743,7 @@ if [[ "$BUILD_LINUX" == true ]]; then
           --exclude=binaries \
           --exclude=gen \
           --exclude=.DS_Store \
-          -cf - rust apps/web apps/desktop | tar -C /work -xf -
+          -cf - rust apps/web apps/desktop apps/chrome-extension | tar -C /work -xf -
 
         echo "  [linux] Installing npm dependencies..."
         npm --prefix /work/apps/web ci
