@@ -18,6 +18,13 @@ import { extractCodeSymbols, findMatchesInLines } from '../features/git-studio/c
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
 import { computeGraphSvgWidth, graphColor, laneX } from '../features/git-studio/GitLogGraphSvg';
 import { buildGitProjectPickerSections } from '../features/git-studio/GitProjectPicker';
+import {
+  appendGitignoreEntry,
+  applyTabCloseAction,
+  joinWorkspacePath,
+} from '../features/git-studio/gitStudioContextHelpers';
+import gitCodeReaderRaw from '../features/git-studio/GitCodeReaderPanel.tsx?raw';
+import gitCommitPanelRaw from '../features/git-studio/GitCommitPanel.tsx?raw';
 import type { ManagedProject } from '../features/projects/projectsStore';
 
 describe('Git Studio navigation and helpers', () => {
@@ -327,5 +334,97 @@ describe('Git Studio navigation and helpers', () => {
     expect(extractCodeSymbols('packages:\n  foo:\n    version: 1.0.0\n', 'yaml')).toEqual([]);
     expect(extractCodeSymbols('{"name":"demo","version":"1.0.0"}', 'json')).toEqual([]);
     expect(extractCodeSymbols('function hello() {}', 'typescript').length).toBeGreaterThan(0);
+  });
+
+  it('handles all multi-tab close modes and active-tab fallback cleanly', () => {
+    const tabs = [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }, { path: 'd.ts' }];
+
+    // Close active tab -> falls back to neighbor
+    expect(applyTabCloseAction(tabs, 'b.ts', 'b.ts', 'close')).toEqual({
+      tabs: [{ path: 'a.ts' }, { path: 'c.ts' }, { path: 'd.ts' }],
+      activePath: 'c.ts',
+    });
+    // Close last active tab -> falls back to previous
+    expect(applyTabCloseAction(tabs, 'd.ts', 'd.ts', 'close')).toEqual({
+      tabs: [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }],
+      activePath: 'c.ts',
+    });
+    // Close inactive tab -> keeps current active tab
+    expect(applyTabCloseAction(tabs, 'a.ts', 'c.ts', 'close')).toEqual({
+      tabs: [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'd.ts' }],
+      activePath: 'a.ts',
+    });
+    // Close others
+    expect(applyTabCloseAction(tabs, 'a.ts', 'b.ts', 'others')).toEqual({
+      tabs: [{ path: 'b.ts' }],
+      activePath: 'b.ts',
+    });
+    // Close left (active was on the left -> switches to target)
+    expect(applyTabCloseAction(tabs, 'a.ts', 'c.ts', 'left')).toEqual({
+      tabs: [{ path: 'c.ts' }, { path: 'd.ts' }],
+      activePath: 'c.ts',
+    });
+    // Close left (active remains visible -> keeps active)
+    expect(applyTabCloseAction(tabs, 'd.ts', 'b.ts', 'left')).toEqual({
+      tabs: [{ path: 'b.ts' }, { path: 'c.ts' }, { path: 'd.ts' }],
+      activePath: 'd.ts',
+    });
+    // Close right (active was on the right -> switches to target)
+    expect(applyTabCloseAction(tabs, 'd.ts', 'b.ts', 'right')).toEqual({
+      tabs: [{ path: 'a.ts' }, { path: 'b.ts' }],
+      activePath: 'b.ts',
+    });
+    // Close all
+    expect(applyTabCloseAction(tabs, 'b.ts', 'b.ts', 'all')).toEqual({
+      tabs: [],
+      activePath: null,
+    });
+    // Missing target -> no-op
+    expect(applyTabCloseAction(tabs, 'a.ts', 'missing.ts', 'others')).toEqual({
+      tabs,
+      activePath: 'a.ts',
+    });
+  });
+
+  it('joins workspace paths cleanly across POSIX and Windows roots', () => {
+    expect(joinWorkspacePath('/Users/demo/repo/', 'src/main.rs')).toBe('/Users/demo/repo/src/main.rs');
+    expect(joinWorkspacePath('/Users/demo/repo', '/docs/a.md')).toBe('/Users/demo/repo/docs/a.md');
+    expect(joinWorkspacePath('C:\\work\\repo\\', 'src/index.ts')).toBe('C:\\work\\repo\\src\\index.ts');
+  });
+
+  it('appends .gitignore entries with deduplication and line-ending preservation', () => {
+    expect(appendGitignoreEntry('', './tmp/debug.log')).toEqual({
+      content: 'tmp/debug.log\n',
+      added: true,
+      entry: 'tmp/debug.log',
+    });
+    expect(appendGitignoreEntry('node_modules\ndist', 'build/out.js')).toEqual({
+      content: 'node_modules\ndist\nbuild/out.js\n',
+      added: true,
+      entry: 'build/out.js',
+    });
+    expect(appendGitignoreEntry('node_modules\n/tmp/a.log\n', 'tmp/a.log')).toEqual({
+      content: 'node_modules\n/tmp/a.log\n',
+      added: false,
+      entry: 'tmp/a.log',
+    });
+    expect(appendGitignoreEntry('node_modules\r\ndist\r\n', 'out\\a.txt')).toEqual({
+      content: 'node_modules\r\ndist\r\nout/a.txt\r\n',
+      added: true,
+      entry: 'out/a.txt',
+    });
+  });
+
+  it('wires UiContextMenu and confirmation modal into code reader tabs and pending commit rows', () => {
+    expect(gitCodeReaderRaw).toContain('UiContextMenu');
+    expect(gitCodeReaderRaw).toContain('code-tab-context-menu');
+    expect(gitCodeReaderRaw).toContain('select-none');
+    expect(gitCodeReaderRaw).toContain('onAuxClick');
+
+    expect(gitCommitPanelRaw).toContain('UiContextMenu');
+    expect(gitCommitPanelRaw).toContain('commit-row-context-menu');
+    expect(gitCommitPanelRaw).toContain('commit-confirm-action-btn');
+    expect(gitCommitPanelRaw).toContain('handleAddToGitignore');
+    expect(gitCommitPanelRaw).toContain('Trash2');
   });
 });

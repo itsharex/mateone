@@ -4,6 +4,9 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Copy,
+  EyeOff,
+  FolderOpen,
   GitCommitHorizontal,
   MessageSquareCode,
   Minus,
@@ -11,21 +14,28 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { UiProcessLoader } from '../../components/ui';
+import { UiContextMenu, UiModal, UiProcessLoader, type UiContextMenuItem } from '../../components/ui';
+import { copyTextToClipboard } from '../../lib/clipboard';
+import { isTauriDesktop } from '../../lib/connection';
+import { revealPathInFileManager } from '../../lib/localRuntime';
 import { GitDiffViewer } from './GitDiffViewer';
 import { GitStashPopover } from './GitStashPopover';
 import { SplitResizer, readStoredSplitSize } from './SplitResizer';
 import { gpuTransformStyle, useVirtualRows } from './useVirtualRows';
+import { appendGitignoreEntry, joinWorkspacePath } from './gitStudioContextHelpers';
 import {
   applyGitHunk,
   changeKindShort,
   commitGitChanges,
   discardGitFiles,
+  fetchCodeFile,
   fetchGitDiff,
   isAbortError,
+  saveCodeFile,
   stageGitFiles,
   statusBadgeColor,
   suggestCommitMessage,
@@ -85,6 +95,20 @@ export function GitCommitPanel({
   const [submitting, setSubmitting] = useState(false);
   const [busyHunkKey, setBusyHunkKey] = useState<string | null>(null);
   const [confirmDiscardKey, setConfirmDiscardKey] = useState<string | null>(null);
+  const [rowContextMenu, setRowContextMenu] = useState<{
+    x: number;
+    y: number;
+    key: CommitGroupKey;
+    scope: SelectedScope;
+    item: StatusFileEntry;
+  } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    action: 'delete' | 'discard';
+    key: CommitGroupKey;
+    scope: SelectedScope;
+    item: StatusFileEntry;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [openGroups, setOpenGroups] = useState({
     conflicted: true,
     staged: true,
@@ -203,13 +227,174 @@ export function GitCommitPanel({
     setConfirmDiscardKey(null);
     try {
       await discardGitFiles(rootPath, [path], isUntracked);
-      onNotify(t('gitStudio.commit.discardedToast', { path }));
+      onNotify(
+        isUntracked
+          ? t('gitStudio.commit.deletedToast', { path })
+          : t('gitStudio.commit.discardedToast', { path }),
+      );
       await onRefresh();
       await loadDiff();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
     }
   };
+
+  const handleConfirmAction = async () => {
+    if (!pendingConfirm) return;
+    const { action, scope, item } = pendingConfirm;
+    setConfirmBusy(true);
+    try {
+      if (action === 'delete') {
+        if (scope === 'staged') {
+          await unstageGitFiles(rootPath, [item.path]);
+        }
+        await discardGitFiles(rootPath, [item.path], true);
+        onNotify(t('gitStudio.commit.deletedToast', { path: item.path }));
+      } else {
+        if (scope === 'staged') {
+          await unstageGitFiles(rootPath, [item.path]);
+          await discardGitFiles(rootPath, [item.path], false);
+        } else {
+          await discardGitFiles(rootPath, [item.path], scope === 'untracked');
+        }
+        onNotify(t('gitStudio.commit.discardedToast', { path: item.path }));
+      }
+      setPendingConfirm(null);
+      await onRefresh();
+      await loadDiff();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const handleAddToGitignore = async (relPath: string) => {
+    try {
+      let existing = '';
+      try {
+        const res = await fetchCodeFile(rootPath, '.gitignore');
+        existing = res.content;
+      } catch {
+        existing = '';
+      }
+      const { content, added, entry } = appendGitignoreEntry(existing, relPath);
+      if (!added) {
+        onNotify(t('gitStudio.commit.alreadyInGitignoreToast', { path: entry }));
+        return;
+      }
+      await saveCodeFile(rootPath, '.gitignore', content);
+      onNotify(t('gitStudio.commit.addedToGitignoreToast', { path: entry }));
+      await onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const rowContextMenuItems = useMemo<UiContextMenuItem[]>(() => {
+    if (!rowContextMenu) return [];
+    const { key, scope, item } = rowContextMenu;
+    const isDeleted = item.kind === 'deleted';
+    const isUntracked = key === 'untracked';
+    const absPath = joinWorkspacePath(rootPath, item.path);
+    const items: UiContextMenuItem[] = [];
+
+    if (onOpenInReader && key !== 'conflicted' && !isDeleted) {
+      items.push({
+        id: 'open-reader',
+        label: t('gitStudio.action.openInReader'),
+        icon: <Code2 className="h-3.5 w-3.5" />,
+        onSelect: () => onOpenInReader(item.path),
+      });
+    }
+
+    if (key === 'staged') {
+      items.push({
+        id: 'unstage',
+        label: t('gitStudio.commit.unstage'),
+        icon: <Minus className="h-3.5 w-3.5" />,
+        onSelect: () => void handleUnstage([item.path]),
+      });
+    } else {
+      items.push({
+        id: 'stage',
+        label: t('gitStudio.commit.stage'),
+        icon: <Plus className="h-3.5 w-3.5" />,
+        onSelect: () => void handleStage([item.path]),
+      });
+    }
+
+    const canDiscard = key === 'unstaged' || (key === 'staged' && item.kind !== 'added');
+    const canDelete = !isDeleted;
+    const canGitignore = isUntracked && item.path !== '.gitignore';
+
+    if (canDiscard || canDelete || canGitignore) {
+      items.push({ kind: 'divider', id: 'div-mutate' });
+    }
+
+    if (canDiscard) {
+      items.push({
+        id: 'discard',
+        testId: 'commit-row-ctx-discard',
+        label: t('gitStudio.commit.ctxDiscard'),
+        icon: <RotateCcw className="h-3.5 w-3.5" />,
+        onSelect: () => setPendingConfirm({ action: 'discard', key, scope, item }),
+      });
+    }
+
+    if (canDelete) {
+      items.push({
+        id: 'delete',
+        testId: 'commit-row-ctx-delete',
+        label: t('gitStudio.commit.ctxDeleteFile'),
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        danger: true,
+        onSelect: () => setPendingConfirm({ action: 'delete', key, scope, item }),
+      });
+    }
+
+    if (canGitignore) {
+      items.push({
+        id: 'gitignore',
+        testId: 'commit-row-ctx-gitignore',
+        label: t('gitStudio.commit.ctxAddToGitignore'),
+        icon: <EyeOff className="h-3.5 w-3.5" />,
+        onSelect: () => void handleAddToGitignore(item.path),
+      });
+    }
+
+    items.push({ kind: 'divider', id: 'div-path' });
+    items.push({
+      id: 'copy-rel',
+      label: t('gitStudio.ctx.copyRelPath'),
+      icon: <Copy className="h-3.5 w-3.5" />,
+      onSelect: () => {
+        void copyTextToClipboard(item.path);
+        onNotify(t('gitStudio.reader.copiedPath'));
+      },
+    });
+    items.push({
+      id: 'copy-abs',
+      label: t('gitStudio.ctx.copyAbsPath'),
+      icon: <Copy className="h-3.5 w-3.5" />,
+      onSelect: () => {
+        void copyTextToClipboard(absPath);
+        onNotify(t('gitStudio.ctx.copiedAbsPath'));
+      },
+    });
+    if (isTauriDesktop() && !isDeleted) {
+      items.push({
+        id: 'reveal',
+        label: t('gitStudio.ctx.revealInFinder'),
+        icon: <FolderOpen className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          void revealPathInFileManager(absPath);
+        },
+      });
+    }
+
+    return items;
+  }, [rowContextMenu, rootPath, onOpenInReader, t, onNotify]);
 
   const handleHunkAction = async (
     file: FileDiff,
@@ -370,7 +555,15 @@ export function GitCommitPanel({
     return (
       <div
         key={discardKey}
-        className="group flex items-center gap-1.5 px-2.5 text-xs transition-colors"
+        data-testid="commit-file-row"
+        data-file-path={item.path}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setSelected({ path: item.path, scope });
+          setRowContextMenu({ x: e.clientX, y: e.clientY, key, scope, item });
+        }}
+        className="group flex select-none items-center gap-1.5 px-2.5 text-xs transition-colors"
         style={{
           height: `${CHANGE_ROW_HEIGHT}px`,
           backgroundColor: isSelected ? 'var(--mo-bg-elevated)' : 'transparent',
@@ -437,9 +630,9 @@ export function GitCommitPanel({
                     onClick={() => setConfirmDiscardKey(discardKey)}
                     className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:text-red-500"
                     style={{ color: 'var(--mo-fg-muted)' }}
-                    title={t('gitStudio.commit.discard')}
+                    title={key === 'untracked' ? t('gitStudio.commit.ctxDeleteFile') : t('gitStudio.commit.discard')}
                   >
-                    <RotateCcw className="h-3 w-3" />
+                    {key === 'untracked' ? <Trash2 className="h-3 w-3" /> : <RotateCcw className="h-3 w-3" />}
                   </button>
                 )
               )}
@@ -686,6 +879,69 @@ export function GitCommitPanel({
           emptyLabel={t('gitStudio.commit.selectFileHint')}
         />
       </div>
+
+      <UiContextMenu
+        open={Boolean(rowContextMenu)}
+        position={rowContextMenu ? { x: rowContextMenu.x, y: rowContextMenu.y } : null}
+        items={rowContextMenuItems}
+        onClose={() => setRowContextMenu(null)}
+        testId="commit-row-context-menu"
+      />
+
+      <UiModal
+        open={Boolean(pendingConfirm)}
+        onClose={() => {
+          if (!confirmBusy) setPendingConfirm(null);
+        }}
+        title={
+          pendingConfirm?.action === 'delete'
+            ? t('gitStudio.commit.confirmDeleteTitle')
+            : t('gitStudio.commit.confirmDiscardTitle')
+        }
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={confirmBusy}
+              onClick={() => setPendingConfirm(null)}
+              className="mo-hover h-8 cursor-pointer rounded-lg border px-3 text-xs font-medium disabled:opacity-50"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={confirmBusy}
+              data-testid="commit-confirm-action-btn"
+              onClick={() => void handleConfirmAction()}
+              className="h-8 cursor-pointer rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {pendingConfirm?.action === 'delete'
+                ? t('gitStudio.commit.ctxDeleteFile')
+                : t('gitStudio.commit.ctxDiscard')}
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--mo-fg-secondary)' }}>
+          {pendingConfirm?.action === 'delete'
+            ? t('gitStudio.commit.confirmDeleteDesc')
+            : t('gitStudio.commit.confirmDiscardDesc')}
+        </p>
+        {pendingConfirm && (
+          <div
+            className="mt-3 break-all rounded-lg border px-3 py-2 font-mono text-[11.5px]"
+            style={{
+              borderColor: 'var(--mo-border-default)',
+              backgroundColor: 'var(--mo-bg-canvas)',
+              color: 'var(--mo-fg-primary)',
+            }}
+          >
+            {pendingConfirm.item.path}
+          </div>
+        )}
+      </UiModal>
     </div>
   );
 }

@@ -1,0 +1,86 @@
+export type TabCloseMode = 'close' | 'others' | 'left' | 'right' | 'all';
+
+export function applyTabCloseAction<T extends { path: string }>(
+  tabs: T[],
+  activePath: string | null,
+  targetPath: string,
+  mode: TabCloseMode,
+): { tabs: T[]; activePath: string | null } {
+  if (mode === 'all') {
+    return { tabs: [], activePath: null };
+  }
+
+  const idx = tabs.findIndex((tb) => tb.path === targetPath);
+  if (idx < 0) {
+    return { tabs, activePath };
+  }
+
+  if (mode === 'close') {
+    const next = tabs.filter((tb) => tb.path !== targetPath);
+    if (activePath === targetPath) {
+      const fallback = next[Math.min(idx, next.length - 1)]?.path ?? null;
+      return { tabs: next, activePath: fallback };
+    }
+    return { tabs: next, activePath };
+  }
+
+  if (mode === 'others') {
+    return { tabs: [tabs[idx]], activePath: targetPath };
+  }
+
+  if (mode === 'left') {
+    const next = tabs.slice(idx);
+    const keepActive = activePath !== null && next.some((tb) => tb.path === activePath);
+    return { tabs: next, activePath: keepActive ? activePath : targetPath };
+  }
+
+  // mode === 'right'
+  const next = tabs.slice(0, idx + 1);
+  const keepActive = activePath !== null && next.some((tb) => tb.path === activePath);
+  return { tabs: next, activePath: keepActive ? activePath : targetPath };
+}
+
+export function joinWorkspacePath(rootPath: string, relPath: string): string {
+  const cleanRoot = rootPath.trim().replace(/[\\/]+$/, '');
+  const cleanRel = relPath.trim().replace(/^[\\/]+/, '');
+  if (!cleanRoot) return cleanRel;
+  if (!cleanRel) return cleanRoot;
+  const useBackslash = /^[A-Za-z]:\\/.test(cleanRoot) || (cleanRoot.includes('\\') && !cleanRoot.includes('/'));
+  const sep = useBackslash ? '\\' : '/';
+  const normalizedRel = useBackslash ? cleanRel.replace(/\//g, '\\') : cleanRel.replace(/\\/g, '/');
+  return `${cleanRoot}${sep}${normalizedRel}`;
+}
+
+export function appendGitignoreEntry(
+  existingContent: string,
+  relPath: string,
+): { content: string; added: boolean; entry: string } {
+  const entry = relPath
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '');
+  if (!entry) {
+    return { content: existingContent, added: false, entry: '' };
+  }
+
+  const lines = existingContent ? existingContent.split(/\r?\n/) : [];
+  const exists = lines.some((line) => {
+    const trimmed = line.trim();
+    return trimmed === entry || trimmed === `/${entry}`;
+  });
+  if (exists) {
+    return { content: existingContent, added: false, entry };
+  }
+
+  const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
+  if (!existingContent) {
+    return { content: `${entry}${eol}`, added: true, entry };
+  }
+  const needsLeadingEol = !existingContent.endsWith('\n') && !existingContent.endsWith('\r');
+  return {
+    content: `${existingContent}${needsLeadingEol ? eol : ''}${entry}${eol}`,
+    added: true,
+    entry,
+  };
+}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftToLine,
   ArrowRight,
+  ArrowRightToLine,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -20,10 +22,18 @@ import {
   Search,
   UserCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { UiProcessLoader } from '../../components/ui';
+import { UiContextMenu, UiProcessLoader, type UiContextMenuItem } from '../../components/ui';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { isTauriDesktop } from '../../lib/connection';
+import { revealPathInFileManager } from '../../lib/localRuntime';
+import {
+  applyTabCloseAction,
+  joinWorkspacePath,
+  type TabCloseMode,
+} from './gitStudioContextHelpers';
 import {
   extractCodeSymbols,
   findMatchesInLines,
@@ -207,6 +217,7 @@ export function GitCodeReaderPanel({
 
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
+  const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   const [snippetSavePath, setSnippetSavePath] = useState('');
   // Default OFF for instant clean code opening (zero unexplained username column).
   const [showBlame, setShowBlame] = useState(false);
@@ -606,19 +617,115 @@ export function GitCodeReaderPanel({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editing, activeTab, handleSave, selectedBlame, findOpen, outlineOpen]);
 
-  const closeTab = (path: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setTabs((prev) => {
-      const idx = prev.findIndex((tb) => tb.path === path);
-      const next = prev.filter((tb) => tb.path !== path);
-      if (activePath === path) {
-        const fallback = next[Math.min(idx, next.length - 1)]?.path ?? null;
-        setActivePath(fallback);
+  const handleTabCloseMode = useCallback(
+    (targetPath: string, mode: TabCloseMode) => {
+      const next = applyTabCloseAction(tabs, activePath, targetPath, mode);
+      setTabs(next.tabs);
+      if (next.activePath !== activePath) {
+        setActivePath(next.activePath);
+        setEditing(false);
         setSelectedBlame(null);
       }
-      return next;
-    });
+      if (next.tabs.length === 0) {
+        setEditing(false);
+        setSelectedBlame(null);
+      }
+    },
+    [tabs, activePath],
+  );
+
+  const closeTab = (path: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    handleTabCloseMode(path, 'close');
   };
+
+  const tabContextMenuItems = useMemo<UiContextMenuItem[]>(() => {
+    if (!tabContextMenu) return [];
+    const targetPath = tabContextMenu.path;
+    const idx = tabs.findIndex((tb) => tb.path === targetPath);
+    const targetTab = idx >= 0 ? tabs[idx] : null;
+    if (!targetTab) return [];
+    const isVirtual = Boolean(targetTab.isVirtual);
+    const absPath = joinWorkspacePath(rootPath, targetTab.path);
+    const items: UiContextMenuItem[] = [
+      {
+        id: 'close',
+        testId: 'code-tab-ctx-close',
+        label: t('gitStudio.reader.ctxClose'),
+        icon: <X className="h-3.5 w-3.5" />,
+        onSelect: () => handleTabCloseMode(targetPath, 'close'),
+      },
+      {
+        id: 'close-others',
+        testId: 'code-tab-ctx-close-others',
+        label: t('gitStudio.reader.ctxCloseOthers'),
+        disabled: tabs.length <= 1,
+        onSelect: () => handleTabCloseMode(targetPath, 'others'),
+      },
+      {
+        id: 'close-left',
+        testId: 'code-tab-ctx-close-left',
+        label: t('gitStudio.reader.ctxCloseLeft'),
+        icon: <ArrowLeftToLine className="h-3.5 w-3.5" />,
+        disabled: idx <= 0,
+        onSelect: () => handleTabCloseMode(targetPath, 'left'),
+      },
+      {
+        id: 'close-right',
+        testId: 'code-tab-ctx-close-right',
+        label: t('gitStudio.reader.ctxCloseRight'),
+        icon: <ArrowRightToLine className="h-3.5 w-3.5" />,
+        disabled: idx < 0 || idx >= tabs.length - 1,
+        onSelect: () => handleTabCloseMode(targetPath, 'right'),
+      },
+      {
+        id: 'close-all',
+        testId: 'code-tab-ctx-close-all',
+        label: t('gitStudio.reader.ctxCloseAll'),
+        icon: <XCircle className="h-3.5 w-3.5" />,
+        onSelect: () => handleTabCloseMode(targetPath, 'all'),
+      },
+      { kind: 'divider', id: 'div-path' },
+      {
+        id: 'copy-rel',
+        label: t('gitStudio.ctx.copyRelPath'),
+        icon: <Copy className="h-3.5 w-3.5" />,
+        disabled: isVirtual,
+        onSelect: () => {
+          void copyTextToClipboard(targetTab.path);
+          onNotify(t('gitStudio.reader.copiedPath'));
+        },
+      },
+      {
+        id: 'copy-abs',
+        label: t('gitStudio.ctx.copyAbsPath'),
+        icon: <Copy className="h-3.5 w-3.5" />,
+        disabled: isVirtual,
+        onSelect: () => {
+          void copyTextToClipboard(absPath);
+          onNotify(t('gitStudio.ctx.copiedAbsPath'));
+        },
+      },
+      {
+        id: 'history',
+        label: t('gitStudio.reader.history'),
+        icon: <History className="h-3.5 w-3.5" />,
+        disabled: isVirtual,
+        onSelect: () => onOpenFileHistory(targetTab.path),
+      },
+    ];
+    if (isTauriDesktop() && !isVirtual) {
+      items.push({
+        id: 'reveal',
+        label: t('gitStudio.ctx.revealInFinder'),
+        icon: <FolderOpen className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          void revealPathInFileManager(absPath);
+        },
+      });
+    }
+    return items;
+  }, [tabContextMenu, tabs, rootPath, t, handleTabCloseMode, onNotify, onOpenFileHistory]);
 
   const runSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -1115,12 +1222,26 @@ export function GitCodeReaderPanel({
                 <button
                   key={tb.path}
                   type="button"
+                  data-testid="code-reader-tab"
+                  data-tab-path={tb.path}
                   onClick={() => {
                     setActivePath(tb.path);
                     setEditing(false);
                     setSelectedBlame(null);
                   }}
-                  className="group flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-b-2 px-3 py-1.5 text-[11.5px]"
+                  onAuxClick={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleTabCloseMode(tb.path, 'close');
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTabContextMenu({ x: e.clientX, y: e.clientY, path: tb.path });
+                  }}
+                  className="group flex shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-b-2 px-3 py-1.5 text-[11.5px]"
                   style={{
                     borderRightColor: 'var(--mo-border-default)',
                     borderBottomColor: active ? 'var(--mo-fg-primary)' : 'transparent',
@@ -1899,6 +2020,14 @@ export function GitCodeReaderPanel({
           </div>
         </div>
       )}
+
+      <UiContextMenu
+        open={Boolean(tabContextMenu)}
+        position={tabContextMenu ? { x: tabContextMenu.x, y: tabContextMenu.y } : null}
+        items={tabContextMenuItems}
+        onClose={() => setTabContextMenu(null)}
+        testId="code-tab-context-menu"
+      />
     </div>
   );
 }
