@@ -543,6 +543,7 @@ export function ArtifactsView({
                           href={resolveArtifactPreviewUrl(it.meta.id)}
                           target="_blank"
                           rel="noreferrer"
+                          data-open-external="true"
                           className="mo-hover rounded-md p-1"
                           title={t('artifacts.openInTab')}
                         >

@@ -718,6 +718,53 @@ fn desktop_window_start_dragging(window: tauri::Window) {
     let _ = window.start_dragging();
 }
 
+pub fn validate_external_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("URL cannot be empty".to_string());
+    }
+    if trimmed.len() > 4096 {
+        return Err("URL is too long".to_string());
+    }
+    if trimmed.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
+        return Err("URL contains invalid control characters".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return Err("Only http:// and https:// URLs are allowed".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let safe_url = validate_external_url(&url)?;
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("open");
+        c.arg(&safe_url);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", &safe_url]);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(&safe_url);
+        c
+    };
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to open URL: {e}"))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -743,6 +790,7 @@ pub fn run() {
             pick_workspace_directory,
             reveal_path_in_file_manager,
             open_path_in_editor,
+            open_external_url,
             desktop_window_minimize,
             desktop_window_toggle_maximize,
             desktop_window_is_maximized,
@@ -894,5 +942,21 @@ mod tests {
     #[test]
     fn desktop_package_version_matches_release() {
         assert_eq!(env!("CARGO_PKG_VERSION"), "0.3.2-SNAPSHOT");
+    }
+
+    #[test]
+    fn validates_external_url_scheme_and_rejects_unsafe_inputs() {
+        assert_eq!(
+            validate_external_url("http://127.0.0.1:8082/a/2g2ximxxykfjlhwe5pftmm3grq/"),
+            Ok("http://127.0.0.1:8082/a/2g2ximxxykfjlhwe5pftmm3grq/".to_string())
+        );
+        assert_eq!(
+            validate_external_url("  https://example.com/docs?q=1  "),
+            Ok("https://example.com/docs?q=1".to_string())
+        );
+        assert!(validate_external_url("").is_err());
+        assert!(validate_external_url("file:///etc/passwd").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://example.com/\nrm").is_err());
     }
 }

@@ -19,6 +19,11 @@ import {
   sectionToPath,
   type NavSection,
 } from './lib/router';
+import {
+  OPEN_ARTIFACT_EVENT,
+  installDesktopLinkInterceptor,
+  type ParsedArtifactLink,
+} from './lib/externalLink';
 import { AuthView, buildLocalOfflineProfile } from './components/AuthView';
 import { getConnectionConfig, saveConnectionConfig } from './lib/connection';
 import { AppShell } from './components/AppShell';
@@ -141,9 +146,34 @@ function WorkspaceRoot() {
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCompanion, setSelectedCompanion] = useState<SidebarBotSummary | null>(null);
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('id');
+    return raw && raw.trim() ? raw.trim() : null;
+  });
 
   const bumpSessions = useCallback(() => {
     setSessionsRefreshKey((n) => n + 1);
+  }, []);
+
+  useEffect(() => installDesktopLinkInterceptor(), []);
+
+  useEffect(() => {
+    const onOpenArtifact = (ev: Event) => {
+      const detail = (ev as CustomEvent<ParsedArtifactLink>).detail;
+      if (!detail?.id) return;
+      setActiveArtifactId(detail.id);
+      setSection('artifacts');
+      setLastMainSection('artifacts');
+      setActiveSessionId(null);
+      setSelectedCompanion(null);
+      const nextUrl = `/artifacts?id=${encodeURIComponent(detail.id)}`;
+      if (window.location.pathname + window.location.search !== nextUrl) {
+        window.history.pushState({ section: 'artifacts', artifactId: detail.id }, '', nextUrl);
+      }
+    };
+    window.addEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
+    return () => window.removeEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
   }, []);
 
   useEffect(() => {
@@ -153,7 +183,8 @@ function WorkspaceRoot() {
       (initialSection === 'bots' && window.location.pathname === '/bots') ||
       (initialSection === 'admin' && window.location.pathname === '/admin') ||
       (initialSection === 'models' && window.location.pathname === '/models') ||
-      (initialSection === 'ssh' && window.location.pathname === '/ssh')
+      (initialSection === 'ssh' && window.location.pathname === '/ssh') ||
+      (initialSection === 'artifacts' && window.location.pathname === '/artifacts')
         ? `${window.location.pathname}${window.location.search}`
         : sectionToPath(initialSection, initialSession);
     if (window.location.pathname + window.location.search !== normalizedPath) {
@@ -166,6 +197,12 @@ function WorkspaceRoot() {
         setLastMainSection(nextSec);
       }
       setActiveSessionId(parseSessionIdFromSearch(window.location.search));
+      if (nextSec === 'artifacts') {
+        const nextId = new URLSearchParams(window.location.search).get('id');
+        setActiveArtifactId(nextId && nextId.trim() ? nextId.trim() : null);
+      } else {
+        setActiveArtifactId(null);
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -438,11 +475,7 @@ function WorkspaceRoot() {
       />
     ) : section === 'artifacts' ? (
       <ArtifactsView
-        initialArtifactId={
-          typeof window !== 'undefined'
-            ? new URLSearchParams(window.location.search).get('id')
-            : null
-        }
+        initialArtifactId={activeArtifactId}
         onLaunchInChat={(prompt) => {
           setPrefillDraft({ text: prompt, nonce: Date.now() });
           setNewChatNonce((n) => n + 1);

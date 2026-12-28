@@ -483,6 +483,7 @@ export function ArtifactStudioView({
             href={previewUrl}
             target="_blank"
             rel="noreferrer"
+            data-open-external="true"
             className="mo-hover inline-flex h-7 w-7 items-center justify-center rounded-lg border"
             style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
             title={t('artifacts.openInTab')}
@@ -758,6 +759,7 @@ export function ArtifactStudioView({
                               href={resolveBlobUrl(a.id)}
                               target="_blank"
                               rel="noreferrer"
+                              data-open-external="true"
                               className="mo-hover inline-flex h-6 w-6 items-center justify-center rounded border"
                               style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
                             >

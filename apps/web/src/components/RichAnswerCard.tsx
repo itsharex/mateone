@@ -21,6 +21,11 @@ import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import { copyTextToClipboard } from '../lib/clipboard';
+import {
+  openArtifactInStudio,
+  openExternalUrl,
+  parseMateOneArtifactLink,
+} from '../lib/externalLink';
 import { splitThinkingSegments } from '../features/workspace/workspaceTypes';
 import {
   normalizeBareLatexMath,
@@ -35,7 +40,9 @@ import {
   Check,
   ChevronRight,
   Copy,
+  ExternalLink,
   GitCompare,
+  Layers,
   Maximize2,
   Network,
   Sparkles,
@@ -695,6 +702,41 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
             );
           },
           a({ href, children, ...props }) {
+            if (href) {
+              const artifactRef = parseMateOneArtifactLink(href);
+              if (artifactRef) {
+                const label = extractNodeText(children).trim() || artifactRef.id;
+                return (
+                  <span
+                    className="my-0.5 inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 align-middle text-[12.5px] font-medium"
+                    style={{
+                      backgroundColor: 'rgba(56,189,248,0.10)',
+                      borderColor: 'rgba(56,189,248,0.35)',
+                      color: '#38bdf8',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      data-testid="markdown-artifact-link-btn"
+                      onClick={() => openArtifactInStudio(artifactRef.id, artifactRef.version)}
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left hover:underline"
+                    >
+                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openExternalUrl(href)}
+                      className="ml-0.5 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded opacity-75 transition hover:opacity-100"
+                      title="在浏览器打开"
+                      aria-label="在浏览器打开"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              }
+            }
             if (
               href &&
               (href.startsWith('file://') || !/^(https?:|mailto:|#|javascript:)/i.test(href))

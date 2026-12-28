@@ -567,6 +567,7 @@ export function ShareArtifactModal({
                 href={shareUrl}
                 target="_blank"
                 rel="noreferrer"
+                data-open-external="true"
                 className="mo-hover inline-flex h-9 w-9 items-center justify-center rounded-xl border"
                 style={{
                   backgroundColor: 'var(--mo-bg-canvas)',
