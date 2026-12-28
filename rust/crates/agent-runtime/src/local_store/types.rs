@@ -237,14 +237,57 @@ pub struct LocalMemory {
     pub updated_at: i64,
 }
 
+fn default_goal_status() -> String {
+    "active".to_string()
+}
+
+fn default_no_progress_limit() -> Option<u32> {
+    Some(3)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalGoal {
     pub id: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub title: String,
+    #[serde(default)]
+    pub objective: String,
+    #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub acceptance_criteria: Option<String>,
+    #[serde(default = "default_goal_status")]
     pub status: String,
+    #[serde(default)]
     pub progress_pct: i32,
+    #[serde(default)]
+    pub max_turns: Option<u32>,
+    #[serde(default)]
+    pub budget_tokens: Option<u64>,
+    #[serde(default = "default_no_progress_limit")]
+    pub no_progress_limit: Option<u32>,
+    #[serde(default)]
+    pub turns_used: u32,
+    #[serde(default)]
+    pub tokens_used: u64,
+    #[serde(default)]
+    pub no_progress_streak: u32,
+    #[serde(default)]
+    pub last_reason: Option<String>,
+    #[serde(default)]
+    pub waiting_since: Option<i64>,
+    #[serde(default)]
+    pub usage_reset_at: Option<i64>,
+    #[serde(default)]
+    pub network_first_failed_at: Option<i64>,
+    #[serde(default)]
+    pub network_online_attempts: u32,
+    #[serde(default)]
+    pub check_interval_ms: Option<u64>,
+    #[serde(default)]
+    pub started_at: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -774,16 +817,80 @@ pub struct UpsertLocalMemoryReq {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+fn deserialize_nullable_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::deserialize(deserializer)?))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpsertLocalGoalReq {
-    pub title: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub objective: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub acceptance_criteria: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
     pub progress_pct: Option<i32>,
+    #[serde(default)]
+    pub max_turns: Option<u32>,
+    #[serde(default)]
+    pub budget_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub no_progress_limit: Option<Option<u32>>,
+    #[serde(default)]
+    pub check_interval_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchLocalGoalReq {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub objective: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub description: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub acceptance_criteria: Option<Option<String>>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub progress_pct: Option<i32>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub max_turns: Option<Option<u32>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub budget_tokens: Option<Option<u64>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub no_progress_limit: Option<Option<u32>>,
+    #[serde(default)]
+    pub turns_used: Option<u32>,
+    #[serde(default)]
+    pub tokens_used: Option<u64>,
+    #[serde(default)]
+    pub no_progress_streak: Option<u32>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub last_reason: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub waiting_since: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub usage_reset_at: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub network_first_failed_at: Option<Option<i64>>,
+    #[serde(default)]
+    pub network_online_attempts: Option<u32>,
+    #[serde(default, deserialize_with = "deserialize_nullable_option")]
+    pub check_interval_ms: Option<Option<u64>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

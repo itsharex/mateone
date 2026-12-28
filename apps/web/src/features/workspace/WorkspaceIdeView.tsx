@@ -58,6 +58,10 @@ import { useWorkspaceArena } from './useWorkspaceArena';
 import { useWorkspacePaletteActions } from './useWorkspacePaletteActions';
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts';
 import { resolveFailoverRetryTarget } from './quotaFailover';
+import { GoalDialog } from './GoalDialog';
+import { GoalIndicator } from './GoalIndicator';
+import { parseGoalSlashCommand } from './goalProtocol';
+import { useSessionGoal } from './useSessionGoal';
 import {
   buildModelSourceOptions,
   reconcileLocalModelSelectionPure,
@@ -270,7 +274,7 @@ export function WorkspaceIdeView({
     streaming,
     triggerActiveRef,
     onToggleInspector: () => setInspectorOpen((v) => !v),
-    onStopStream: () => { stopSessionStream(selectedId, (tid) => void cancelLocalCliTurn(tid)); arenaAbortRef.current?.abort(); },
+    onStopStream: () => { sessionGoal.onUserStop(); stopSessionStream(selectedId, (tid) => void cancelLocalCliTurn(tid)); arenaAbortRef.current?.abort(); },
   });
 
   // Right Inspector state
@@ -431,8 +435,10 @@ export function WorkspaceIdeView({
     return apiRequest<SessionDetailView>(`/api/v1/sessions/${id}`);
   }, []);
 
+  const lastAppliedDetailRef = useRef<SessionDetailView | null>(null);
   const applySessionDetail = useCallback((d: SessionDetailView, opts?: { syncWorkspace?: boolean }) => {
     if (!selectedIdRef.current || d.session.session.id !== selectedIdRef.current) return;
+    lastAppliedDetailRef.current = d;
     setDetail(d);
     setActiveHarness(d.session.session.harnessKind);
     const cwd = opts?.syncWorkspace ? d.session.session.workingDir?.trim() : '';
@@ -722,6 +728,26 @@ export function WorkspaceIdeView({
     onSelectSession: selectSession,
   });
   const sendStreamRef = useRef<((p?: string, c?: AttachedContextChip[], o?: Record<string, unknown>) => void) | null>(null);
+  const sessionGoal = useSessionGoal({
+    selectedId,
+    activeHarness,
+    workspaceRoot,
+    onEnsureSessionSelected: (sid, created) => {
+      selectedIdRef.current = sid;
+      skipNextDetailLoadRef.current = true;
+      setSelectedId(sid);
+      if (created) setDetail({ session: created, messages: [] });
+      onSessionChange?.(sid);
+      onSessionsMutated?.();
+    },
+    onDispatchGoalTurn: (prompt, sid) => {
+      void sendStreamRef.current?.(prompt, [], {
+        goalOrigin: 'goal',
+        sessionIdOverride: sid,
+        trustBypass: true,
+      });
+    },
+  });
   const trustGate = useWorkspaceTrustGate({
     workspaceRoot,
     cliPermissionMode,
@@ -742,6 +768,7 @@ export function WorkspaceIdeView({
       failoverAttempted?: boolean;
       sessionIdOverride?: string | null; permissionOverride?: WorkspacePermissionMode;
       credentialModeOverride?: 'native' | 'bridge'; trustBypass?: boolean;
+      goalOrigin?: 'goal' | 'user';
     },
   ) => {
     const rawInput = promptOverride ?? draft; const rawUserText = rawInput.trim();
@@ -773,7 +800,19 @@ export function WorkspaceIdeView({
     }
 
     if (/^\/clear(?:\s+context)?$/i.test(rawUserText)) { handleContextResetCommand(effectiveSelectedId, detail?.messages ?? []); return; }
-    const canTrySetup = activeChips.length === 0 && (!activeQuote || rawUserText.startsWith('/') || rawUserText.startsWith('>'));
+    if (options?.goalOrigin !== 'goal') {
+      const goalCmd = parseGoalSlashCommand(rawUserText);
+      if (goalCmd) {
+        if (goalCmd.action === 'open-dialog') { sessionGoal.openCreateDialog(); return; }
+        if (goalCmd.action === 'set') { void sessionGoal.startGoal(goalCmd.objective); return; }
+        if (goalCmd.action === 'clear') { void sessionGoal.clearGoal(); return; }
+        if (goalCmd.action === 'pause') { void sessionGoal.pauseGoal(); return; }
+        if (goalCmd.action === 'resume') { void sessionGoal.resumeGoal(); return; }
+      } else {
+        sessionGoal.cancelContinuationTimer();
+      }
+    }
+    const canTrySetup = options?.goalOrigin !== 'goal' && activeChips.length === 0 && (!activeQuote || rawUserText.startsWith('/') || rawUserText.startsWith('>'));
     if (canTrySetup && (await tryStartConversationalSetup(rawInput, activeQuote))) {
       return;
     }
@@ -791,7 +830,12 @@ export function WorkspaceIdeView({
     let turnCompleted = false;
     let turnFailed = false;
     let turnErrorMsg: string | undefined;
+    let turnSawToolUse = false;
     let didAutoFailover = false;
+    const onTurnToolCall = (tc: Parameters<typeof handle.upsertTool>[0]) => {
+      turnSawToolUse = true;
+      handle.upsertTool(tc);
+    };
     const resolvedPriorMessages = options?.priorMessagesOverride ?? detail?.messages ?? [];
 
     try {
@@ -969,7 +1013,7 @@ export function WorkspaceIdeView({
             effCredentialMode: options?.credentialModeOverride ?? resolveEffectiveCliCredentialMode(activeCliKind), pref: cliPrefsMap[activeCliKind], signal: handle.abortController.signal,
             externalCliSessionRef, activeCliTurnIdRef: handle.activeCliTurnIdRef, cliThinkingRef: handle.cliThinkingRef,
             onThinking: handle.appendThinking,
-            onToolCall: handle.upsertTool,
+            onToolCall: onTurnToolCall,
             onToolResult: handle.completeTool,
             onPermissionRequest: guardActiveView(eng.handlePermissionRequest),
             onPermissionResolved: guardActiveView(eng.handlePermissionResolved),
@@ -1001,7 +1045,7 @@ export function WorkspaceIdeView({
           companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence,
           permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
           signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
-          onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
+          onThinking: handle.appendThinking, onToolCall: onTurnToolCall, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
@@ -1024,7 +1068,7 @@ export function WorkspaceIdeView({
           companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence,
           permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
           signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
-          onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
+          onThinking: handle.appendThinking, onToolCall: onTurnToolCall, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
@@ -1052,7 +1096,7 @@ export function WorkspaceIdeView({
         signal: handle.abortController.signal,
         cliThinkingRef: handle.cliThinkingRef,
         onThinking: handle.appendThinking,
-        onToolCall: handle.upsertTool,
+        onToolCall: onTurnToolCall,
         onToolResult: handle.completeTool,
         onDelta: handle.appendDelta,
         skipUserPersistence: effectiveSkipUserPersistence,
@@ -1093,6 +1137,35 @@ export function WorkspaceIdeView({
       }
       if (turnCompleted || turnFailed) {
         notifyTurnOutcome({ sessionId: activeTargetSessionId, title: sessionTitle, outcome: turnCompleted ? 'completed' : 'error', errorMessage: turnFailed ? turnErrorMsg : undefined });
+      }
+      if (activeTargetSessionId) {
+        const applied = lastAppliedDetailRef.current;
+        const lastAssistant =
+          applied && applied.session.session.id === activeTargetSessionId
+            ? [...applied.messages].reverse().find((m) => m.role === 'assistant')
+            : undefined;
+        let tokensThisTurn = 0;
+        if (lastAssistant?.usageJson) {
+          try {
+            const parsed = JSON.parse(lastAssistant.usageJson) as {
+              inputTokens?: number;
+              outputTokens?: number;
+            };
+            tokensThisTurn = (Number(parsed.inputTokens) || 0) + (Number(parsed.outputTokens) || 0);
+          } catch {
+            // ignore malformed usage json
+          }
+        }
+        void sessionGoal.onTurnFinished({
+          sessionId: activeTargetSessionId,
+          origin: options?.goalOrigin === 'goal' ? 'goal' : 'user',
+          assistantText: lastAssistant?.contentText ?? '',
+          sawToolUse: turnSawToolUse,
+          tokensThisTurn,
+          errored: turnFailed,
+          errorMessage: turnErrorMsg,
+          aborted: handle.abortController.signal.aborted,
+        });
       }
     }
   };
@@ -1283,10 +1356,20 @@ export function WorkspaceIdeView({
       onWorkspaceRootChange={setWorkspaceRoot}
       streaming={streaming}
       onStopStream={() => {
+        sessionGoal.onUserStop();
         stopSessionStream(selectedId, (tid) => void cancelLocalCliTurn(tid));
         arenaAbortRef.current?.abort();
       }}
       onQueueWhileStreaming={handleQueueWhileStreaming}
+      goalBannerNode={
+        <GoalIndicator
+          goal={sessionGoal.goal}
+          onEdit={sessionGoal.openEditDialog}
+          onPause={() => void sessionGoal.pauseGoal()}
+          onResume={() => void sessionGoal.resumeGoal()}
+          onClear={() => void sessionGoal.clearGoal()}
+        />
+      }
       queueBannerNode={
         <PendingQueuePanel
           queue={turnQueue.queue}
@@ -1527,6 +1610,20 @@ export function WorkspaceIdeView({
         />
       )}
       <WorkspaceTrustModal {...trustGate.modalProps} />
+      <GoalDialog
+        open={sessionGoal.dialogOpen}
+        mode={sessionGoal.dialogMode}
+        initialObjective={sessionGoal.dialogInitialObjective}
+        editingGoal={sessionGoal.goal}
+        onClose={() => sessionGoal.setDialogOpen(false)}
+        onSubmit={async (obj, limits) => {
+          if (sessionGoal.dialogMode === 'edit') {
+            await sessionGoal.updateGoal(obj, limits);
+          } else {
+            await sessionGoal.startGoal(obj, limits);
+          }
+        }}
+      />
       <SessionHandoffModal
         open={handoffModalOpen} sessionId={selectedId} sessionTitle={sessionTitle} currentHarness={activeHarness} workingDir={workspaceRoot} messages={persistedMessages} cliHarnesses={cliHarnesses} cliPrefsMap={cliPrefsMap}
         onClose={() => setHandoffModalOpen(false)}

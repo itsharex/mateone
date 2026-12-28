@@ -972,9 +972,16 @@ async function dispatchLocalOfflineApiRequest(
 
   // ---- Goals ----
   if (path === '/api/v1/goals' && method === 'GET') {
+    const sid = url.searchParams.get('sessionId')?.trim() || '';
+    const runtimePath = sid
+      ? `/v1/local-store/goals?sessionId=${encodeURIComponent(sid)}`
+      : '/v1/local-store/goals';
     return (await withRuntimeOrBrowserFallback<unknown>(
-      () => runtimeStoreFetch('/v1/local-store/goals'),
-      () => readBrowserFallback().goals,
+      () => runtimeStoreFetch(runtimePath),
+      () => {
+        const list = readBrowserFallback().goals;
+        return sid ? list.filter((g) => g.sessionId === sid) : list;
+      },
     )) as unknown;
   }
   if (path === '/api/v1/goals' && method === 'POST') {
@@ -987,12 +994,45 @@ async function dispatchLocalOfflineApiRequest(
       () => {
         const db = readBrowserFallback();
         const now = Date.now();
+        const objective = String(body.objective || body.title || 'Goal').trim();
+        const title = String(body.title || objective.slice(0, 60)).trim();
+        const sessionId =
+          typeof body.sessionId === 'string' && body.sessionId.trim()
+            ? body.sessionId.trim()
+            : null;
+        if (sessionId) {
+          db.goals = db.goals.filter((g) => g.sessionId !== sessionId);
+        }
         const g: StoredGoalRecord = {
           id: `lgoal_${Math.random().toString(36).slice(2, 10)}`,
-          title: String(body.title || 'Goal'),
+          sessionId,
+          title,
+          objective,
           description: (body.description as string | undefined) || null,
+          acceptanceCriteria: (body.acceptanceCriteria as string | undefined) || null,
           status: String(body.status || 'active'),
           progressPct: Number(body.progressPct ?? 0),
+          maxTurns: typeof body.maxTurns === 'number' && body.maxTurns > 0 ? Math.floor(body.maxTurns) : null,
+          budgetTokens:
+            typeof body.budgetTokens === 'number' && body.budgetTokens > 0
+              ? Math.floor(body.budgetTokens)
+              : null,
+          noProgressLimit:
+            body.noProgressLimit === null
+              ? null
+              : typeof body.noProgressLimit === 'number' && body.noProgressLimit > 0
+                ? Math.floor(body.noProgressLimit)
+                : 3,
+          turnsUsed: 0,
+          tokensUsed: 0,
+          noProgressStreak: 0,
+          lastReason: null,
+          waitingSince: null,
+          usageResetAt: null,
+          networkFirstFailedAt: null,
+          networkOnlineAttempts: 0,
+          checkIntervalMs: typeof body.checkIntervalMs === 'number' ? body.checkIntervalMs : null,
+          startedAt: now,
           createdAt: now,
           updatedAt: now,
         };
@@ -1003,6 +1043,59 @@ async function dispatchLocalOfflineApiRequest(
     )) as unknown;
   }
   const goalIdMatch = path.match(/^\/api\/v1\/goals\/([^/]+)$/);
+  if (goalIdMatch && method === 'PATCH') {
+    const gid = decodeURIComponent(goalIdMatch[1]);
+    return (await withRuntimeOrBrowserFallback<unknown>(
+      () =>
+        runtimeStoreFetch(`/v1/local-store/goals/${encodeURIComponent(gid)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        }),
+      () => {
+        const db = readBrowserFallback();
+        const idx = db.goals.findIndex((g) => g.id === gid);
+        if (idx < 0) throw new Error('Goal not found');
+        const cur = db.goals[idx];
+        const nextObj = typeof body.objective === 'string' && body.objective.trim()
+          ? body.objective.trim()
+          : cur.objective;
+        const updated: StoredGoalRecord = {
+          ...cur,
+          ...(nextObj !== undefined ? { objective: nextObj } : {}),
+          ...(typeof body.title === 'string' && body.title.trim()
+            ? { title: body.title.trim() }
+            : typeof body.objective === 'string' && body.objective.trim()
+              ? { title: body.objective.trim().slice(0, 60) }
+              : {}),
+          ...(typeof body.status === 'string' && body.status.trim()
+            ? { status: body.status.trim() }
+            : {}),
+          ...(typeof body.progressPct === 'number'
+            ? { progressPct: Math.max(0, Math.min(100, body.progressPct)) }
+            : {}),
+          ...('maxTurns' in body ? { maxTurns: (body.maxTurns as number | null) ?? null } : {}),
+          ...('budgetTokens' in body ? { budgetTokens: (body.budgetTokens as number | null) ?? null } : {}),
+          ...('noProgressLimit' in body ? { noProgressLimit: (body.noProgressLimit as number | null) ?? null } : {}),
+          ...(typeof body.turnsUsed === 'number' ? { turnsUsed: body.turnsUsed } : {}),
+          ...(typeof body.tokensUsed === 'number' ? { tokensUsed: body.tokensUsed } : {}),
+          ...(typeof body.noProgressStreak === 'number' ? { noProgressStreak: body.noProgressStreak } : {}),
+          ...('lastReason' in body ? { lastReason: (body.lastReason as string | null) ?? null } : {}),
+          ...('waitingSince' in body ? { waitingSince: (body.waitingSince as number | null) ?? null } : {}),
+          ...('usageResetAt' in body ? { usageResetAt: (body.usageResetAt as number | null) ?? null } : {}),
+          ...('networkFirstFailedAt' in body
+            ? { networkFirstFailedAt: (body.networkFirstFailedAt as number | null) ?? null }
+            : {}),
+          ...(typeof body.networkOnlineAttempts === 'number'
+            ? { networkOnlineAttempts: body.networkOnlineAttempts }
+            : {}),
+          updatedAt: Date.now(),
+        };
+        db.goals[idx] = updated;
+        writeBrowserFallback(db);
+        return updated;
+      },
+    )) as unknown;
+  }
   if (goalIdMatch && method === 'DELETE') {
     const gid = decodeURIComponent(goalIdMatch[1]);
     return (await withRuntimeOrBrowserFallback<unknown>(

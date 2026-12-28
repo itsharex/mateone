@@ -8,7 +8,7 @@ use axum::{
         sse::{KeepAlive, Sse},
         IntoResponse,
     },
-    routing::{delete, get, patch, post, put},
+    routing::{get, patch, post, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -31,10 +31,9 @@ use crate::im_gateway::{
 };
 use crate::local_store::{
     AppendLocalMessageReq, CreateLocalImBindingReq, CreateLocalSessionReq, HandoffLocalSessionReq,
-    LocalWorkspaceStore, PatchLocalImBindingReq, PatchLocalSessionReq, SnoozeLocalSessionReq,
-    ToggleLocalFavoriteReq, UpdateLocalAppearanceReq, UpdateLocalImDefaultsReq,
-    UpsertLocalBotReq, UpsertLocalGoalReq,
-    UpsertLocalProviderReq,
+    LocalWorkspaceStore, PatchLocalGoalReq, PatchLocalImBindingReq, PatchLocalSessionReq,
+    SnoozeLocalSessionReq, ToggleLocalFavoriteReq, UpdateLocalAppearanceReq,
+    UpdateLocalImDefaultsReq, UpsertLocalBotReq, UpsertLocalGoalReq, UpsertLocalProviderReq,
 };
 use crate::policy::{SandboxPolicyEngine, ToolPolicyRule};
 use crate::project_context::ProjectContextStore;
@@ -413,7 +412,10 @@ pub fn build_router(state: RuntimeAppState) -> Router {
             "/v1/local-store/goals",
             get(local_store_list_goals).post(local_store_create_goal),
         )
-        .route("/v1/local-store/goals/{id}", delete(local_store_delete_goal))
+        .route(
+            "/v1/local-store/goals/{id}",
+            patch(local_store_patch_goal).delete(local_store_delete_goal),
+        )
         .route("/v1/local-store/im/platforms", get(local_store_im_platforms))
         .route(
             "/v1/local-store/im/defaults",
@@ -1399,8 +1401,18 @@ async fn local_store_remove_favorite(
     }
 }
 
-async fn local_store_list_goals(State(state): State<RuntimeAppState>) -> impl IntoResponse {
-    Json(state.local_store.list_goals())
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoalsListQuery {
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+async fn local_store_list_goals(
+    State(state): State<RuntimeAppState>,
+    Query(q): Query<GoalsListQuery>,
+) -> impl IntoResponse {
+    Json(state.local_store.list_goals_filtered(q.session_id.as_deref()))
 }
 
 async fn local_store_create_goal(
@@ -1408,7 +1420,28 @@ async fn local_store_create_goal(
     Json(req): Json<UpsertLocalGoalReq>,
 ) -> impl IntoResponse {
     match state.local_store.create_goal(req) {
-        Ok(g) => (StatusCode::CREATED, Json(serde_json::to_value(g).unwrap())),
+        Ok(g) => match serde_json::to_value(g) {
+            Ok(val) => (StatusCode::CREATED, Json(val)),
+            Err(e) => store_err(e.to_string()),
+        },
+        Err(e) => store_err(e),
+    }
+}
+
+async fn local_store_patch_goal(
+    State(state): State<RuntimeAppState>,
+    Path(id): Path<String>,
+    Json(req): Json<PatchLocalGoalReq>,
+) -> impl IntoResponse {
+    match state.local_store.patch_goal(&id, req) {
+        Ok(Some(g)) => match serde_json::to_value(g) {
+            Ok(val) => (StatusCode::OK, Json(val)),
+            Err(e) => store_err(e.to_string()),
+        },
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Goal not found" })),
+        ),
         Err(e) => store_err(e),
     }
 }

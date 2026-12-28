@@ -739,29 +739,158 @@ impl LocalWorkspaceStore {
 
     // ---- Goals ----
     pub fn list_goals(&self) -> Vec<LocalGoal> {
-        let mut list = self.data.read().goals.clone();
+        self.list_goals_filtered(None)
+    }
+
+    pub fn list_goals_filtered(&self, session_id: Option<&str>) -> Vec<LocalGoal> {
+        let filter = session_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut list: Vec<LocalGoal> = self
+            .data
+            .read()
+            .goals
+            .iter()
+            .filter(|g| match filter {
+                Some(sid) => g.session_id.as_deref() == Some(sid),
+                None => true,
+            })
+            .cloned()
+            .collect();
         list.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
         list
     }
 
     pub fn create_goal(&self, req: UpsertLocalGoalReq) -> Result<LocalGoal, String> {
+        let raw_objective = req
+            .objective
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| req.title.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .ok_or_else(|| "objective or title is required".to_string())?
+            .to_string();
+        let title = req
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| raw_objective.chars().take(60).collect());
+        let session_id = req
+            .session_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let no_progress_limit = match req.no_progress_limit {
+            Some(explicit) => explicit.map(|v| v.max(1)),
+            None => Some(3),
+        };
         let mut guard = self.data.write();
         let now = Utc::now().timestamp_millis();
+        if let Some(ref sid) = session_id {
+            // Keep at most one active/live goal per session when starting a new goal
+            guard.goals.retain(|g| g.session_id.as_deref() != Some(sid.as_str()));
+        }
         let goal = LocalGoal {
             id: format!("lgoal_{}", Uuid::new_v4().simple()),
-            title: req.title.trim().to_string(),
+            session_id,
+            title,
+            objective: raw_objective,
             description: req.description,
+            acceptance_criteria: req.acceptance_criteria,
             status: req
                 .status
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| "active".to_string()),
             progress_pct: req.progress_pct.unwrap_or(0).clamp(0, 100),
+            max_turns: req.max_turns.map(|v| v.max(1)),
+            budget_tokens: req.budget_tokens.map(|v| v.max(1)),
+            no_progress_limit,
+            turns_used: 0,
+            tokens_used: 0,
+            no_progress_streak: 0,
+            last_reason: None,
+            waiting_since: None,
+            usage_reset_at: None,
+            network_first_failed_at: None,
+            network_online_attempts: 0,
+            check_interval_ms: req.check_interval_ms,
+            started_at: now,
             created_at: now,
             updated_at: now,
         };
         guard.goals.insert(0, goal.clone());
         self.persist_locked(&guard)?;
         Ok(goal)
+    }
+
+    pub fn patch_goal(&self, id: &str, req: PatchLocalGoalReq) -> Result<Option<LocalGoal>, String> {
+        let mut guard = self.data.write();
+        let Some(goal) = guard.goals.iter_mut().find(|g| g.id == id) else {
+            return Ok(None);
+        };
+        if let Some(objective) = req.objective.map(|s| s.trim().to_string()) {
+            if objective.is_empty() {
+                return Err("objective must not be empty".to_string());
+            }
+            goal.objective = objective.clone();
+            if req.title.is_none() {
+                goal.title = objective.chars().take(60).collect();
+            }
+        }
+        if let Some(title) = req.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            goal.title = title;
+        }
+        if let Some(desc) = req.description {
+            goal.description = desc;
+        }
+        if let Some(criteria) = req.acceptance_criteria {
+            goal.acceptance_criteria = criteria;
+        }
+        if let Some(status) = req.status.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            goal.status = status;
+        }
+        if let Some(pct) = req.progress_pct {
+            goal.progress_pct = pct.clamp(0, 100);
+        }
+        if let Some(max_turns) = req.max_turns {
+            goal.max_turns = max_turns.map(|v| v.max(1));
+        }
+        if let Some(budget_tokens) = req.budget_tokens {
+            goal.budget_tokens = budget_tokens.map(|v| v.max(1));
+        }
+        if let Some(no_progress_limit) = req.no_progress_limit {
+            goal.no_progress_limit = no_progress_limit.map(|v| v.max(1));
+        }
+        if let Some(turns_used) = req.turns_used {
+            goal.turns_used = turns_used;
+        }
+        if let Some(tokens_used) = req.tokens_used {
+            goal.tokens_used = tokens_used;
+        }
+        if let Some(no_progress_streak) = req.no_progress_streak {
+            goal.no_progress_streak = no_progress_streak;
+        }
+        if let Some(last_reason) = req.last_reason {
+            goal.last_reason = last_reason;
+        }
+        if let Some(waiting_since) = req.waiting_since {
+            goal.waiting_since = waiting_since;
+        }
+        if let Some(usage_reset_at) = req.usage_reset_at {
+            goal.usage_reset_at = usage_reset_at;
+        }
+        if let Some(network_first_failed_at) = req.network_first_failed_at {
+            goal.network_first_failed_at = network_first_failed_at;
+        }
+        if let Some(network_online_attempts) = req.network_online_attempts {
+            goal.network_online_attempts = network_online_attempts;
+        }
+        if let Some(check_interval_ms) = req.check_interval_ms {
+            goal.check_interval_ms = check_interval_ms;
+        }
+        goal.updated_at = Utc::now().timestamp_millis();
+        let updated = goal.clone();
+        self.persist_locked(&guard)?;
+        Ok(Some(updated))
     }
 
     pub fn delete_goal(&self, id: &str) -> Result<bool, String> {
@@ -1119,6 +1248,78 @@ mod tests {
         let cjk_hits = store.search_sessions("索引迁移", 10);
         assert_eq!(cjk_hits.len(), 1);
         assert!(cjk_hits[0].snippet.as_deref().unwrap_or("").contains("索引迁移"));
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn manages_session_scoped_goals_patch_nullable_limits_and_filter() {
+        let path = temp_store_path("goals");
+        let _ = fs::remove_file(&path);
+
+        let store = LocalWorkspaceStore::open_at(&path);
+        let g1 = store
+            .create_goal(UpsertLocalGoalReq {
+                session_id: Some("sess_alpha".into()),
+                objective: Some("Fix all failing unit tests and verify build passes".into()),
+                max_turns: Some(20),
+                budget_tokens: Some(500_000),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(g1.session_id.as_deref(), Some("sess_alpha"));
+        assert_eq!(g1.no_progress_limit, Some(3));
+        assert_eq!(g1.max_turns, Some(20));
+
+        // Another goal on a different session stays isolated
+        let _g2 = store
+            .create_goal(UpsertLocalGoalReq {
+                session_id: Some("sess_beta".into()),
+                objective: Some("Draft release notes".into()),
+                no_progress_limit: Some(None),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(store.list_goals_filtered(Some("sess_alpha")).len(), 1);
+        assert_eq!(store.list_goals_filtered(Some("sess_beta")).len(), 1);
+        assert_eq!(store.list_goals_filtered(Some("sess_beta"))[0].no_progress_limit, None);
+        assert_eq!(store.list_goals_filtered(None).len(), 2);
+
+        // Patch supports clearing nullable limit to None and updating counters
+        let patched = store
+            .patch_goal(
+                &g1.id,
+                PatchLocalGoalReq {
+                    max_turns: Some(None),
+                    turns_used: Some(4),
+                    tokens_used: Some(12_345),
+                    status: Some("blocked".into()),
+                    last_reason: Some(Some("waiting for API key".into())),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .expect("goal exists");
+        assert_eq!(patched.max_turns, None);
+        assert_eq!(patched.turns_used, 4);
+        assert_eq!(patched.tokens_used, 12_345);
+        assert_eq!(patched.status, "blocked");
+        assert_eq!(patched.last_reason.as_deref(), Some("waiting for API key"));
+
+        // Creating a new goal on sess_alpha replaces the previous one cleanly
+        let g3 = store
+            .create_goal(UpsertLocalGoalReq {
+                session_id: Some("sess_alpha".into()),
+                objective: Some("Ship v2".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let alpha_goals = store.list_goals_filtered(Some("sess_alpha"));
+        assert_eq!(alpha_goals.len(), 1);
+        assert_eq!(alpha_goals[0].id, g3.id);
+
+        assert!(store.delete_goal(&g3.id).unwrap());
+        assert!(store.list_goals_filtered(Some("sess_alpha")).is_empty());
 
         let _ = fs::remove_file(&path);
     }

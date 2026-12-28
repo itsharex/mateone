@@ -103,10 +103,26 @@ export interface StoredMemoryRecord {
 
 export interface StoredGoalRecord {
   id: string;
+  sessionId?: string | null;
   title: string;
+  objective?: string;
   description: string | null;
+  acceptanceCriteria?: string | null;
   status: string;
   progressPct: number;
+  maxTurns?: number | null;
+  budgetTokens?: number | null;
+  noProgressLimit?: number | null;
+  turnsUsed?: number;
+  tokensUsed?: number;
+  noProgressStreak?: number;
+  lastReason?: string | null;
+  waitingSince?: number | null;
+  usageResetAt?: number | null;
+  networkFirstFailedAt?: number | null;
+  networkOnlineAttempts?: number;
+  checkIntervalMs?: number | null;
+  startedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

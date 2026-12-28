@@ -64,6 +64,7 @@ import {
   isPreviewableHtmlSnippet,
   sanitizeMermaidNodeLabels,
 } from '../features/workspace/deliverableArtifacts';
+import { stripGoalVerdictBlock } from '../features/workspace/goalProtocol';
 
 const FencedCodeContext = createContext(false);
 
@@ -821,7 +822,12 @@ export const RichAnswerCard = memo(function RichAnswerCard({
 }) {
   const { thinkingBlocks, body } = useMemo(() => extractThinkingBlocks(content), [content]);
   const normalizedBody = useMemo(
-    () => (body ? normalizeInlineMarkdownHeadings(unwrapWholeMarkdownDocumentFence(body)) : ''),
+    () =>
+      body
+        ? stripGoalVerdictBlock(
+            normalizeInlineMarkdownHeadings(unwrapWholeMarkdownDocumentFence(body)),
+          )
+        : '',
     [body],
   );
   const streamedChunks = useMemo(

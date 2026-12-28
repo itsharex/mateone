@@ -170,6 +170,7 @@ export interface WorkspaceComposerProps {
   onStopStream?: () => void;
   onQueueWhileStreaming?: () => void;
   onSteerWhileStreaming?: () => void;
+  goalBannerNode?: ReactNode;
   queueBannerNode?: ReactNode;
   activeCliTurnIdRef: RefObject<string | null>;
   abortRef: RefObject<AbortController | null>;
@@ -239,6 +240,7 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
     onStopStream,
     onQueueWhileStreaming,
     onSteerWhileStreaming,
+    goalBannerNode,
     queueBannerNode,
     activeCliTurnIdRef,
     abortRef,
@@ -523,6 +525,7 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
       )}
 
       <ComposerProjectDriftBar draft={draft} workspaceRoot={workspaceRoot} onSwitchWorkspaceRoot={onWorkspaceRootChange} />
+      {goalBannerNode}
       {queueBannerNode}
 
       <div
