@@ -25,8 +25,24 @@ const PAIR_CODE_TTL_MS: i64 = 5 * 60 * 1000;
 const POWER_CHALLENGE_TTL_MS: i64 = 60 * 1000;
 const MAX_TRAFFIC_BUCKETS: usize = 1440; // 24 hours at 1-minute resolution
 const PEER_ONLINE_WINDOW_MS: i64 = 120 * 1000;
+const PEER_ACTIVITY_TTL_MS: i64 = 30 * 1000;
+const MAX_PRESENCE_EVENTS: usize = 60;
 const AUTH_RATE_WINDOW_MS: i64 = 60 * 1000;
 const AUTH_MAX_FAILURES_PER_WINDOW: usize = 10;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePresenceEvent {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub peer_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    pub at_ms: i64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,13 +114,24 @@ pub struct PairedPeerView {
     pub online: bool,
     pub revoked: bool,
     pub ssh_key_installed: bool,
+    #[serde(default = "default_activity")]
+    pub activity: String,
+    #[serde(default)]
+    pub activity_at_ms: i64,
+}
+
+fn default_activity() -> String {
+    "idle".to_string()
+}
+
+fn is_peer_effectively_online(revoked: bool, online_flag: bool, last_seen_at_ms: i64, now_ms: i64) -> bool {
+    !revoked && online_flag && now_ms.saturating_sub(last_seen_at_ms) <= PEER_ONLINE_WINDOW_MS
 }
 
 impl From<&PairedPeerRecord> for PairedPeerView {
     fn from(r: &PairedPeerRecord) -> Self {
         let now = Utc::now().timestamp_millis();
-        let is_online = !r.revoked
-            && (r.online || now.saturating_sub(r.last_seen_at_ms) <= PEER_ONLINE_WINDOW_MS);
+        let is_online = is_peer_effectively_online(r.revoked, r.online, r.last_seen_at_ms, now);
         Self {
             peer_id: r.peer_id.clone(),
             device_name: r.device_name.clone(),
@@ -116,6 +143,8 @@ impl From<&PairedPeerRecord> for PairedPeerView {
             online: is_online,
             revoked: r.revoked,
             ssh_key_installed: r.ssh_key_installed,
+            activity: default_activity(),
+            activity_at_ms: 0,
         }
     }
 }
@@ -421,7 +450,7 @@ impl AuthRateLimiter {
 #[derive(Clone)]
 struct PeerHotEntry {
     peer_id: String,
-    device_name: String,
+    device_name: Arc<RwLock<String>>,
     platform: String,
     remote_ip: String,
     created_at_ms: i64,
@@ -429,13 +458,15 @@ struct PeerHotEntry {
     online: Arc<AtomicBool>,
     transport: Arc<RwLock<String>>,
     ssh_key_installed: Arc<AtomicBool>,
+    activity: Arc<RwLock<String>>,
+    activity_at_ms: Arc<AtomicI64>,
 }
 
 impl PeerHotEntry {
     fn from_record(r: &PairedPeerRecord) -> Self {
         Self {
             peer_id: r.peer_id.clone(),
-            device_name: r.device_name.clone(),
+            device_name: Arc::new(RwLock::new(r.device_name.clone())),
             platform: r.platform.clone(),
             remote_ip: r.remote_ip.clone(),
             created_at_ms: r.created_at_ms,
@@ -443,17 +474,37 @@ impl PeerHotEntry {
             online: Arc::new(AtomicBool::new(r.online)),
             transport: Arc::new(RwLock::new(r.transport.clone())),
             ssh_key_installed: Arc::new(AtomicBool::new(r.ssh_key_installed)),
+            activity: Arc::new(RwLock::new(default_activity())),
+            activity_at_ms: Arc::new(AtomicI64::new(0)),
+        }
+    }
+
+    fn effective_activity(&self, now: i64) -> (String, i64) {
+        let at = self.activity_at_ms.load(Ordering::Relaxed);
+        if at > 0 && now.saturating_sub(at) <= PEER_ACTIVITY_TTL_MS {
+            (self.activity.read().clone(), at)
+        } else {
+            (default_activity(), at)
         }
     }
 
     fn to_view(&self) -> PairedPeerView {
         let now = Utc::now().timestamp_millis();
         let last_seen = self.last_seen_at_ms.load(Ordering::Relaxed);
-        let online = self.online.load(Ordering::Relaxed)
-            || now.saturating_sub(last_seen) <= PEER_ONLINE_WINDOW_MS;
+        let online = is_peer_effectively_online(
+            false,
+            self.online.load(Ordering::Relaxed),
+            last_seen,
+            now,
+        );
+        let (activity, activity_at_ms) = if online {
+            self.effective_activity(now)
+        } else {
+            (default_activity(), self.activity_at_ms.load(Ordering::Relaxed))
+        };
         PairedPeerView {
             peer_id: self.peer_id.clone(),
-            device_name: self.device_name.clone(),
+            device_name: self.device_name.read().clone(),
             platform: self.platform.clone(),
             remote_ip: self.remote_ip.clone(),
             transport: self.transport.read().clone(),
@@ -462,6 +513,8 @@ impl PeerHotEntry {
             online,
             revoked: false,
             ssh_key_installed: self.ssh_key_installed.load(Ordering::Relaxed),
+            activity,
+            activity_at_ms,
         }
     }
 }
@@ -477,6 +530,7 @@ pub struct RemoteAccessManager {
     remote_terminal_atomic: AtomicBool,
     pair_code: Mutex<Option<PairingCodeRecord>>,
     challenges: Mutex<FxHashMap<String, PowerChallenge>>,
+    events: Mutex<VecDeque<RemotePresenceEvent>>,
     pub auth_limiter: Arc<AuthRateLimiter>,
     pub telemetry: Arc<TrafficTelemetry>,
     pub tunnel: Arc<TunnelSupervisor>,
@@ -507,6 +561,7 @@ impl RemoteAccessManager {
             remote_terminal_atomic: AtomicBool::new(rt),
             pair_code: Mutex::new(None),
             challenges: Mutex::new(FxHashMap::default()),
+            events: Mutex::new(VecDeque::with_capacity(MAX_PRESENCE_EVENTS)),
             auth_limiter: Arc::new(AuthRateLimiter::new()),
             telemetry: Arc::new(TrafficTelemetry::new()),
             tunnel: Arc::new(TunnelSupervisor::new()),
@@ -515,6 +570,53 @@ impl RemoteAccessManager {
             let _ = mgr.persist_locked(&mgr.state.read());
         }
         mgr
+    }
+
+    pub fn record_event(
+        &self,
+        kind: &str,
+        peer_id: Option<&str>,
+        device_name: Option<&str>,
+        detail: Option<&str>,
+    ) {
+        let mut guard = self.events.lock();
+        if guard.len() >= MAX_PRESENCE_EVENTS {
+            guard.pop_front();
+        }
+        guard.push_back(RemotePresenceEvent {
+            id: format!("evt_{}", &Uuid::new_v4().simple().to_string()[..10]),
+            kind: kind.to_string(),
+            peer_id: peer_id.map(str::to_string),
+            device_name: device_name.map(str::to_string),
+            detail: detail.map(str::to_string),
+            at_ms: Utc::now().timestamp_millis(),
+        });
+    }
+
+    pub fn recent_events(&self) -> Vec<RemotePresenceEvent> {
+        self.events.lock().iter().rev().cloned().collect()
+    }
+
+    pub fn mark_peer_activity(&self, peer_id: Option<&str>, activity: &str) {
+        let now = Utc::now().timestamp_millis();
+        let norm = match activity {
+            "viewing" | "executing" => activity,
+            _ => "idle",
+        };
+        let hot = self.hot_peers.read();
+        for entry in hot.values() {
+            let matches = match peer_id {
+                Some(pid) => entry.peer_id == pid,
+                None => entry.online.load(Ordering::Relaxed)
+                    && now.saturating_sub(entry.last_seen_at_ms.load(Ordering::Relaxed))
+                        <= PEER_ONLINE_WINDOW_MS,
+            };
+            if matches {
+                *entry.activity.write() = norm.to_string();
+                entry.activity_at_ms.store(now, Ordering::Relaxed);
+                entry.last_seen_at_ms.store(now, Ordering::Relaxed);
+            }
+        }
     }
 
     pub fn open_beside(db_path: &Path) -> Self {
@@ -766,6 +868,9 @@ impl RemoteAccessManager {
         };
         let hot_entry = PeerHotEntry::from_record(&record);
         let view = PairedPeerView::from(&record);
+        let ev_peer_id = view.peer_id.clone();
+        let ev_name = view.device_name.clone();
+        let ev_transport = view.transport.clone();
         let mut guard = self.state.write();
         guard.peers.push(record);
         if guard.peers.len() > 200 {
@@ -773,6 +878,8 @@ impl RemoteAccessManager {
         }
         self.hot_peers.write().insert(token_hash, hot_entry);
         self.persist_locked(&guard)?;
+        drop(guard);
+        self.record_event("paired", Some(&ev_peer_id), Some(&ev_name), Some(&ev_transport));
         Ok(ClaimAuthResult {
             session_token,
             peer: view,
@@ -800,6 +907,8 @@ impl RemoteAccessManager {
                     online: true,
                     revoked: false,
                     ssh_key_installed: false,
+                    activity: default_activity(),
+                    activity_at_ms: 0,
                 });
             }
         }
@@ -816,17 +925,117 @@ impl RemoteAccessManager {
 
     pub fn list_peers(&self) -> Vec<PairedPeerView> {
         self.reload_if_modified();
-        self.hot_peers
-            .read()
-            .values()
-            .map(PeerHotEntry::to_view)
-            .collect()
+        let hot = self.hot_peers.read();
+        let guard = self.state.read();
+        let mut out = Vec::with_capacity(guard.peers.len());
+        for rec in &guard.peers {
+            if !rec.revoked {
+                if let Some(live) = hot.get(&rec.token_hash) {
+                    out.push(live.to_view());
+                    continue;
+                }
+            }
+            out.push(PairedPeerView::from(rec));
+        }
+        out
+    }
+
+    pub fn disconnect_peer(&self, peer_id: &str) -> Result<Option<PairedPeerView>, String> {
+        self.reload_if_modified();
+        let mut guard = self.state.write();
+        let mut updated_view: Option<PairedPeerView> = None;
+        let mut ev_name: Option<String> = None;
+        for peer in &mut guard.peers {
+            if peer.peer_id == peer_id && !peer.revoked {
+                peer.online = false;
+                ev_name = Some(peer.device_name.clone());
+                if let Some(live) = self.hot_peers.read().get(&peer.token_hash) {
+                    live.online.store(false, Ordering::Relaxed);
+                    *live.activity.write() = default_activity();
+                    live.activity_at_ms.store(0, Ordering::Relaxed);
+                }
+                updated_view = Some(PairedPeerView::from(&*peer));
+                break;
+            }
+        }
+        if updated_view.is_some() {
+            self.persist_locked(&guard)?;
+        }
+        drop(guard);
+        if let Some(name) = ev_name {
+            self.record_event("disconnected", Some(peer_id), Some(&name), None);
+        }
+        Ok(updated_view)
+    }
+
+    pub fn rename_peer(&self, peer_id: &str, new_name: &str) -> Result<Option<PairedPeerView>, String> {
+        let trimmed: String = new_name.trim().chars().take(64).collect();
+        if trimmed.is_empty() {
+            return Err("DEVICE_NAME_REQUIRED".to_string());
+        }
+        self.reload_if_modified();
+        let mut guard = self.state.write();
+        let mut updated_view: Option<PairedPeerView> = None;
+        for peer in &mut guard.peers {
+            if peer.peer_id == peer_id {
+                peer.device_name = trimmed.clone();
+                if let Some(live) = self.hot_peers.read().get(&peer.token_hash) {
+                    *live.device_name.write() = trimmed.clone();
+                    updated_view = Some(live.to_view());
+                } else {
+                    updated_view = Some(PairedPeerView::from(&*peer));
+                }
+                break;
+            }
+        }
+        if updated_view.is_some() {
+            self.persist_locked(&guard)?;
+        }
+        drop(guard);
+        if updated_view.is_some() {
+            self.record_event("renamed", Some(peer_id), Some(&trimmed), None);
+        }
+        Ok(updated_view)
+    }
+
+    pub fn delete_peer(&self, peer_id: &str) -> Result<bool, String> {
+        self.reload_if_modified();
+        let mut guard = self.state.write();
+        let mut removed_ssh = false;
+        let mut removed_hash: Option<String> = None;
+        let mut removed_name: Option<String> = None;
+        guard.peers.retain(|p| {
+            if p.peer_id == peer_id {
+                removed_ssh = p.ssh_key_installed;
+                removed_hash = Some(p.token_hash.clone());
+                removed_name = Some(p.device_name.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let found = removed_hash.is_some();
+        if let Some(ref h) = removed_hash {
+            self.hot_peers.write().remove(h);
+            self.persist_locked(&guard)?;
+        }
+        drop(guard);
+        if removed_ssh {
+            if let Some(auth_keys) = default_authorized_keys_path() {
+                let _ = revoke_peer_ssh_key_in_file(&auth_keys, peer_id);
+            }
+        }
+        if found {
+            self.record_event("deleted", Some(peer_id), removed_name.as_deref(), None);
+        }
+        Ok(found)
     }
 
     pub fn revoke_peer(&self, peer_id: &str) -> Result<bool, String> {
         let mut guard = self.state.write();
         let mut removed_ssh = false;
         let mut removed_hash: Option<String> = None;
+        let mut revoked_name: Option<String> = None;
         for peer in &mut guard.peers {
             if peer.peer_id == peer_id {
                 peer.revoked = true;
@@ -834,6 +1043,7 @@ impl RemoteAccessManager {
                 removed_ssh = peer.ssh_key_installed;
                 peer.ssh_key_installed = false;
                 removed_hash = Some(peer.token_hash.clone());
+                revoked_name = Some(peer.device_name.clone());
                 break;
             }
         }
@@ -848,6 +1058,9 @@ impl RemoteAccessManager {
                 let _ = revoke_peer_ssh_key_in_file(&auth_keys, peer_id);
             }
         }
+        if found {
+            self.record_event("revoked", Some(peer_id), revoked_name.as_deref(), None);
+        }
         Ok(found)
     }
 
@@ -856,15 +1069,23 @@ impl RemoteAccessManager {
         self.hot_peers.write().remove(&hash);
         let mut guard = self.state.write();
         let mut found = false;
+        let mut revoked_id: Option<String> = None;
+        let mut revoked_name: Option<String> = None;
         for peer in &mut guard.peers {
             if !peer.revoked && peer.token_hash.as_bytes().ct_eq(hash.as_bytes()).into() {
                 peer.revoked = true;
                 peer.online = false;
                 found = true;
+                revoked_id = Some(peer.peer_id.clone());
+                revoked_name = Some(peer.device_name.clone());
             }
         }
         if found {
             let _ = self.persist_locked(&guard);
+        }
+        drop(guard);
+        if found {
+            self.record_event("revoked", revoked_id.as_deref(), revoked_name.as_deref(), None);
         }
         found
     }
@@ -873,6 +1094,8 @@ impl RemoteAccessManager {
         let hot = self.hot_peers.read();
         for entry in hot.values() {
             entry.online.store(false, Ordering::Relaxed);
+            *entry.activity.write() = default_activity();
+            entry.activity_at_ms.store(0, Ordering::Relaxed);
         }
         drop(hot);
         let mut guard = self.state.write();
@@ -884,7 +1107,24 @@ impl RemoteAccessManager {
             }
         }
         let _ = self.persist_locked(&guard);
+        drop(guard);
+        if count > 0 {
+            self.record_event("disconnected", None, None, Some(&format!("{count} peer(s)")));
+        }
         count
+    }
+
+    #[cfg(test)]
+    fn force_peer_last_seen_for_test(&self, peer_id: &str, last_seen_ms: i64) {
+        let mut guard = self.state.write();
+        for peer in &mut guard.peers {
+            if peer.peer_id == peer_id {
+                peer.last_seen_at_ms = last_seen_ms;
+                if let Some(live) = self.hot_peers.read().get(&peer.token_hash) {
+                    live.last_seen_at_ms.store(last_seen_ms, Ordering::Relaxed);
+                }
+            }
+        }
     }
 
     pub fn mark_peer_ssh_key_installed(&self, peer_id: &str, installed: bool) -> Result<(), String> {
@@ -1112,6 +1352,66 @@ mod tests {
         let txt_after = std::fs::read_to_string(&ak).unwrap();
         assert!(txt_after.is_empty());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn peer_online_ttl_expires_and_lifecycle_events_are_recorded() {
+        let dir = temp_dir("lifecycle");
+        let mgr = RemoteAccessManager::open_at(dir.join("remote-access.json"));
+        let code = mgr.issue_fresh_pair_code();
+        let claimed = mgr
+            .claim_auth(Some(&code.code), None, "Laptop-A", "macos", "10.0.0.2", "lan")
+            .unwrap();
+        let pid = claimed.peer.peer_id.clone();
+
+        // Newly paired peer is online with idle activity
+        let p0 = mgr.list_peers().into_iter().find(|p| p.peer_id == pid).unwrap();
+        assert!(p0.online);
+        assert_eq!(p0.activity, "idle");
+
+        // Mark viewing activity
+        mgr.mark_peer_activity(Some(&pid), "viewing");
+        let p1 = mgr.list_peers().into_iter().find(|p| p.peer_id == pid).unwrap();
+        assert_eq!(p1.activity, "viewing");
+
+        // Simulate stale heartbeat -> MUST report offline (fixes old `||` bug)
+        let stale_ts = Utc::now().timestamp_millis() - PEER_ONLINE_WINDOW_MS - 5_000;
+        mgr.force_peer_last_seen_for_test(&pid, stale_ts);
+        let p2 = mgr.list_peers().into_iter().find(|p| p.peer_id == pid).unwrap();
+        assert!(!p2.online);
+        assert_eq!(p2.activity, "idle");
+
+        // Rename peer
+        let renamed = mgr.rename_peer(&pid, "Renamed-Mac").unwrap().unwrap();
+        assert_eq!(renamed.device_name, "Renamed-Mac");
+        assert!(mgr.rename_peer(&pid, "   ").is_err());
+
+        // Disconnect marks offline without revoking session token
+        assert!(mgr.verify_session_or_token(&claimed.session_token, "lan").is_some());
+        let disc = mgr.disconnect_peer(&pid).unwrap().unwrap();
+        assert!(!disc.online);
+        assert!(!disc.revoked);
+
+        // Revoke keeps peer visible in list_peers() with revoked=true, online=false
+        assert!(mgr.revoke_peer(&pid).unwrap());
+        let revoked_list = mgr.list_peers();
+        assert_eq!(revoked_list.len(), 1);
+        assert!(revoked_list[0].revoked);
+        assert!(!revoked_list[0].online);
+        assert!(mgr.verify_session_or_token(&claimed.session_token, "lan").is_none());
+
+        // Delete removes permanently
+        assert!(mgr.delete_peer(&pid).unwrap());
+        assert!(mgr.list_peers().is_empty());
+
+        // Events ring buffer records full lifecycle in reverse chronological order
+        let kinds: Vec<String> = mgr.recent_events().into_iter().map(|e| e.kind).collect();
+        assert!(kinds.contains(&"paired".to_string()));
+        assert!(kinds.contains(&"renamed".to_string()));
+        assert!(kinds.contains(&"disconnected".to_string()));
+        assert!(kinds.contains(&"revoked".to_string()));
+        assert!(kinds.contains(&"deleted".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

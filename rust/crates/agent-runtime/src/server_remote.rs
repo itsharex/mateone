@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{
@@ -9,13 +11,14 @@ use axum::{
     },
     http::StatusCode,
     response::IntoResponse,
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
     Json, Router,
 };
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::broadcast;
 
@@ -24,7 +27,7 @@ use crate::remote_access::{
     install_unattended_in_dir, probe_local_hardware_cached, revoke_peer_ssh_key_in_file,
     send_wol_magic_packet, unattended_status_in_dir, uninstall_unattended_in_dir, user_home_dir,
     LocalHardwareInfo, PairedPeerView, PairingCodeRecord, RemoteAccessConfig,
-    RemoteAccessManager, RemoteConfigPatch, TrafficSummaryRow, TunnelStatus,
+    RemoteAccessManager, RemoteConfigPatch, RemotePresenceEvent, TrafficSummaryRow, TunnelStatus,
     UnattendedStartupStatus,
 };
 use crate::remote_gateway::{GatewayStatus, RemoteGatewayManager};
@@ -34,6 +37,22 @@ pub struct RemoteAccessRuntime {
     pub access: Arc<RemoteAccessManager>,
     pub gateway: Arc<RemoteGatewayManager>,
     term_kill_tx: broadcast::Sender<()>,
+    active_terminal_count: Arc<AtomicUsize>,
+}
+
+struct ActiveTerminalGuard(Arc<AtomicUsize>);
+
+impl ActiveTerminalGuard {
+    fn acquire(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(counter))
+    }
+}
+
+impl Drop for ActiveTerminalGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl RemoteAccessRuntime {
@@ -45,6 +64,7 @@ impl RemoteAccessRuntime {
             access,
             gateway,
             term_kill_tx,
+            active_terminal_count: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -54,6 +74,10 @@ impl RemoteAccessRuntime {
 
     pub fn subscribe_terminal_kill(&self) -> broadcast::Receiver<()> {
         self.term_kill_tx.subscribe()
+    }
+
+    pub fn active_terminal_count(&self) -> usize {
+        self.active_terminal_count.load(Ordering::Relaxed)
     }
 }
 
@@ -69,6 +93,8 @@ struct RemoteOverviewResponse {
     peers: Vec<PairedPeerView>,
     traffic: Vec<TrafficSummaryRow>,
     access_urls: AccessUrlsView,
+    active_terminal_count: usize,
+    recent_events: Vec<RemotePresenceEvent>,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,6 +183,12 @@ struct WolBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct RenamePeerBody {
+    device_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AuthorizeKeyBody {
     peer_id: String,
     public_key: String,
@@ -165,11 +197,15 @@ struct AuthorizeKeyBody {
 pub fn remote_routes() -> Router<RuntimeAppState> {
     Router::new()
         .route("/v1/remote/overview", get(get_overview))
+        .route("/v1/remote/events", get(get_events))
+        .route("/v1/remote/probe", get(get_probe))
         .route("/v1/remote/config", put(update_config))
         .route("/v1/remote/gateway/start", post(start_gateway))
         .route("/v1/remote/gateway/stop", post(stop_gateway))
         .route("/v1/remote/pair-code", post(issue_pair_code))
         .route("/v1/remote/token/rotate", post(rotate_token))
+        .route("/v1/remote/peers/{peer_id}", patch(rename_peer).delete(delete_peer))
+        .route("/v1/remote/peers/{peer_id}/disconnect", post(disconnect_peer))
         .route("/v1/remote/peers/{peer_id}/revoke", post(revoke_peer))
         .route("/v1/remote/disconnect-all", post(disconnect_all))
         .route("/v1/remote/unattended", post(set_unattended))
@@ -214,6 +250,8 @@ async fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
         .map(|ip| format!("http://{ip}:{active_port}"));
     let tunnel_url = tunnel.public_url.clone();
     let custom_public_url = config.custom_public_url.clone();
+    let active_terminal_count = state.remote_access.active_terminal_count();
+    let recent_events = state.remote_access.access.recent_events();
     RemoteOverviewResponse {
         config,
         hardware,
@@ -229,6 +267,8 @@ async fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
             tunnel_url,
             custom_public_url,
         },
+        active_terminal_count,
+        recent_events,
     }
 }
 
@@ -290,6 +330,47 @@ async fn get_overview(State(state): State<RuntimeAppState>) -> impl IntoResponse
     Json(build_overview(&state).await)
 }
 
+async fn get_events(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    Json(json!({ "events": state.remote_access.access.recent_events() }))
+}
+
+async fn get_probe(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+    let cfg = state.remote_access.access.config();
+    let gw = state.remote_access.gateway.status(cfg.gateway_port);
+    let gateway_rtt_ms: Option<u64> = if gw.running {
+        let start = Instant::now();
+        let addr = format!("127.0.0.1:{}", gw.port);
+        match tokio::time::timeout(Duration::from_millis(800), TcpStream::connect(&addr)).await {
+            Ok(Ok(_)) => Some(start.elapsed().as_millis().max(1) as u64),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let (relay_reachable, relay_rtt_ms): (bool, Option<u64>) = if let Some(relay) = cfg.relay_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let url = format!("{}/health", relay.trim_end_matches('/'));
+        let start = Instant::now();
+        match tokio::time::timeout(Duration::from_secs(2), state.http.get(&url).send()).await {
+            Ok(Ok(resp)) => (
+                resp.status().is_success() || resp.status().as_u16() == 404,
+                Some(start.elapsed().as_millis().max(1) as u64),
+            ),
+            _ => (false, None),
+        }
+    } else {
+        (false, None)
+    };
+
+    Json(json!({
+        "gatewayRttMs": gateway_rtt_ms,
+        "relayReachable": relay_reachable,
+        "relayRttMs": relay_rtt_ms,
+        "activeTerminalCount": state.remote_access.active_terminal_count(),
+        "probedAtMs": chrono::Utc::now().timestamp_millis(),
+    }))
+}
+
 async fn update_config(
     State(state): State<RuntimeAppState>,
     Json(body): Json<UpdateConfigBody>,
@@ -343,7 +424,13 @@ async fn start_gateway(
         .start(Arc::clone(&state.remote_access.access), state.clone(), &bind_host, port)
         .await
     {
-        Ok(_gw) => Json(build_overview(&state).await).into_response(),
+        Ok(_gw) => {
+            state
+                .remote_access
+                .access
+                .record_event("gateway_started", None, None, Some(&format!("{bind_host}:{port}")));
+            Json(build_overview(&state).await).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
     }
 }
@@ -353,6 +440,10 @@ async fn stop_gateway(State(state): State<RuntimeAppState>) -> impl IntoResponse
     state.remote_access.access.tunnel.stop();
     let _ = state.remote_access.access.set_gateway_enabled(false);
     state.remote_access.kill_all_terminals();
+    state
+        .remote_access
+        .access
+        .record_event("gateway_stopped", None, None, None);
     Json(build_overview(&state).await)
 }
 
@@ -367,12 +458,70 @@ async fn rotate_token(State(state): State<RuntimeAppState>) -> impl IntoResponse
     }
 }
 
+async fn disconnect_peer(
+    State(state): State<RuntimeAppState>,
+    AxumPath(peer_id): AxumPath<String>,
+) -> impl IntoResponse {
+    match state.remote_access.access.disconnect_peer(&peer_id) {
+        Ok(Some(peer)) => {
+            state.remote_access.kill_all_terminals();
+            Json(json!({ "disconnected": true, "peer": peer })).into_response()
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "PEER_NOT_FOUND" })),
+        )
+            .into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn rename_peer(
+    State(state): State<RuntimeAppState>,
+    AxumPath(peer_id): AxumPath<String>,
+    Json(body): Json<RenamePeerBody>,
+) -> impl IntoResponse {
+    match state
+        .remote_access
+        .access
+        .rename_peer(&peer_id, &body.device_name)
+    {
+        Ok(Some(peer)) => Json(json!({ "peer": peer })).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "PEER_NOT_FOUND" })),
+        )
+            .into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn delete_peer(
+    State(state): State<RuntimeAppState>,
+    AxumPath(peer_id): AxumPath<String>,
+) -> impl IntoResponse {
+    match state.remote_access.access.delete_peer(&peer_id) {
+        Ok(deleted) => {
+            if deleted {
+                state.remote_access.kill_all_terminals();
+            }
+            Json(json!({ "deleted": deleted })).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
 async fn revoke_peer(
     State(state): State<RuntimeAppState>,
     AxumPath(peer_id): AxumPath<String>,
 ) -> impl IntoResponse {
     match state.remote_access.access.revoke_peer(&peer_id) {
-        Ok(revoked) => Json(json!({ "revoked": revoked })).into_response(),
+        Ok(revoked) => {
+            if revoked {
+                state.remote_access.kill_all_terminals();
+            }
+            Json(json!({ "revoked": revoked })).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
     }
 }
@@ -408,13 +557,23 @@ async fn start_tunnel(State(state): State<RuntimeAppState>) -> impl IntoResponse
     let cfg = state.remote_access.access.config();
     let port = state.remote_access.gateway.status(cfg.gateway_port).port;
     match state.remote_access.access.tunnel.start_cloudflared(port) {
-        Ok(st) => Json(st).into_response(),
+        Ok(st) => {
+            state
+                .remote_access
+                .access
+                .record_event("tunnel_started", None, None, st.public_url.as_deref());
+            Json(st).into_response()
+        }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
     }
 }
 
 async fn stop_tunnel(State(state): State<RuntimeAppState>) -> impl IntoResponse {
     state.remote_access.access.tunnel.stop();
+    state
+        .remote_access
+        .access
+        .record_event("tunnel_stopped", None, None, None);
     let port = state.remote_access.access.config().gateway_port;
     Json(state.remote_access.access.tunnel.status(port))
 }
@@ -431,6 +590,7 @@ async fn get_traffic(
 
 async fn get_desktop_snapshot(State(state): State<RuntimeAppState>) -> impl IntoResponse {
     let access = Arc::clone(&state.remote_access.access);
+    access.mark_peer_activity(None, "viewing");
     match tokio::task::spawn_blocking(move || capture_desktop_snapshot(&access)).await {
         Ok(Ok(snap)) => Json(snap).into_response(),
         Ok(Err(e)) => {
@@ -573,6 +733,8 @@ async fn handle_remote_terminal(
     socket: WebSocket,
     transport: &'static str,
 ) {
+    let _active_guard = ActiveTerminalGuard::acquire(&state.remote_access.active_terminal_count);
+    state.remote_access.access.mark_peer_activity(None, "executing");
     let (mut ws_tx, mut ws_rx) = socket.split();
     let mut kill_rx = state.remote_access.subscribe_terminal_kill();
     let telemetry = Arc::clone(&state.remote_access.access.telemetry);

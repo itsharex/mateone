@@ -59,6 +59,8 @@ export interface PairingCodeRecord {
   used: boolean;
 }
 
+export type PeerActivity = 'idle' | 'viewing' | 'executing';
+
 export interface PairedPeerView {
   peerId: string;
   deviceName: string;
@@ -70,6 +72,25 @@ export interface PairedPeerView {
   online: boolean;
   revoked: boolean;
   sshKeyInstalled: boolean;
+  activity?: PeerActivity;
+  activityAtMs?: number;
+}
+
+export interface RemotePresenceEvent {
+  id: string;
+  kind: string;
+  peerId?: string | null;
+  deviceName?: string | null;
+  detail?: string | null;
+  atMs: number;
+}
+
+export interface RemoteProbeResult {
+  gatewayRttMs: number | null;
+  relayReachable: boolean;
+  relayRttMs: number | null;
+  activeTerminalCount: number;
+  probedAtMs: number;
 }
 
 export interface TrafficSummaryRow {
@@ -96,6 +117,8 @@ export interface RemoteOverview {
   peers: PairedPeerView[];
   traffic: TrafficSummaryRow[];
   accessUrls: AccessUrlsView;
+  activeTerminalCount?: number;
+  recentEvents?: RemotePresenceEvent[];
 }
 
 export interface DesktopSnapshot {
@@ -180,10 +203,28 @@ export const remoteAccessApi = {
     remoteJson<PairingCodeRecord>('/v1/remote/pair-code', { method: 'POST' }),
   rotateToken: () =>
     remoteJson<{ accessToken: string }>('/v1/remote/token/rotate', { method: 'POST' }),
+  disconnectPeer: (peerId: string) =>
+    remoteJson<{ disconnected: boolean; peer?: PairedPeerView }>(
+      `/v1/remote/peers/${encodeURIComponent(peerId)}/disconnect`,
+      { method: 'POST' },
+    ),
+  renamePeer: (peerId: string, deviceName: string) =>
+    remoteJson<{ peer: PairedPeerView }>(
+      `/v1/remote/peers/${encodeURIComponent(peerId)}`,
+      { method: 'PATCH', body: JSON.stringify({ deviceName }) },
+    ),
+  deletePeer: (peerId: string) =>
+    remoteJson<{ deleted: boolean }>(
+      `/v1/remote/peers/${encodeURIComponent(peerId)}`,
+      { method: 'DELETE' },
+    ),
   revokePeer: (peerId: string) =>
     remoteJson<{ revoked: boolean }>(`/v1/remote/peers/${encodeURIComponent(peerId)}/revoke`, {
       method: 'POST',
     }),
+  events: () =>
+    remoteJson<{ events: RemotePresenceEvent[] }>('/v1/remote/events'),
+  probe: () => remoteJson<RemoteProbeResult>('/v1/remote/probe'),
   disconnectAll: () =>
     remoteJson<{ disconnected: number }>('/v1/remote/disconnect-all', { method: 'POST' }),
   setUnattended: (enabled: boolean, gatewayPort?: number) =>
