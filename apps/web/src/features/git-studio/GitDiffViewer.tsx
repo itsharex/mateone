@@ -121,17 +121,28 @@ export function GitDiffViewer({
 
         <div className="flex shrink-0 items-center gap-2">
           {onContextLinesChange && (
-            <select
-              value={contextLines}
-              onChange={(e) => onContextLinesChange(Number(e.target.value))}
-              className="h-6 rounded-md border bg-transparent px-1.5 text-[11px]"
-              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            <div
+              className="inline-flex items-center rounded-md border p-0.5"
+              style={{ borderColor: 'var(--mo-border-default)' }}
+              role="group"
               aria-label={t('gitStudio.diff.contextLines')}
             >
-              <option value={3}>{t('gitStudio.diff.contextOption', { n: 3 })}</option>
-              <option value={8}>{t('gitStudio.diff.contextOption', { n: 8 })}</option>
-              <option value={20}>{t('gitStudio.diff.contextOption', { n: 20 })}</option>
-            </select>
+              {[3, 8, 20].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => onContextLinesChange(n)}
+                  className="cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium transition-colors"
+                  style={{
+                    backgroundColor: contextLines === n ? 'var(--mo-bg-elevated)' : 'transparent',
+                    color: contextLines === n ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                  }}
+                  title={t('gitStudio.diff.contextOption', { n })}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
           )}
           <div
             className="inline-flex rounded-md border p-0.5"

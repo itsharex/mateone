@@ -9,6 +9,8 @@ import {
 } from '../features/git-studio/gitStudioApi';
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
 import { computeGraphSvgWidth, graphColor, laneX } from '../features/git-studio/GitLogGraphSvg';
+import { buildGitProjectPickerSections } from '../features/git-studio/GitProjectPicker';
+import type { ManagedProject } from '../features/projects/projectsStore';
 
 describe('Git Studio navigation and helpers', () => {
   it('routes /git, /code, and /git-studio to git section', () => {
@@ -70,5 +72,44 @@ describe('Git Studio navigation and helpers', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it('deduplicates and filters GitProjectPicker sections cleanly', () => {
+    const mkProj = (id: string, name: string, rootPath: string): ManagedProject => ({
+      id,
+      name,
+      summary: `${name} summary`,
+      rootPath,
+      kind: 'code',
+      appIds: [],
+      companionIds: [],
+      tasks: [],
+      createdAt: 1,
+      updatedAt: 1,
+      lastActiveAt: 1,
+    });
+    const res = buildGitProjectPickerSections({
+      favorites: [{ path: '/work/mateone', name: 'mateone', pinnedAt: 1 }],
+      projects: [
+        mkProj('1', 'MateOne', '/work/mateone'),
+        mkProj('2', 'Docs Hub', '/work/docs-hub'),
+      ],
+      recents: [
+        { path: '/work/docs-hub', name: 'docs-hub', usedAt: 2 },
+        { path: '/tmp/scratch-repo', name: 'scratch-repo', usedAt: 3 },
+      ],
+    });
+    expect(res.pinned.map((x) => x.name)).toEqual(['MateOne']);
+    expect(res.projects.map((x) => x.name)).toEqual(['Docs Hub']);
+    expect(res.recent.map((x) => x.name)).toEqual(['scratch-repo']);
+    expect(res.flat).toHaveLength(3);
+
+    const filtered = buildGitProjectPickerSections({
+      favorites: [{ path: '/work/mateone', name: 'mateone', pinnedAt: 1 }],
+      projects: [mkProj('2', 'Docs Hub', '/work/docs-hub')],
+      recents: [{ path: '/tmp/scratch-repo', name: 'scratch-repo', usedAt: 3 }],
+      query: 'SCRATCH',
+    });
+    expect(filtered.flat.map((x) => x.name)).toEqual(['scratch-repo']);
   });
 });

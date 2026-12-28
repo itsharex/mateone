@@ -4559,5 +4559,20 @@
   "gitStudio.reader.binaryFile": "Binary file — cannot display as text",
   "gitStudio.reader.truncated": "Large file — showing first 2 MB (read-only)",
   "gitStudio.reader.noMatches": "No matches found",
-  "gitStudio.reader.linesSelected": "Lines {start}-{end} selected"
+  "gitStudio.reader.linesSelected": "Lines {start}-{end} selected",
+  "gitStudio.picker.selectPlaceholder": "Select project",
+  "gitStudio.picker.searchPlaceholder": "Search project name or path...",
+  "gitStudio.picker.sectionPinned": "Pinned",
+  "gitStudio.picker.sectionProjects": "Projects",
+  "gitStudio.picker.sectionRecent": "Recent",
+  "gitStudio.picker.empty": "No projects yet — browse a local folder below",
+  "gitStudio.picker.noMatches": "No matching projects",
+  "gitStudio.picker.browseFolder": "Browse local folder...",
+  "gitStudio.picker.manualPath": "Enter path manually...",
+  "gitStudio.picker.pin": "Pin",
+  "gitStudio.picker.unpin": "Unpin",
+  "gitStudio.picker.removeRecent": "Remove from recent",
+  "gitStudio.branchPicker.switchBranch": "Switch or create branch",
+  "gitStudio.branchPicker.searchPlaceholder": "Filter branches...",
+  "gitStudio.branchPicker.empty": "No matching local branches"
 }

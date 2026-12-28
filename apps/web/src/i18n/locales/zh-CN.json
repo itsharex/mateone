@@ -4559,5 +4559,20 @@
   "gitStudio.reader.binaryFile": "二进制文件，无法作为文本预览",
   "gitStudio.reader.truncated": "文件较大，仅显示前 2MB 内容（只读）",
   "gitStudio.reader.noMatches": "未找到匹配内容",
-  "gitStudio.reader.linesSelected": "已选第 {start}-{end} 行"
+  "gitStudio.reader.linesSelected": "已选第 {start}-{end} 行",
+  "gitStudio.picker.selectPlaceholder": "选择项目",
+  "gitStudio.picker.searchPlaceholder": "搜索项目名称或路径...",
+  "gitStudio.picker.sectionPinned": "已置顶",
+  "gitStudio.picker.sectionProjects": "项目",
+  "gitStudio.picker.sectionRecent": "最近打开",
+  "gitStudio.picker.empty": "暂无项目，点击下方浏览本地文件夹",
+  "gitStudio.picker.noMatches": "没有匹配的项目",
+  "gitStudio.picker.browseFolder": "浏览本地文件夹...",
+  "gitStudio.picker.manualPath": "手动输入路径...",
+  "gitStudio.picker.pin": "置顶",
+  "gitStudio.picker.unpin": "取消置顶",
+  "gitStudio.picker.removeRecent": "从最近列表移除",
+  "gitStudio.branchPicker.switchBranch": "切换或新建分支",
+  "gitStudio.branchPicker.searchPlaceholder": "筛选分支...",
+  "gitStudio.branchPicker.empty": "没有匹配的本地分支"
 }

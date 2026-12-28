@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -16,10 +16,16 @@ import { DesktopWindowControls } from '../../components/DesktopWindowControls';
 import { ThemeLanguageControls } from '../../components/ThemeLanguageControls';
 import { getMainHeaderLeftPaddingClass, useDesktopChrome } from '../../lib/desktopChrome';
 import { readManagedProjects, PROJECTS_UPDATED_EVENT } from '../projects/projectsStore';
+import {
+  addRecentWorkspaceRoot,
+  ProjectFolderDialog,
+} from '../workspace/ProjectFolderDialog';
 import { WORKSPACE_ROOT_STORAGE_KEY } from '../workspace/workspaceTypes';
+import { GitBranchPicker } from './GitBranchPicker';
 import { GitCommitPanel } from './GitCommitPanel';
 import { GitLogPanel } from './GitLogPanel';
 import { GitCodeReaderPanel } from './GitCodeReaderPanel';
+import { GitProjectPicker } from './GitProjectPicker';
 import {
   fetchGitStatus,
   pullGitChanges,
@@ -62,8 +68,7 @@ export function GitStudioView({
   const chrome = useDesktopChrome();
   const [projects, setProjects] = useState(() => readManagedProjects());
   const [rootPath, setRootPath] = useState<string>(() => initialTarget?.rootPath || resolveDefaultRoot());
-  const [customPathInput, setCustomPathInput] = useState<string>('');
-  const [showCustomInput, setShowCustomInput] = useState(false);
+  const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [tab, setTab] = useState<GitStudioTab>(() => initialTarget?.tab || 'commit');
   const [focusCommitOid, setFocusCommitOid] = useState<string | null>(() => initialTarget?.commitOid ?? null);
   const [logPathFilter, setLogPathFilter] = useState<string | null>(null);
@@ -143,17 +148,12 @@ export function GitStudioView({
     }
   };
 
-  const projectOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of projects) {
-      if (p.rootPath) map.set(p.rootPath, p.name || p.rootPath);
-    }
-    if (rootPath && !map.has(rootPath)) {
-      const base = rootPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || rootPath;
-      map.set(rootPath, base);
-    }
-    return Array.from(map.entries()).map(([path, label]) => ({ path, label }));
-  }, [projects, rootPath]);
+  const handleSelectRoot = useCallback((nextPath: string) => {
+    const clean = nextPath.trim();
+    if (!clean) return;
+    addRecentWorkspaceRoot(clean);
+    setRootPath(clean);
+  }, []);
 
   const tabs: { id: GitStudioTab; label: string; icon: typeof GitCommitHorizontal; badge?: number }[] = [
     {
@@ -207,101 +207,31 @@ export function GitStudioView({
           <GitBranch className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-fg-primary)' }} />
           <span className="truncate text-sm font-semibold">{t('gitStudio.title')}</span>
 
-          <div data-tauri-drag-region="false" className="flex min-w-0 items-center gap-1.5">
-            {showCustomInput ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const next = customPathInput.trim();
-                  if (next) setRootPath(next);
-                  setShowCustomInput(false);
-                }}
-                className="flex items-center gap-1"
-              >
-                <input
-                  value={customPathInput}
-                  onChange={(e) => setCustomPathInput(e.target.value)}
-                  placeholder="/path/to/repo"
-                  autoFocus
-                  className="h-7 w-64 rounded-md border bg-transparent px-2 font-mono text-[11px] outline-none"
-                  style={{ borderColor: 'var(--mo-border-default)' }}
-                />
-                <button
-                  type="submit"
-                  className="h-7 cursor-pointer rounded-md px-2 text-[11px] font-medium"
-                  style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
-                >
-                  {t('gitStudio.common.open')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowCustomInput(false)}
-                  className="mo-hover h-7 cursor-pointer rounded-md px-2 text-[11px]"
-                  style={{ color: 'var(--mo-fg-muted)' }}
-                >
-                  {t('gitStudio.common.cancel')}
-                </button>
-              </form>
-            ) : (
-              <>
-                <select
-                  value={rootPath}
-                  onChange={(e) => setRootPath(e.target.value)}
-                  className="h-7 max-w-[220px] rounded-md border bg-transparent px-2 text-xs"
-                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
-                  aria-label={t('gitStudio.selectProject')}
-                >
-                  {projectOptions.length === 0 && (
-                    <option value="">{t('gitStudio.noProjectOption')}</option>
-                  )}
-                  {projectOptions.map((opt) => (
-                    <option key={opt.path} value={opt.path}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomPathInput(rootPath);
-                    setShowCustomInput(true);
-                  }}
-                  className="mo-hover inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border"
-                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
-                  title={t('gitStudio.openCustomPath')}
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                </button>
-              </>
-            )}
+          <span
+            className="mx-1 hidden h-4 w-px shrink-0 sm:inline-block"
+            style={{ backgroundColor: 'var(--mo-border-default)' }}
+          />
+
+          <div data-tauri-drag-region="false" className="flex min-w-0 items-center gap-2">
+            <GitProjectPicker
+              rootPath={rootPath}
+              isGitRepo={status?.isGitRepo}
+              projects={projects}
+              onSelectRoot={handleSelectRoot}
+              onOpenFolderDialog={() => setFolderDialogOpen(true)}
+            />
 
             {status?.isGitRepo && (
-              <div
-                className="hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] sm:inline-flex"
-                style={{
-                  borderColor: 'var(--mo-border-default)',
-                  backgroundColor: 'var(--mo-bg-surface)',
-                  color: 'var(--mo-fg-secondary)',
-                }}
-              >
-                <span className="max-w-[140px] truncate font-semibold">
-                  {status.detached
-                    ? status.headOid?.slice(0, 8) ?? 'HEAD'
-                    : status.branch ?? 'HEAD'}
-                </span>
-                {status.ahead > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
-                    <ArrowUp className="h-2.5 w-2.5" />
-                    {status.ahead}
-                  </span>
-                )}
-                {status.behind > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                    <ArrowDown className="h-2.5 w-2.5" />
-                    {status.behind}
-                  </span>
-                )}
-              </div>
+              <GitBranchPicker
+                rootPath={rootPath}
+                currentBranch={status.branch}
+                headOid={status.headOid}
+                detached={status.detached}
+                ahead={status.ahead}
+                behind={status.behind}
+                onSwitched={refreshStatus}
+                onNotify={notify}
+              />
             )}
             {status?.inProgressOp && (
               <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
@@ -414,11 +344,11 @@ export function GitStudioView({
             <p className="text-sm font-medium">{t('gitStudio.emptyNoProject')}</p>
             <button
               type="button"
-              onClick={() => setShowCustomInput(true)}
+              onClick={() => setFolderDialogOpen(true)}
               className="cursor-pointer rounded-full px-4 py-1.5 text-xs font-semibold"
               style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
             >
-              {t('gitStudio.openCustomPath')}
+              {t('gitStudio.picker.browseFolder')}
             </button>
           </div>
         ) : status && !status.isGitRepo && tab !== 'reader' ? (
@@ -472,6 +402,16 @@ export function GitStudioView({
           />
         )}
       </div>
+
+      <ProjectFolderDialog
+        open={folderDialogOpen}
+        onClose={() => setFolderDialogOpen(false)}
+        currentPath={rootPath || '.'}
+        onSelect={(nextPath) => {
+          handleSelectRoot(nextPath);
+          setFolderDialogOpen(false);
+        }}
+      />
     </div>
   );
 }
