@@ -13,6 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -324,7 +325,6 @@ pub fn check_os_permissions() -> ComputerPermissionsView {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let _ = apply_hidden_window;
         let server = detect_linux_display_server();
         let has_display = server != "headless";
         let has_input = if server == "wayland" {
