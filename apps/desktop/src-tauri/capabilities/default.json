@@ -13,6 +13,7 @@
     "core:window:allow-close",
     "core:window:allow-is-maximized",
     "core:window:allow-is-fullscreen",
+    "core:webview:allow-print",
     "updater:default"
   ]
 }

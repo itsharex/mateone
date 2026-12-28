@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  PRINT_SHEET_ID,
+  PRINTING_BODY_CLASS,
   buildStandaloneDocumentHtml,
   deriveOutcomeSnippet,
   extractDeliverablesFromMessage,
   extractHtmlTitle,
   isPreviewableHtmlSnippet,
+  printMarkdownAsPdf,
   readSessionOutcomeSnippets,
   recordSessionOutcomeSnippet,
   sanitizeMermaidNodeLabels,
@@ -155,5 +158,162 @@ describe('deliverableArtifacts', () => {
         '  D --> E["Already (Quoted)"]',
       ].join('\n'),
     );
+  });
+
+  it('converts h1-h6, file links, protected inline code, GFM features, and safe overflow CSS', () => {
+    const md = [
+      '# H1',
+      '## H2',
+      '### H3',
+      '#### 1. 现存缺陷：SQL 执行失败被当作成功取数扣费',
+      '##### H5',
+      '###### H6',
+      '',
+      '- [AskDataDatabaseQueryPort.java:1045](mate-hive/mate-hive-scenarios/mate-hive-ask-data/src/main/java/vip/mate/hive/scenario/askdata/application/AskDataDatabaseQueryPort.java#L1045)',
+      '- [`ChatDatabaseQuery.java:313`](mate-hive/ChatDatabaseQuery.java#L313)',
+      '- [Docs](https://example.com/docs) / [Mail](mailto:hi@example.com) / [Jump](#h2) / [Bad](javascript:alert(1))',
+      '',
+      'Inline `**not_bold** _not_italic_ [not](link) <script>x</script>` and snake_case_identifier.',
+      'Formatting: ~~old~~ ***both*** __underbold__ _underitalic_',
+      '',
+      '- [x] Done task',
+      '- [ ] Pending task',
+      '  - Nested item',
+      '',
+      '~~~ts',
+      'const ok = true;',
+      '~~~',
+      '',
+      '> Quote line 1',
+      '> Quote line 2',
+      '',
+      '| Name | Count | Status |',
+      '| :--- | :---: | ---: |',
+      '| API | 42 | OK |',
+    ].join('\n');
+
+    const html = buildStandaloneDocumentHtml('Review', md);
+
+    expect(html).toContain('<h1>H1</h1>');
+    expect(html).toContain('<h2>H2</h2>');
+    expect(html).toContain('<h3>H3</h3>');
+    expect(html).toContain('<h4>1. 现存缺陷：SQL 执行失败被当作成功取数扣费</h4>');
+    expect(html).toContain('<h5>H5</h5>');
+    expect(html).toContain('<h6>H6</h6>');
+    expect(html).not.toContain('<p>####');
+
+    expect(html).toContain(
+      '<a class="file-ref" href="mate-hive/mate-hive-scenarios/mate-hive-ask-data/src/main/java/vip/mate/hive/scenario/askdata/application/AskDataDatabaseQueryPort.java#L1045" title="mate-hive/mate-hive-scenarios/mate-hive-ask-data/src/main/java/vip/mate/hive/scenario/askdata/application/AskDataDatabaseQueryPort.java#L1045">AskDataDatabaseQueryPort.java:1045</a>',
+    );
+    expect(html).not.toContain('[AskDataDatabaseQueryPort.java:1045](');
+    expect(html).toContain(
+      '<a class="file-ref" href="mate-hive/ChatDatabaseQuery.java#L313" title="mate-hive/ChatDatabaseQuery.java#L313"><code>ChatDatabaseQuery.java:313</code></a>',
+    );
+    expect(html).toContain('<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">Docs</a>');
+    expect(html).toContain('<a href="mailto:hi@example.com" target="_blank" rel="noopener noreferrer">Mail</a>');
+    expect(html).toContain('<a href="#h2">Jump</a>');
+    expect(html).not.toContain('href="javascript:');
+
+    expect(html).toContain(
+      '<code>**not_bold** _not_italic_ [not](link) &lt;script&gt;x&lt;/script&gt;</code>',
+    );
+    expect(html).toContain('snake_case_identifier');
+    expect(html).not.toContain('<em>italic</em>');
+    expect(html).toContain('<del>old</del>');
+    expect(html).toContain('<strong><em>both</em></strong>');
+    expect(html).toContain('<strong>underbold</strong>');
+    expect(html).toContain('<em>underitalic</em>');
+
+    expect(html).toContain('<li class="task-item"><input type="checkbox" disabled checked /><span>Done task</span></li>');
+    expect(html).toContain('<li class="task-item"><input type="checkbox" disabled /><span>Pending task</span></li>');
+    expect(html).toContain('<ul>\n<li>Nested item</li>\n</ul>');
+
+    expect(html).toContain('<pre><code class="language-ts">const ok = true;</code></pre>');
+    expect(html).toContain('<blockquote><p>Quote line 1<br/>Quote line 2</p></blockquote>');
+    expect(html).toContain('<th style="text-align:center">Count</th>');
+    expect(html).toContain('<th style="text-align:right">Status</th>');
+    expect(html).toContain('overflow-wrap: anywhere;');
+  });
+
+  it('mounts top-level print sheet, invokes Tauri print or window.print fallback, and cleans up on afterprint', async () => {
+    const classSet = new Set<string>();
+    const bodyChildren: Array<{ id: string; innerHTML: string; remove: () => void; setAttribute: (k: string, v: string) => void }> = [];
+    const listeners = new Map<string, Set<() => void>>();
+    const printSpy = vi.fn();
+
+    const fakeDoc = {
+      title: 'Original Title',
+      body: {
+        classList: {
+          add: (c: string) => classSet.add(c),
+          remove: (c: string) => classSet.delete(c),
+        },
+        appendChild: (el: { id: string; innerHTML: string; remove: () => void; setAttribute: (k: string, v: string) => void }) => {
+          bodyChildren.push(el);
+        },
+      },
+      createElement: () => {
+        const el = {
+          id: '',
+          innerHTML: '',
+          setAttribute: (_k: string, _v: string) => {},
+          remove: () => {
+            const idx = bodyChildren.indexOf(el);
+            if (idx >= 0) bodyChildren.splice(idx, 1);
+          },
+        };
+        return el;
+      },
+    };
+
+    const fakeWin = {
+      print: printSpy,
+      addEventListener: (event: string, fn: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(fn);
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        listeners.get(event)?.delete(fn);
+      },
+      setTimeout: (fn: () => void, _ms: number) => {
+        void fn;
+        return 1;
+      },
+      clearTimeout: (_id: number) => {},
+      requestAnimationFrame: (cb: () => void) => {
+        cb();
+        return 1;
+      },
+    };
+
+    vi.stubGlobal('document', fakeDoc);
+    vi.stubGlobal('window', fakeWin);
+
+    // Web browser mode
+    printMarkdownAsPdf('Review Report', '#### Heading\n\nBody text');
+    expect(bodyChildren).toHaveLength(1);
+    expect(bodyChildren[0].id).toBe(PRINT_SHEET_ID);
+    expect(bodyChildren[0].innerHTML).toContain('<h4>Heading</h4>');
+    expect(classSet.has(PRINTING_BODY_CLASS)).toBe(true);
+    expect(fakeDoc.title).toBe('Review Report');
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    // Fire afterprint -> cleans up cleanly
+    for (const fn of Array.from(listeners.get('afterprint') ?? [])) fn();
+    expect(bodyChildren).toHaveLength(0);
+    expect(classSet.has(PRINTING_BODY_CLASS)).toBe(false);
+    expect(fakeDoc.title).toBe('Original Title');
+
+    // Tauri runtime: calls desktop_print_webview and falls back to window.print() if rejected
+    const tauriInvoke = vi.fn().mockRejectedValueOnce(new Error('missing command'));
+    Object.assign(fakeWin, { __TAURI_INTERNALS__: { invoke: tauriInvoke } });
+    printMarkdownAsPdf('Desktop Report', '## Section\n\nHello');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(tauriInvoke).toHaveBeenCalledWith('desktop_print_webview');
+    expect(printSpy).toHaveBeenCalledTimes(2);
+
+    for (const fn of Array.from(listeners.get('afterprint') ?? [])) fn();
+    expect(bodyChildren).toHaveLength(0);
   });
 });

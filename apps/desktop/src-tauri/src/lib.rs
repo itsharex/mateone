@@ -718,6 +718,13 @@ fn desktop_window_start_dragging(window: tauri::Window) {
     let _ = window.start_dragging();
 }
 
+#[tauri::command]
+fn desktop_print_webview(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .print()
+        .map_err(|e| format!("Failed to open print dialog: {e}"))
+}
+
 pub fn validate_external_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -797,6 +804,7 @@ pub fn run() {
             desktop_window_is_fullscreen,
             desktop_window_close,
             desktop_window_start_dragging,
+            desktop_print_webview,
             ssh_bridge::ssh_platform_profile,
             ssh_bridge::ssh_list_hosts,
             ssh_bridge::ssh_upsert_host,
