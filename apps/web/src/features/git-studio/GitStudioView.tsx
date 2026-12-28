@@ -18,6 +18,7 @@ import { getMainHeaderLeftPaddingClass, useDesktopChrome } from '../../lib/deskt
 import { readManagedProjects, PROJECTS_UPDATED_EVENT } from '../projects/projectsStore';
 import { WORKSPACE_ROOT_STORAGE_KEY } from '../workspace/workspaceTypes';
 import { GitCommitPanel } from './GitCommitPanel';
+import { GitLogPanel } from './GitLogPanel';
 import {
   fetchGitStatus,
   pullGitChanges,
@@ -62,6 +63,8 @@ export function GitStudioView({
   const [customPathInput, setCustomPathInput] = useState<string>('');
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [tab, setTab] = useState<GitStudioTab>(() => initialTarget?.tab || 'commit');
+  const [focusCommitOid, setFocusCommitOid] = useState<string | null>(() => initialTarget?.commitOid ?? null);
+  const [logPathFilter, setLogPathFilter] = useState<string | null>(null);
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyNet, setBusyNet] = useState<'pull' | 'push' | null>(null);
@@ -77,6 +80,7 @@ export function GitStudioView({
     if (!initialTarget?.rootPath) return;
     setRootPath(initialTarget.rootPath);
     if (initialTarget.tab) setTab(initialTarget.tab);
+    if (initialTarget.commitOid) setFocusCommitOid(initialTarget.commitOid);
   }, [initialTarget]);
 
   const notify = useCallback((text: string, isError = false) => {
@@ -436,9 +440,18 @@ export function GitStudioView({
             onRefresh={refreshStatus}
             onNotify={notify}
           />
+        ) : tab === 'log' ? (
+          <GitLogPanel
+            rootPath={rootPath}
+            focusCommitOid={focusCommitOid}
+            pathFilter={logPathFilter}
+            onClearPathFilter={() => setLogPathFilter(null)}
+            onRefreshParent={refreshStatus}
+            onNotify={notify}
+          />
         ) : (
           <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-            {tab === 'log' ? t('gitStudio.tab.log') : t('gitStudio.tab.reader')}
+            {t('gitStudio.tab.reader')}
           </div>
         )}
       </div>

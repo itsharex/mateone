@@ -3,6 +3,7 @@ import { parseSectionFromPath, sectionToPath } from '../lib/router';
 import { DEFAULT_NAV_ORDER, DEFAULT_PINNED_NAV_IDS } from '../components/sidebarNavPrefs';
 import { changeKindShort, statusBadgeColor } from '../features/git-studio/gitStudioApi';
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
+import { computeGraphSvgWidth, graphColor, laneX } from '../features/git-studio/GitLogGraphSvg';
 
 describe('Git Studio navigation and helpers', () => {
   it('routes /git, /code, and /git-studio to git section', () => {
@@ -37,5 +38,14 @@ describe('Git Studio navigation and helpers', () => {
     const html = highlightCodeLine('const x = "<img onerror=1>";', 'typescript');
     expect(html).not.toContain('<img');
     expect(html).toContain('&lt;img');
+  });
+
+  it('computes graph lane positions and SVG widths cleanly', () => {
+    expect(laneX(0)).toBe(10);
+    expect(laneX(2)).toBe(38);
+    expect(computeGraphSvgWidth(1)).toBeGreaterThanOrEqual(20);
+    expect(computeGraphSvgWidth(4)).toBeGreaterThan(computeGraphSvgWidth(1));
+    expect(graphColor(0)).not.toBe(graphColor(1));
+    expect(graphColor(8)).toBe(graphColor(0));
   });
 });
