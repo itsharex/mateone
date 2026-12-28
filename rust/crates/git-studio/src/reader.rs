@@ -10,7 +10,7 @@ use crate::runner::{
     ensure_not_git_metadata, resolve_dir_root, run_git, run_git_raw, validate_rel_path,
     DEFAULT_GIT_TIMEOUT,
 };
-use crate::status::{cached_status_map, read_status};
+use crate::status::{cached_status_map, cached_status_maps, read_status};
 use crate::types::{
     BlameLine, CodeFileResponse, DirEntryItem, DirectoryListingResponse, FileBlameResponse,
     FileIndexResponse, FileTreeNode, GitStudioError, ProjectTreeResponse, Result,
@@ -562,23 +562,6 @@ async fn ignored_children_set(
     ignored
 }
 
-fn dir_git_status(status_map: &HashMap<String, String>, rel_path: &str, is_dir: bool) -> Option<String> {
-    if status_map.is_empty() {
-        return None;
-    }
-    if !is_dir {
-        return status_map.get(rel_path).cloned();
-    }
-    let prefix = format!("{rel_path}/");
-    let mut best: Option<String> = None;
-    for (k, v) in status_map {
-        if k.starts_with(&prefix) {
-            merge_status(&mut best, v);
-        }
-    }
-    best
-}
-
 fn compact_single_child_dir(root: &Path, start_rel: &str, start_name: &str) -> Option<(String, String)> {
     let mut cur_rel = start_rel.to_string();
     let mut label_parts = vec![start_name.to_string()];
@@ -692,9 +675,9 @@ pub async fn list_directory(
         HashSet::new()
     };
 
-    let status_map = git_root
+    let (file_status_map, dir_status_map) = git_root
         .as_ref()
-        .map(|g| cached_status_map(g))
+        .map(|g| cached_status_maps(g))
         .unwrap_or_default();
 
     let eff_root_clone = effective_root.clone();
@@ -713,8 +696,10 @@ pub async fn list_directory(
             let status_key = compact_path.as_deref().unwrap_or(&path);
             let git_status = if ignored {
                 None
+            } else if is_dir {
+                dir_status_map.get(status_key).cloned()
             } else {
-                dir_git_status(&status_map, status_key, is_dir)
+                file_status_map.get(status_key).cloned()
             };
             items.push(DirEntryItem {
                 name,
@@ -755,9 +740,67 @@ pub async fn list_directory(
     })
 }
 
+fn filter_file_index_slice(
+    all_files: &[String],
+    raw_truncated: bool,
+    query: Option<&str>,
+    limit: Option<usize>,
+) -> (Vec<String>, bool) {
+    let q = query.map(str::trim).unwrap_or("");
+    if q.is_empty() {
+        return match limit {
+            Some(lim) => {
+                let cap = lim.clamp(1, 500);
+                let slice = all_files.iter().take(cap).cloned().collect();
+                (slice, raw_truncated || all_files.len() > cap)
+            }
+            None => (all_files.to_vec(), raw_truncated),
+        };
+    }
+    let cap = limit.unwrap_or(120).clamp(1, 500);
+    let needle = q.to_ascii_lowercase();
+    let mut basename_hits = Vec::new();
+    let mut path_hits = Vec::new();
+    let mut hit_truncated = false;
+    for p in all_files {
+        let lower = p.to_ascii_lowercase();
+        let base = lower.rsplit('/').next().unwrap_or(&lower);
+        if base.contains(&needle) {
+            if basename_hits.len() < cap {
+                basename_hits.push(p.clone());
+            } else {
+                hit_truncated = true;
+                break;
+            }
+        } else if lower.contains(&needle) {
+            if path_hits.len() < cap {
+                path_hits.push(p.clone());
+            }
+        }
+    }
+    let total_hits = basename_hits.len() + path_hits.len();
+    if total_hits > cap {
+        hit_truncated = true;
+    }
+    let mut out = basename_hits;
+    let remaining = cap.saturating_sub(out.len());
+    if remaining > 0 {
+        out.extend(path_hits.into_iter().take(remaining));
+    }
+    (out, raw_truncated || hit_truncated)
+}
+
 /// Ultra-fast flat file path index for `Cmd+P` Quick Open and global filename filter.
 /// Zero per-file `stat()` calls; cached in memory for 15s.
 pub async fn list_file_index(raw_root: &str) -> Result<FileIndexResponse> {
+    list_file_index_filtered(raw_root, None, None).await
+}
+
+pub async fn list_file_index_filtered(
+    raw_root: &str,
+    query: Option<&str>,
+    limit: Option<usize>,
+) -> Result<FileIndexResponse> {
     let dir = resolve_dir_root(raw_root)?;
     let git_root = detect_git_root(&dir).await;
     let is_git_repo = git_root.is_some();
@@ -768,11 +811,12 @@ pub async fn list_file_index(raw_root: &str) -> Result<FileIndexResponse> {
         let guard = INDEX_CACHE.read();
         if let Some((ts, files, trunc)) = guard.get(&effective_root) {
             if ts.elapsed() <= INDEX_CACHE_TTL {
+                let (matched, out_trunc) = filter_file_index_slice(files, *trunc, query, limit);
                 return Ok(FileIndexResponse {
                     root_path: root_str,
                     is_git_repo,
-                    files: files.clone(),
-                    truncated: *trunc,
+                    files: matched,
+                    truncated: out_trunc,
                 });
             }
         }
@@ -817,19 +861,20 @@ pub async fn list_file_index(raw_root: &str) -> Result<FileIndexResponse> {
         truncated = trunc;
     }
 
+    let (matched, out_trunc) = filter_file_index_slice(&files, truncated, query, limit);
     {
         let mut guard = INDEX_CACHE.write();
         if guard.len() > 16 {
             guard.retain(|_, (ts, _, _)| ts.elapsed() <= INDEX_CACHE_TTL);
         }
-        guard.insert(effective_root, (Instant::now(), files.clone(), truncated));
+        guard.insert(effective_root, (Instant::now(), files, truncated));
     }
 
     Ok(FileIndexResponse {
         root_path: root_str,
         is_git_repo,
-        files,
-        truncated,
+        files: matched,
+        truncated: out_trunc,
     })
 }
 
@@ -1018,4 +1063,32 @@ pub async fn search_project_code(
         matches,
         truncated,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_file_index_slice_prefers_basename_and_respects_limit() {
+        let files = vec![
+            "packages/app-utils/src/index.ts".to_string(),
+            "src/components/App.tsx".to_string(),
+            "docs/app-guide.md".to_string(),
+            "src/other/appShell.ts".to_string(),
+            "src/unrelated.ts".to_string(),
+        ];
+
+        let (hits, trunc) = filter_file_index_slice(&files, false, Some("app"), Some(3));
+        assert_eq!(hits.len(), 3);
+        assert!(trunc);
+        assert_eq!(hits[0], "src/components/App.tsx");
+        assert_eq!(hits[1], "docs/app-guide.md");
+        assert_eq!(hits[2], "src/other/appShell.ts");
+
+        let (limited, lim_trunc) = filter_file_index_slice(&files, false, None, Some(2));
+        assert_eq!(limited.len(), 2);
+        assert!(lim_trunc);
+        assert_eq!(limited[0], "packages/app-utils/src/index.ts");
+    }
 }

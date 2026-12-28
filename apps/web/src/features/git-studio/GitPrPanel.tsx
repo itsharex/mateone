@@ -27,6 +27,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { openExternalUrl } from '../../lib/externalLink';
 import { GitDiffViewer } from './GitDiffViewer';
@@ -616,10 +617,16 @@ export function GitPrPanel({
         {/* PR List */}
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {loadingList && filteredPrs.length === 0 ? (
-            <div className="flex items-center justify-center gap-1.5 py-10 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>{t('gitStudio.common.loading')}</span>
-            </div>
+            <UiProcessLoader
+              variant="panel"
+              compactCard
+              scene="pr"
+              title={t('gitStudio.loading.prTitle')}
+              steps={[
+                t('gitStudio.loading.stepConnectRemote'),
+                t('gitStudio.loading.stepFetchPrs'),
+              ]}
+            />
           ) : filteredPrs.length === 0 ? (
             <div className="px-3 py-10 text-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
               {t('gitStudio.pr.emptyList')}

@@ -525,8 +525,22 @@ export function fetchGitStatus(root: string, signal?: AbortSignal): Promise<GitS
   return reqJson(`/v1/git-studio/status?root=${encodeURIComponent(root)}`, { signal });
 }
 
-export function fetchGitBranches(root: string, signal?: AbortSignal): Promise<BranchesResponse> {
-  return reqJson(`/v1/git-studio/branches?root=${encodeURIComponent(root)}`, { signal });
+export function fetchGitBranches(
+  root: string,
+  optionsOrSignal?: AbortSignal | { localOnly?: boolean; limit?: number; signal?: AbortSignal },
+): Promise<BranchesResponse> {
+  const qs = new URLSearchParams({ root });
+  let signal: AbortSignal | undefined;
+  if (optionsOrSignal instanceof AbortSignal) {
+    signal = optionsOrSignal;
+  } else if (optionsOrSignal) {
+    if (optionsOrSignal.localOnly) qs.set('localOnly', 'true');
+    if (optionsOrSignal.limit && optionsOrSignal.limit > 0) {
+      qs.set('limit', String(optionsOrSignal.limit));
+    }
+    signal = optionsOrSignal.signal;
+  }
+  return reqJson(`/v1/git-studio/branches?${qs.toString()}`, { signal });
 }
 
 export function fetchGitLog(
@@ -890,9 +904,20 @@ export function fetchProjectDir(
 
 export function fetchProjectFileIndex(
   root: string,
-  signal?: AbortSignal,
+  optionsOrSignal?: AbortSignal | { q?: string; limit?: number; signal?: AbortSignal },
 ): Promise<FileIndexResponse> {
-  return reqJson(`/v1/git-studio/files-index?root=${encodeURIComponent(root)}`, { signal });
+  const qs = new URLSearchParams({ root });
+  let signal: AbortSignal | undefined;
+  if (optionsOrSignal instanceof AbortSignal) {
+    signal = optionsOrSignal;
+  } else if (optionsOrSignal) {
+    if (optionsOrSignal.q && optionsOrSignal.q.trim()) qs.set('q', optionsOrSignal.q.trim());
+    if (optionsOrSignal.limit && optionsOrSignal.limit > 0) {
+      qs.set('limit', String(optionsOrSignal.limit));
+    }
+    signal = optionsOrSignal.signal;
+  }
+  return reqJson(`/v1/git-studio/files-index?${qs.toString()}`, { signal });
 }
 
 export function fetchCodeFile(

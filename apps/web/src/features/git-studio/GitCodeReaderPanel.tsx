@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import {
   extractCodeSymbols,
@@ -176,9 +177,11 @@ export function GitCodeReaderPanel({
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set());
   const [treeFilter, setTreeFilter] = useState('');
 
-  // Flat file index lazily loaded only when user filters or presses Cmd+P
-  const [fileIndex, setFileIndex] = useState<string[] | null>(null);
-  const [indexLoading, setIndexLoading] = useState(false);
+  // Server-side filtered file path results (keeps 49k+ repos instant on main thread)
+  const [filteredIndexPaths, setFilteredIndexPaths] = useState<string[]>([]);
+  const [filterLoading, setFilterLoading] = useState(false);
+  const [quickOpenResults, setQuickOpenResults] = useState<string[]>([]);
+  const [quickOpenLoading, setQuickOpenLoading] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -247,21 +250,6 @@ export function GitCodeReaderPanel({
     [rootPath, onNotify],
   );
 
-  const ensureFileIndex = useCallback(async () => {
-    if (!rootPath || fileIndex !== null || indexLoading) return;
-    setIndexLoading(true);
-    try {
-      const res = await fetchProjectFileIndex(rootPath);
-      setFileIndex(res.files);
-    } catch (err) {
-      if (!isAbortError(err)) {
-        onNotify(err instanceof Error ? err.message : String(err), true);
-      }
-    } finally {
-      setIndexLoading(false);
-    }
-  }, [rootPath, fileIndex, indexLoading, onNotify]);
-
   // Reset state and load root directory only on repo switch (<5ms).
   useEffect(() => {
     const ctrl = new AbortController();
@@ -270,19 +258,74 @@ export function GitCodeReaderPanel({
     setDirCache(new Map());
     setExpandedDirs(new Set());
     setLoadingDirs(new Set());
-    setFileIndex(null);
+    setFilteredIndexPaths([]);
+    setQuickOpenResults([]);
     setSelectedBlame(null);
     setShowBlame(false);
     void loadDirectory('', ctrl.signal);
     return () => ctrl.abort();
   }, [loadDirectory]);
 
-  // Trigger flat index lazily when user filters filenames or opens Cmd+P.
+  // Server-side filtered filename search (debounced 120ms, abortable).
   useEffect(() => {
-    if ((treeFilter.trim().length > 0 || quickOpenOpen) && fileIndex === null) {
-      void ensureFileIndex();
+    const q = treeFilter.trim();
+    if (!q || !rootPath) {
+      setFilteredIndexPaths([]);
+      setFilterLoading(false);
+      return;
     }
-  }, [treeFilter, quickOpenOpen, fileIndex, ensureFileIndex]);
+    const ctrl = new AbortController();
+    setFilterLoading(true);
+    const timer = window.setTimeout(() => {
+      fetchProjectFileIndex(rootPath, { q, limit: 120, signal: ctrl.signal })
+        .then((res) => {
+          if (!ctrl.signal.aborted) setFilteredIndexPaths(res.files);
+        })
+        .catch((err) => {
+          if (!ctrl.signal.aborted && !isAbortError(err)) {
+            onNotify(err instanceof Error ? err.message : String(err), true);
+          }
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setFilterLoading(false);
+        });
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [rootPath, treeFilter, onNotify]);
+
+  // Server-side filtered Quick Open (Cmd+P) query (debounced 80ms, abortable).
+  useEffect(() => {
+    if (!quickOpenOpen || !rootPath) {
+      return;
+    }
+    const ctrl = new AbortController();
+    setQuickOpenLoading(true);
+    const timer = window.setTimeout(() => {
+      fetchProjectFileIndex(rootPath, {
+        q: quickOpenQuery.trim() || undefined,
+        limit: 60,
+        signal: ctrl.signal,
+      })
+        .then((res) => {
+          if (!ctrl.signal.aborted) setQuickOpenResults(res.files);
+        })
+        .catch((err) => {
+          if (!ctrl.signal.aborted && !isAbortError(err)) {
+            onNotify(err instanceof Error ? err.message : String(err), true);
+          }
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setQuickOpenLoading(false);
+        });
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [rootPath, quickOpenOpen, quickOpenQuery, onNotify]);
 
   const loadBlameForTab = useCallback(
     async (path: string) => {
@@ -482,7 +525,7 @@ export function GitCodeReaderPanel({
         const virtualKey = activeTab.path;
         setTabs((prev) => prev.filter((tb) => tb.path !== virtualKey));
         setDirCache(new Map());
-        setFileIndex(null);
+        setFilteredIndexPaths([]);
         void loadDirectory('');
         await openFile(targetPath);
       } catch (err) {
@@ -599,19 +642,6 @@ export function GitCodeReaderPanel({
     }
   };
 
-  const filteredIndexPaths = useMemo(() => {
-    const q = treeFilter.trim().toLowerCase();
-    if (!q || !fileIndex) return [];
-    return fileIndex.filter((p) => p.toLowerCase().includes(q)).slice(0, 120);
-  }, [treeFilter, fileIndex]);
-
-  const quickOpenResults = useMemo(() => {
-    const list = fileIndex ?? [];
-    const q = quickOpenQuery.trim().toLowerCase();
-    if (!q) return list.slice(0, 50);
-    return list.filter((p) => p.toLowerCase().includes(q)).slice(0, 50);
-  }, [fileIndex, quickOpenQuery]);
-
   const rawLines = useMemo(
     () => (activeTab?.data && !activeTab.data.binary ? activeTab.data.content.split('\n') : []),
     [activeTab?.data],
@@ -637,9 +667,13 @@ export function GitCodeReaderPanel({
     setFindActiveIdx(0);
   }, [findQuery, findCaseSensitive, activeTab?.path]);
 
+  // Lazy: never scan 15k+ lines with regex unless the Outline popover is actually open.
   const codeSymbols = useMemo(
-    () => (activeTab?.data && !activeTab.data.binary ? extractCodeSymbols(activeTab.data.content, codeLang) : []),
-    [activeTab?.data, codeLang],
+    () =>
+      outlineOpen && activeTab?.data && !activeTab.data.binary
+        ? extractCodeSymbols(activeTab.data.content, codeLang)
+        : [],
+    [outlineOpen, activeTab?.data, codeLang],
   );
 
   const filteredSymbols = useMemo(() => {
@@ -692,7 +726,7 @@ export function GitCodeReaderPanel({
 
   const refreshTree = useCallback(() => {
     setDirCache(new Map());
-    setFileIndex(null);
+    setFilteredIndexPaths([]);
     void loadDirectory('');
     for (const d of expandedDirs) {
       void loadDirectory(d);
@@ -929,10 +963,9 @@ export function GitCodeReaderPanel({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pb-2">
               {treeFilter.trim() ? (
-                indexLoading ? (
-                  <div className="flex items-center gap-1.5 p-4 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>{t('gitStudio.common.loading')}</span>
+                filterLoading ? (
+                  <div className="flex items-center justify-center p-4">
+                    <UiProcessLoader variant="inline" title={t('gitStudio.common.loading')} />
                   </div>
                 ) : filteredIndexPaths.length === 0 ? (
                   <div className="p-4 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
@@ -1465,10 +1498,17 @@ export function GitCodeReaderPanel({
               <span>{t('gitStudio.reader.selectFileHint')}</span>
             </div>
           ) : activeTab.loading ? (
-            <div className="flex h-full items-center justify-center gap-2 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{t('gitStudio.common.loading')}</span>
-            </div>
+            <UiProcessLoader
+              variant="panel"
+              compactCard
+              scene="code"
+              title={t('gitStudio.loading.fileTitle')}
+              subtitle={activeTab.path}
+              steps={[
+                t('gitStudio.loading.stepReadDisk'),
+                t('gitStudio.loading.stepHighlight'),
+              ]}
+            />
           ) : activeTab.error ? (
             <div className="flex h-full items-center justify-center text-xs text-red-500">
               {activeTab.error}
@@ -1834,10 +1874,9 @@ export function GitCodeReaderPanel({
               />
             </div>
             <div className="max-h-72 overflow-y-auto py-1">
-              {indexLoading && quickOpenResults.length === 0 ? (
-                <div className="flex items-center justify-center gap-1.5 py-6 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{t('gitStudio.common.loading')}</span>
+              {quickOpenLoading && quickOpenResults.length === 0 ? (
+                <div className="flex items-center justify-center py-6">
+                  <UiProcessLoader variant="inline" title={t('gitStudio.common.loading')} />
                 </div>
               ) : (
                 quickOpenResults.map((p) => (

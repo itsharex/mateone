@@ -12,6 +12,7 @@ import {
   Rows3,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import {
   changeKindShort,
   statusBadgeColor,
@@ -328,9 +329,16 @@ export function GitDiffViewer({
         className="min-h-0 flex-1 overflow-auto font-mono text-[11.5px]"
       >
         {loading ? (
-          <div className="flex h-full items-center justify-center p-8 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-            {t('gitStudio.common.loading')}
-          </div>
+          <UiProcessLoader
+            variant="panel"
+            compactCard
+            scene="diff"
+            title={t('gitStudio.loading.diffTitle')}
+            steps={[
+              t('gitStudio.loading.stepComputeDiff'),
+              t('gitStudio.loading.stepAlignHunks'),
+            ]}
+          />
         ) : error ? (
           <div
             className="flex h-full items-center justify-center p-8 text-xs"

@@ -796,3 +796,122 @@ body,
   background-color: #b52719;
   color: #ffffff;
 }
+
+/* MateOne branded process loading motion */
+@keyframes mo-wire-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes mo-orbit-arc {
+  0% {
+    stroke-dashoffset: 180;
+  }
+  50% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: -180;
+  }
+}
+
+@keyframes mo-mark-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes mo-live-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--mo-fg-primary) 30%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes mo-shimmer-bar {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes mo-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mo-typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.mo-wire-flow {
+  animation: mo-wire-flow 0.72s linear infinite;
+}
+
+.mo-orbit-arc {
+  animation: mo-orbit-arc 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.mo-mark-breathe {
+  transform-origin: center;
+  animation: mo-mark-breathe 2.2s ease-in-out infinite;
+}
+
+.mo-live-ring {
+  animation: mo-live-ring 1.6s ease-out infinite;
+}
+
+.mo-shimmer-bar {
+  animation: mo-shimmer-bar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mo-step-in {
+  animation: mo-step-in 0.32s ease-out;
+}
+
+.mo-typing-dot {
+  animation: mo-typing-dot 1.1s ease-in-out infinite;
+}
+
+.mo-hub-halo {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mo-fg-primary) 7%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mo-wire-flow,
+  .mo-orbit-arc,
+  .mo-mark-breathe,
+  .mo-live-ring,
+  .mo-shimmer-bar,
+  .mo-step-in,
+  .mo-typing-dot {
+    animation: none !important;
+  }
+}

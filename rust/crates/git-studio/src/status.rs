@@ -12,19 +12,77 @@ use crate::types::{
 };
 
 const STATUS_CACHE_TTL: Duration = Duration::from_secs(10);
+const BRANCHES_CACHE_TTL: Duration = Duration::from_secs(10);
+const MAX_LOCAL_BRANCHES: usize = 500;
 
-static STATUS_CACHE: LazyLock<RwLock<HashMap<PathBuf, (Instant, HashMap<String, String>)>>> =
+type StatusCacheValue = (Instant, HashMap<String, String>, HashMap<String, String>);
+type BranchesCacheKey = (PathBuf, bool, usize, usize);
+
+static STATUS_CACHE: LazyLock<RwLock<HashMap<PathBuf, StatusCacheValue>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
+static BRANCHES_CACHE: LazyLock<RwLock<HashMap<BranchesCacheKey, (Instant, BranchesResponse)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+fn status_priority(code: &str) -> u8 {
+    match code {
+        "U" => 6,
+        "D" => 5,
+        "M" => 4,
+        "R" | "C" => 3,
+        "A" => 2,
+        "?" => 1,
+        _ => 0,
+    }
+}
+
+fn merge_status_code(existing: &mut String, candidate: &str) {
+    if existing.is_empty() || status_priority(candidate) > status_priority(existing) {
+        existing.clear();
+        existing.push_str(candidate);
+    }
+}
+
+/// Invalidates cached branch/tag listings for `repo_root` after mutating Git operations.
+pub fn invalidate_branches_cache(repo_root: &Path) {
+    BRANCHES_CACHE
+        .write()
+        .retain(|(root, _, _, _), _| root != repo_root);
+}
+
+/// Returns cached `(file_status_map, dir_status_map)` for `repo_root` in O(1).
+pub fn cached_status_maps(repo_root: &Path) -> (HashMap<String, String>, HashMap<String, String>) {
+    let guard = STATUS_CACHE.read();
+    if let Some((ts, file_map, dir_map)) = guard.get(repo_root) {
+        if ts.elapsed() <= STATUS_CACHE_TTL {
+            return (file_map.clone(), dir_map.clone());
+        }
+    }
+    (HashMap::new(), HashMap::new())
+}
 
 /// Returns the cached status map for `repo_root` in O(1) without ever spawning `git status`.
 pub fn cached_status_map(repo_root: &Path) -> HashMap<String, String> {
-    let guard = STATUS_CACHE.read();
-    if let Some((ts, map)) = guard.get(repo_root) {
-        if ts.elapsed() <= STATUS_CACHE_TTL {
-            return map.clone();
+    cached_status_maps(repo_root).0
+}
+
+fn build_dir_status_map(file_map: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut dir_map: HashMap<String, String> = HashMap::new();
+    for (path, code) in file_map {
+        let mut slice = path.as_str();
+        while let Some(idx) = slice.rfind('/') {
+            slice = &slice[..idx];
+            if slice.is_empty() {
+                break;
+            }
+            match dir_map.get_mut(slice) {
+                Some(existing) => merge_status_code(existing, code),
+                None => {
+                    dir_map.insert(slice.to_string(), code.clone());
+                }
+            }
         }
     }
-    HashMap::new()
+    dir_map
 }
 
 fn store_status_cache(
@@ -51,11 +109,12 @@ fn store_status_cache(
     for e in untracked {
         map.entry(e.path.clone()).or_insert_with(|| "?".to_string());
     }
+    let dir_map = build_dir_status_map(&map);
     let mut guard = STATUS_CACHE.write();
     if guard.len() > 32 {
-        guard.retain(|_, (ts, _)| ts.elapsed() <= STATUS_CACHE_TTL);
+        guard.retain(|_, (ts, _, _)| ts.elapsed() <= STATUS_CACHE_TTL);
     }
-    guard.insert(repo_root.to_path_buf(), (Instant::now(), map));
+    guard.insert(repo_root.to_path_buf(), (Instant::now(), map, dir_map));
 }
 
 async fn detect_in_progress_op(repo_root: &Path) -> Option<String> {
@@ -336,91 +395,200 @@ pub async fn read_status(raw_root: &str) -> Result<GitStatusResponse> {
 }
 
 pub async fn list_branches_and_tags(raw_root: &str) -> Result<BranchesResponse> {
+    list_branches_and_tags_filtered(raw_root, false, 60, 60).await
+}
+
+pub async fn list_branches_and_tags_filtered(
+    raw_root: &str,
+    local_only: bool,
+    max_remote: usize,
+    max_tags: usize,
+) -> Result<BranchesResponse> {
     let repo_root = require_git_root(raw_root).await?;
+    let eff_remote = if local_only { 0 } else { max_remote.min(300) };
+    let eff_tags = if local_only { 0 } else { max_tags.min(300) };
+    let cache_key = (repo_root.clone(), local_only, eff_remote, eff_tags);
+    {
+        let guard = BRANCHES_CACHE.read();
+        if let Some((ts, cached)) = guard.get(&cache_key) {
+            if ts.elapsed() <= BRANCHES_CACHE_TTL {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     let fmt = "%(refname)%00%(refname:short)%00%(objectname:short)%00%(HEAD)%00%(upstream:short)%00%(upstream:track)%00%(authordate:iso-strict)%00%(contents:subject)%1e";
-    let args = vec![
+    let heads_args = vec![
         "for-each-ref".to_string(),
         "--sort=-committerdate".to_string(),
+        format!("--count={MAX_LOCAL_BRANCHES}"),
         format!("--format={fmt}"),
         "refs/heads".to_string(),
-        "refs/remotes".to_string(),
-        "refs/tags".to_string(),
     ];
-    let out = run_git_ok(&repo_root, &args).await?;
-    let text = out.stdout_lossy();
+    let remotes_fut = async {
+        if eff_remote == 0 {
+            return None;
+        }
+        let args = vec![
+            "for-each-ref".to_string(),
+            "--sort=-committerdate".to_string(),
+            format!("--count={eff_remote}"),
+            format!("--format={fmt}"),
+            "refs/remotes".to_string(),
+        ];
+        run_git_ok(&repo_root, &args).await.ok()
+    };
+    let tags_fut = async {
+        if eff_tags == 0 {
+            return None;
+        }
+        let args = vec![
+            "for-each-ref".to_string(),
+            "--sort=-creatordate".to_string(),
+            format!("--count={eff_tags}"),
+            format!("--format={fmt}"),
+            "refs/tags".to_string(),
+        ];
+        run_git_ok(&repo_root, &args).await.ok()
+    };
+
+    let (heads_res, remotes_out, tags_out) =
+        tokio::join!(run_git_ok(&repo_root, &heads_args), remotes_fut, tags_fut);
+    let heads_out = heads_res?;
 
     let mut current_branch: Option<String> = None;
     let mut local_branches = Vec::new();
     let mut remote_branches = Vec::new();
     let mut tags = Vec::new();
 
-    for rec in text.split('\x1e') {
-        let rec = rec.trim_start_matches('\n');
-        if rec.is_empty() {
-            continue;
-        }
-        let cols: Vec<&str> = rec.split('\0').collect();
-        if cols.len() < 8 {
-            continue;
-        }
-        let full_ref = cols[0];
-        let short_name = cols[1];
-        let oid = cols[2];
-        let is_current = cols[3].trim() == "*";
-        let upstream = if cols[4].is_empty() {
-            None
-        } else {
-            Some(cols[4].to_string())
-        };
-        let track = cols[5].to_string();
-        let date = cols[6].to_string();
-        let subject = cols[7].trim().to_string();
-
-        if full_ref.starts_with("refs/heads/") {
-            if is_current {
-                current_branch = Some(short_name.to_string());
-            }
-            local_branches.push(BranchEntry {
-                name: short_name.to_string(),
-                full_ref: full_ref.to_string(),
-                oid: oid.to_string(),
-                is_remote: false,
-                is_current,
-                upstream,
-                track,
-                subject,
-                author_date: date,
-            });
-        } else if full_ref.starts_with("refs/remotes/") {
-            if short_name.ends_with("/HEAD") {
+    let parse_records = |text: &str,
+                         cur: &mut Option<String>,
+                         locals: &mut Vec<BranchEntry>,
+                         remotes: &mut Vec<BranchEntry>,
+                         tag_list: &mut Vec<TagEntry>| {
+        for rec in text.split('\x1e') {
+            let rec = rec.trim_start_matches('\n');
+            if rec.is_empty() {
                 continue;
             }
-            remote_branches.push(BranchEntry {
-                name: short_name.to_string(),
-                full_ref: full_ref.to_string(),
-                oid: oid.to_string(),
-                is_remote: true,
-                is_current: false,
-                upstream: None,
-                track: String::new(),
-                subject,
-                author_date: date,
-            });
-        } else if full_ref.starts_with("refs/tags/") {
-            tags.push(TagEntry {
-                name: short_name.to_string(),
-                oid: oid.to_string(),
-                subject,
-                date,
-            });
+            let cols: Vec<&str> = rec.split('\0').collect();
+            if cols.len() < 8 {
+                continue;
+            }
+            let full_ref = cols[0];
+            let short_name = cols[1];
+            let oid = cols[2];
+            let is_current = cols[3].trim() == "*";
+            let upstream = if cols[4].is_empty() {
+                None
+            } else {
+                Some(cols[4].to_string())
+            };
+            let track = cols[5].to_string();
+            let date = cols[6].to_string();
+            let subject = cols[7].trim().to_string();
+
+            if full_ref.starts_with("refs/heads/") {
+                if is_current {
+                    *cur = Some(short_name.to_string());
+                }
+                locals.push(BranchEntry {
+                    name: short_name.to_string(),
+                    full_ref: full_ref.to_string(),
+                    oid: oid.to_string(),
+                    is_remote: false,
+                    is_current,
+                    upstream,
+                    track,
+                    subject,
+                    author_date: date,
+                });
+            } else if full_ref.starts_with("refs/remotes/") {
+                if short_name.ends_with("/HEAD") {
+                    continue;
+                }
+                remotes.push(BranchEntry {
+                    name: short_name.to_string(),
+                    full_ref: full_ref.to_string(),
+                    oid: oid.to_string(),
+                    is_remote: true,
+                    is_current: false,
+                    upstream: None,
+                    track: String::new(),
+                    subject,
+                    author_date: date,
+                });
+            } else if full_ref.starts_with("refs/tags/") {
+                tag_list.push(TagEntry {
+                    name: short_name.to_string(),
+                    oid: oid.to_string(),
+                    subject,
+                    date,
+                });
+            }
         }
+    };
+
+    parse_records(
+        &heads_out.stdout_lossy(),
+        &mut current_branch,
+        &mut local_branches,
+        &mut remote_branches,
+        &mut tags,
+    );
+    if let Some(ro) = remotes_out {
+        parse_records(
+            &ro.stdout_lossy(),
+            &mut current_branch,
+            &mut local_branches,
+            &mut remote_branches,
+            &mut tags,
+        );
+    }
+    if let Some(to) = tags_out {
+        parse_records(
+            &to.stdout_lossy(),
+            &mut current_branch,
+            &mut local_branches,
+            &mut remote_branches,
+            &mut tags,
+        );
     }
 
-    Ok(BranchesResponse {
+    let response = BranchesResponse {
         repo_root: repo_root.to_string_lossy().into_owned(),
         current_branch,
         local_branches,
         remote_branches,
         tags,
-    })
+    };
+
+    let mut guard = BRANCHES_CACHE.write();
+    if guard.len() > 32 {
+        guard.retain(|_, (ts, _)| ts.elapsed() <= BRANCHES_CACHE_TTL);
+    }
+    guard.insert(cache_key, (Instant::now(), response.clone()));
+
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dir_status_map_aggregates_highest_priority_for_ancestors() {
+        let mut files = HashMap::new();
+        files.insert("src/a/b/new.ts".to_string(), "?".to_string());
+        files.insert("src/a/mod.ts".to_string(), "M".to_string());
+        files.insert("src/conflict.ts".to_string(), "U".to_string());
+        files.insert("docs/readme.md".to_string(), "A".to_string());
+
+        let dirs = build_dir_status_map(&files);
+        assert_eq!(dirs.get("src/a/b").map(String::as_str), Some("?"));
+        assert_eq!(dirs.get("src/a").map(String::as_str), Some("M"));
+        assert_eq!(dirs.get("src").map(String::as_str), Some("U"));
+        assert_eq!(dirs.get("docs").map(String::as_str), Some("A"));
+        assert_eq!(dirs.get("missing"), None);
+    }
 }

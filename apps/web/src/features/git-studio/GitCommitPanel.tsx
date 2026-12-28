@@ -14,9 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import { GitDiffViewer } from './GitDiffViewer';
 import { GitStashPopover } from './GitStashPopover';
 import { SplitResizer, readStoredSplitSize } from './SplitResizer';
+import { gpuTransformStyle, useVirtualRows } from './useVirtualRows';
 import {
   applyGitHunk,
   changeKindShort,
@@ -45,17 +47,25 @@ interface SelectedChange {
 export interface GitCommitPanelProps {
   rootPath: string;
   status: GitStatusResponse | null;
+  loadingStatus?: boolean;
   onRefresh: () => Promise<void> | void;
   onNotify: (msg: string, isError?: boolean) => void;
   onOpenInReader?: (path: string) => void;
   onSendToChat?: (prompt: string) => void;
 }
 
+type CommitGroupKey = 'conflicted' | 'staged' | 'unstaged' | 'untracked';
+type CommitFlatRow =
+  | { kind: 'group'; key: CommitGroupKey; title: string; count: number; isOpen: boolean }
+  | { kind: 'file'; key: CommitGroupKey; scope: SelectedScope; item: StatusFileEntry };
+
 const LEFT_WIDTH_KEY = 'mateone.gitStudio.commitLeftWidth';
+const CHANGE_ROW_HEIGHT = 38;
 
 export function GitCommitPanel({
   rootPath,
   status,
+  loadingStatus = false,
   onRefresh,
   onNotify,
   onOpenInReader,
@@ -280,144 +290,171 @@ export function GitCommitPanel({
     onSendToChat(prompt);
   };
 
-  const renderGroup = (
-    key: 'conflicted' | 'staged' | 'unstaged' | 'untracked',
-    title: string,
-    rawItems: StatusFileEntry[],
-    scope: SelectedScope,
-    headerAction?: React.ReactNode,
-  ) => {
-    const items = filterEntry(rawItems);
-    if (items.length === 0) return null;
-    const isOpen = openGroups[key];
-    return (
-      <div className="border-b" style={{ borderColor: 'var(--mo-border-default)' }}>
+  const flatRows = useMemo<CommitFlatRow[]>(() => {
+    if (!status) return [];
+    const groups: Array<{
+      key: CommitGroupKey;
+      title: string;
+      rawItems: StatusFileEntry[];
+      scope: SelectedScope;
+    }> = [
+      { key: 'conflicted', title: t('gitStudio.commit.groupConflicted'), rawItems: status.conflicted, scope: 'unstaged' },
+      { key: 'staged', title: t('gitStudio.commit.groupStaged'), rawItems: status.staged, scope: 'staged' },
+      { key: 'unstaged', title: t('gitStudio.commit.groupUnstaged'), rawItems: status.unstaged, scope: 'unstaged' },
+      { key: 'untracked', title: t('gitStudio.commit.groupUntracked'), rawItems: status.untracked, scope: 'untracked' },
+    ];
+    const out: CommitFlatRow[] = [];
+    for (const g of groups) {
+      const items = filterEntry(g.rawItems);
+      if (items.length === 0) continue;
+      const isOpen = openGroups[g.key];
+      out.push({ kind: 'group', key: g.key, title: g.title, count: items.length, isOpen });
+      if (isOpen) {
+        for (const item of items) {
+          out.push({ kind: 'file', key: g.key, scope: g.scope, item });
+        }
+      }
+    }
+    return out;
+  }, [status, filterEntry, openGroups, t]);
+
+  const listVirtual = useVirtualRows(flatRows.length, CHANGE_ROW_HEIGHT, 20);
+  const visibleRows = useMemo(
+    () => flatRows.slice(listVirtual.startIndex, listVirtual.endIndex),
+    [flatRows, listVirtual.startIndex, listVirtual.endIndex],
+  );
+
+  const renderFlatRow = (row: CommitFlatRow) => {
+    if (row.kind === 'group') {
+      return (
         <div
-          className="flex items-center justify-between gap-1 px-2.5 py-1.5 text-[11px] font-semibold"
-          style={{ color: 'var(--mo-fg-secondary)' }}
+          key={`group:${row.key}`}
+          className="flex items-center justify-between gap-1 border-b px-2.5 text-[11px] font-semibold"
+          style={{
+            height: `${CHANGE_ROW_HEIGHT}px`,
+            borderColor: 'var(--mo-border-default)',
+            backgroundColor: 'var(--mo-bg-surface)',
+            color: 'var(--mo-fg-secondary)',
+          }}
         >
           <button
             type="button"
-            onClick={() => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))}
-            className="flex min-w-0 cursor-pointer items-center gap-1"
+            onClick={() => setOpenGroups((prev) => ({ ...prev, [row.key]: !prev[row.key] }))}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1"
           >
-            {isOpen ? (
+            {row.isOpen ? (
               <ChevronDown className="h-3.5 w-3.5 shrink-0" />
             ) : (
               <ChevronRight className="h-3.5 w-3.5 shrink-0" />
             )}
-            <span className="truncate">{title}</span>
+            <span className="truncate">{row.title}</span>
             <span
               className="rounded-full px-1.5 text-[10px] font-medium"
               style={{ backgroundColor: 'var(--mo-bg-elevated)', color: 'var(--mo-fg-muted)' }}
             >
-              {items.length}
+              {row.count}
             </span>
           </button>
-          {headerAction}
         </div>
-        {isOpen && (
-          <div className="pb-1">
-            {items.map((item) => {
-              const badge = changeKindShort(item.kind);
-              const color = statusBadgeColor(badge);
-              const isSelected = selected?.path === item.path && selected.scope === scope;
-              const discardKey = `${key}:${item.path}`;
-              const slashIdx = item.path.lastIndexOf('/');
-              const fileName = slashIdx >= 0 ? item.path.slice(slashIdx + 1) : item.path;
-              const dirPart = slashIdx >= 0 ? item.path.slice(0, slashIdx) : '';
-              return (
-                <div
-                  key={discardKey}
-                  className="group flex items-center gap-1.5 px-2.5 py-1 text-xs transition-colors"
-                  style={{
-                    backgroundColor: isSelected ? 'var(--mo-bg-elevated)' : 'transparent',
-                  }}
+      );
+    }
+
+    const { item, key, scope } = row;
+    const badge = changeKindShort(item.kind);
+    const color = statusBadgeColor(badge);
+    const isSelected = selected?.path === item.path && selected.scope === scope;
+    const discardKey = `${key}:${item.path}`;
+    const slashIdx = item.path.lastIndexOf('/');
+    const fileName = slashIdx >= 0 ? item.path.slice(slashIdx + 1) : item.path;
+    const dirPart = slashIdx >= 0 ? item.path.slice(0, slashIdx) : '';
+    return (
+      <div
+        key={discardKey}
+        className="group flex items-center gap-1.5 px-2.5 text-xs transition-colors"
+        style={{
+          height: `${CHANGE_ROW_HEIGHT}px`,
+          backgroundColor: isSelected ? 'var(--mo-bg-elevated)' : 'transparent',
+        }}
+      >
+        <span
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
+          style={{ color, backgroundColor: `${color}1f` }}
+        >
+          {badge}
+        </span>
+        <button
+          type="button"
+          onClick={() => setSelected({ path: item.path, scope })}
+          className="min-w-0 flex-1 cursor-pointer text-left leading-tight"
+          title={item.oldPath ? `${item.oldPath} → ${item.path}` : item.path}
+        >
+          <div className="truncate text-[11.5px]" style={{ color: 'var(--mo-fg-primary)' }}>
+            {fileName}
+          </div>
+          {dirPart && (
+            <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+              {dirPart}
+            </div>
+          )}
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
+          {onOpenInReader && key !== 'conflicted' && (
+            <button
+              type="button"
+              onClick={() => onOpenInReader(item.path)}
+              className="mo-hover hidden h-5 w-5 cursor-pointer items-center justify-center rounded group-hover:inline-flex"
+              style={{ color: 'var(--mo-fg-muted)' }}
+              title={t('gitStudio.action.openInReader')}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+          )}
+          {key === 'staged' ? (
+            <button
+              type="button"
+              onClick={() => void handleUnstage([item.path])}
+              className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
+              style={{ color: 'var(--mo-fg-muted)' }}
+              title={t('gitStudio.commit.unstage')}
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+          ) : (
+            <>
+              {confirmDiscardKey === discardKey ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDiscard(item.path, key === 'untracked')}
+                  className="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded bg-red-500/15 px-1.5 text-[10px] font-medium text-red-600 dark:text-red-400"
                 >
-                  <span
-                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
-                    style={{ color, backgroundColor: `${color}1f` }}
-                  >
-                    {badge}
-                  </span>
+                  <Check className="h-2.5 w-2.5" />
+                  <span>{t('gitStudio.commit.confirm')}</span>
+                </button>
+              ) : (
+                key !== 'conflicted' && (
                   <button
                     type="button"
-                    onClick={() => setSelected({ path: item.path, scope })}
-                    className="min-w-0 flex-1 cursor-pointer text-left"
-                    title={item.oldPath ? `${item.oldPath} → ${item.path}` : item.path}
+                    onClick={() => setConfirmDiscardKey(discardKey)}
+                    className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:text-red-500"
+                    style={{ color: 'var(--mo-fg-muted)' }}
+                    title={t('gitStudio.commit.discard')}
                   >
-                    <div className="truncate text-[11.5px]" style={{ color: 'var(--mo-fg-primary)' }}>
-                      {fileName}
-                    </div>
-                    {dirPart && (
-                      <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                        {dirPart}
-                      </div>
-                    )}
+                    <RotateCcw className="h-3 w-3" />
                   </button>
-                  <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
-                    {onOpenInReader && key !== 'conflicted' && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenInReader(item.path)}
-                        className="mo-hover hidden h-5 w-5 cursor-pointer items-center justify-center rounded group-hover:inline-flex"
-                        style={{ color: 'var(--mo-fg-muted)' }}
-                        title={t('gitStudio.action.openInReader')}
-                      >
-                        <Code2 className="h-3 w-3" />
-                      </button>
-                    )}
-                    {key === 'staged' ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleUnstage([item.path])}
-                        className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
-                        style={{ color: 'var(--mo-fg-muted)' }}
-                        title={t('gitStudio.commit.unstage')}
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                    ) : (
-                      <>
-                        {confirmDiscardKey === discardKey ? (
-                          <button
-                            type="button"
-                            onClick={() => void handleDiscard(item.path, key === 'untracked')}
-                            className="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded bg-red-500/15 px-1.5 text-[10px] font-medium text-red-600 dark:text-red-400"
-                          >
-                            <Check className="h-2.5 w-2.5" />
-                            <span>{t('gitStudio.commit.confirm')}</span>
-                          </button>
-                        ) : (
-                          key !== 'conflicted' && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDiscardKey(discardKey)}
-                              className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:text-red-500"
-                              style={{ color: 'var(--mo-fg-muted)' }}
-                              title={t('gitStudio.commit.discard')}
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                            </button>
-                          )
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void handleStage([item.path])}
-                          className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
-                          style={{ color: 'var(--mo-fg-muted)' }}
-                          title={t('gitStudio.commit.stage')}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => void handleStage([item.path])}
+                className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded"
+                style={{ color: 'var(--mo-fg-muted)' }}
+                title={t('gitStudio.commit.stage')}
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
     );
   };
@@ -496,18 +533,33 @@ export function GitCommitPanel({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {allGroupsEmpty ? (
+        <div
+          ref={listVirtual.containerRef}
+          onScroll={listVirtual.onScroll}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
+          {loadingStatus && !status ? (
+            <UiProcessLoader
+              variant="panel"
+              compactCard
+              scene="repo"
+              title={t('gitStudio.loading.repoStatusTitle')}
+              steps={[
+                t('gitStudio.loading.stepScanTree'),
+                t('gitStudio.loading.stepAggregateStatus'),
+                t('gitStudio.loading.stepRenderVirtual'),
+              ]}
+            />
+          ) : allGroupsEmpty ? (
             <div className="px-4 py-10 text-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
               {t('gitStudio.commit.cleanWorkingTree')}
             </div>
           ) : (
-            <>
-              {renderGroup('conflicted', t('gitStudio.commit.groupConflicted'), status?.conflicted ?? [], 'unstaged')}
-              {renderGroup('staged', t('gitStudio.commit.groupStaged'), status?.staged ?? [], 'staged')}
-              {renderGroup('unstaged', t('gitStudio.commit.groupUnstaged'), status?.unstaged ?? [], 'unstaged')}
-              {renderGroup('untracked', t('gitStudio.commit.groupUntracked'), status?.untracked ?? [], 'untracked')}
-            </>
+            <div className="relative" style={{ height: `${listVirtual.totalHeight}px` }}>
+              <div className="absolute inset-x-0 top-0" style={gpuTransformStyle(listVirtual.offsetY)}>
+                {visibleRows.map(renderFlatRow)}
+              </div>
+            </div>
           )}
         </div>
 

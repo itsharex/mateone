@@ -4,6 +4,8 @@ import { DEFAULT_NAV_ORDER, DEFAULT_PINNED_NAV_IDS } from '../components/sidebar
 import {
   changeKindShort,
   fetchCodeFile,
+  fetchGitBranches,
+  fetchProjectFileIndex,
   inferCodeBlockFilePath,
   parsePrUrlClient,
   searchProjectCode,
@@ -293,5 +295,37 @@ describe('Git Studio navigation and helpers', () => {
     expect(inferCodeBlockFilePath('css', '/* styles/theme.css */\nbody {}')).toBe('styles/theme.css');
     expect(inferCodeBlockFilePath('ts', '// plain comment\nconst a = 1;')).toBeNull();
     expect(inferCodeBlockFilePath('ts', '// ../escape.ts\nconst a = 1;')).toBeNull();
+  });
+
+  it('sends bounded query params for branches and files-index APIs', async () => {
+    const urls: string[] = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ localBranches: [], remoteBranches: [], tags: [], files: [], truncated: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+    try {
+      await fetchGitBranches('/repo/orca', { localOnly: true });
+      await fetchGitBranches('/repo/orca', { limit: 40 });
+      await fetchProjectFileIndex('/repo/orca', { q: 'App', limit: 60 });
+
+      expect(urls[0]).toContain('/v1/git-studio/branches?');
+      expect(urls[0]).toContain('localOnly=true');
+      expect(urls[1]).toContain('limit=40');
+      expect(urls[2]).toContain('/v1/git-studio/files-index?');
+      expect(urls[2]).toContain('q=App');
+      expect(urls[2]).toContain('limit=60');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('skips symbol outline extraction for non-code data and lock formats', () => {
+    expect(extractCodeSymbols('packages:\n  foo:\n    version: 1.0.0\n', 'yaml')).toEqual([]);
+    expect(extractCodeSymbols('{"name":"demo","version":"1.0.0"}', 'json')).toEqual([]);
+    expect(extractCodeSymbols('function hello() {}', 'typescript').length).toBeGreaterThan(0);
   });
 });

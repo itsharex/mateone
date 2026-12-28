@@ -8,7 +8,8 @@ use axum::{
 use mateone_git_studio::{
     apply_hunk_action, checkout_branch, checkout_pr_branch, cherry_pick, comment_pull_request,
     commit_changes, create_pull_request, detect_pr_context, discard_files, fetch_remote,
-    list_branches_and_tags, list_directory, list_file_index, list_project_tree, list_pull_requests,
+    list_branches_and_tags_filtered, list_directory, list_file_index_filtered, list_project_tree,
+    list_pull_requests,
     list_stashes, merge_pull_request, pull_changes, push_changes, read_code_file, read_commit_detail,
     read_commit_graph, read_diff, read_file_blame, read_pr_detail, read_status, resolve_pr_by_url,
     revert_commit, save_code_file, search_project_code, stage_all, stage_files, stash_apply_or_pop,
@@ -218,8 +219,29 @@ async fn get_status(Query(q): Query<RootQuery>) -> impl IntoResponse {
     }
 }
 
-async fn get_branches(Query(q): Query<RootQuery>) -> impl IntoResponse {
-    match list_branches_and_tags(&q.root).await {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchesQuery {
+    pub root: String,
+    #[serde(default)]
+    pub local_only: bool,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesIndexQuery {
+    pub root: String,
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+async fn get_branches(Query(q): Query<BranchesQuery>) -> impl IntoResponse {
+    let cap = q.limit.unwrap_or(60).clamp(1, 300);
+    match list_branches_and_tags_filtered(&q.root, q.local_only, cap, cap).await {
         Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
         Err(e) => map_err(e),
     }
@@ -375,8 +397,8 @@ async fn get_dir(Query(q): Query<DirQuery>) -> impl IntoResponse {
     }
 }
 
-async fn get_files_index(Query(q): Query<RootQuery>) -> impl IntoResponse {
-    match list_file_index(&q.root).await {
+async fn get_files_index(Query(q): Query<FilesIndexQuery>) -> impl IntoResponse {
+    match list_file_index_filtered(&q.root, q.q.as_deref(), q.limit).await {
         Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
         Err(e) => map_err(e),
     }

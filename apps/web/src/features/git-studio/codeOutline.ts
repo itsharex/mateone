@@ -24,10 +24,22 @@ export interface TextMatch {
 
 const MAX_SYMBOLS = 250;
 const MAX_MATCHES = 2_000;
+const NON_CODE_OUTLINE_LANGS = new Set([
+  'yaml',
+  'yml',
+  'json',
+  'jsonc',
+  'toml',
+  'ini',
+  'xml',
+  'lock',
+]);
 
 export function extractCodeSymbols(content: string, language?: string): CodeSymbol[] {
   if (!content) return [];
   const lang = (language ?? '').toLowerCase();
+  if (NON_CODE_OUTLINE_LANGS.has(lang)) return [];
+  if (!lang && content.length > 400_000) return [];
   const lines = content.split('\n');
   const out: CodeSymbol[] = [];
 

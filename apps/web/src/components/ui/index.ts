@@ -11,3 +11,11 @@ export {
   type UiStatusBadgeProps,
   type UiStatusToggleProps,
 } from './StatusToggle';
+export {
+  UiBrandMark,
+  UiProcessLoader,
+  type UiBrandMarkProps,
+  type UiProcessLoaderProps,
+  type UiProcessLoaderScene,
+  type UiProcessLoaderVariant,
+} from './ProcessLoader';

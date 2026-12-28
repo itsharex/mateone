@@ -497,6 +497,7 @@ export function GitStudioView({
                 <GitCommitPanel
                   rootPath={rootPath}
                   status={status}
+                  loadingStatus={loading && !status}
                   onRefresh={refreshStatus}
                   onNotify={notify}
                   onOpenInReader={handleOpenInReader}

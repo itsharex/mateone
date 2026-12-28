@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { GitDiffViewer } from './GitDiffViewer';
 import { GRAPH_ROW_HEIGHT, GitLogGraphRow } from './GitLogGraphSvg';
@@ -70,7 +71,8 @@ export function GitLogPanel({
   const [filesWidth, setFilesWidth] = useState(() => readStoredSplitSize(LOG_FILES_WIDTH_KEY, 264, 180, 480));
 
   const [branches, setBranches] = useState<BranchesResponse | null>(null);
-  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
+  // Default to current branch (HEAD) for instant load on repos with tens of thousands of remote refs.
+  const [selectedBranch, setSelectedBranch] = useState<string>('__head__');
   const [searchText, setSearchText] = useState('');
   const [authorText, setAuthorText] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -110,7 +112,7 @@ export function GitLogPanel({
   const loadBranches = useCallback(async () => {
     if (!rootPath) return;
     try {
-      const res = await fetchGitBranches(rootPath);
+      const res = await fetchGitBranches(rootPath, { limit: 40 });
       setBranches(res);
     } catch (err) {
       if (!isAbortError(err)) setBranches(null);
@@ -128,8 +130,11 @@ export function GitLogPanel({
         const res = await fetchGitLog(
           {
             root: rootPath,
-            branch: selectedBranch ?? undefined,
-            allRefs: selectedBranch === null,
+            branch:
+              selectedBranch === '__head__' || selectedBranch === '__all__'
+                ? undefined
+                : selectedBranch,
+            allRefs: selectedBranch === '__all__',
             query: debouncedQuery || undefined,
             author: debouncedAuthor || undefined,
             path: pathFilter?.trim() || undefined,
@@ -402,11 +407,24 @@ export function GitLogPanel({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-1.5 text-[11.5px]">
           <button
             type="button"
-            onClick={() => setSelectedBranch(null)}
+            onClick={() => setSelectedBranch('__head__')}
             className="mo-hover flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-left font-medium"
             style={{
-              backgroundColor: selectedBranch === null ? 'var(--mo-bg-elevated)' : 'transparent',
-              color: selectedBranch === null ? 'var(--mo-fg-primary)' : 'var(--mo-fg-secondary)',
+              backgroundColor: selectedBranch === '__head__' ? 'var(--mo-bg-elevated)' : 'transparent',
+              color: selectedBranch === '__head__' ? 'var(--mo-fg-primary)' : 'var(--mo-fg-secondary)',
+            }}
+          >
+            <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t('gitStudio.log.currentBranch')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedBranch('__all__')}
+            className="mo-hover flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-left font-medium"
+            style={{
+              backgroundColor: selectedBranch === '__all__' ? 'var(--mo-bg-elevated)' : 'transparent',
+              color: selectedBranch === '__all__' ? 'var(--mo-fg-primary)' : 'var(--mo-fg-secondary)',
             }}
           >
             <GitFork className="h-3.5 w-3.5 shrink-0" />
@@ -548,9 +566,16 @@ export function GitLogPanel({
           style={{ height: `${topHeight}px` }}
         >
           {loadingLog && commits.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-              {t('gitStudio.common.loading')}
-            </div>
+            <UiProcessLoader
+              variant="panel"
+              scene="repo"
+              title={t('gitStudio.loading.logTitle')}
+              steps={[
+                t('gitStudio.loading.stepWalkCommits'),
+                t('gitStudio.loading.stepBuildGraph'),
+                t('gitStudio.loading.stepHydrateRefs'),
+              ]}
+            />
           ) : commits.length === 0 ? (
             <div className="flex h-full items-center justify-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
               {t('gitStudio.log.empty')}

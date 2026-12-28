@@ -11,9 +11,11 @@ import {
   Search,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { UiProcessLoader } from '../../components/ui';
 import {
   checkoutGitBranch,
   fetchGitBranches,
+  isAbortError,
   type BranchEntry,
 } from './gitStudioApi';
 
@@ -59,15 +61,25 @@ export function GitBranchPicker({
 
   useEffect(() => {
     if (!open || !rootPath) return;
+    const ctrl = new AbortController();
     setQuery('');
     setCreatingOpen(false);
     setNewBranchName('');
     setLoading(true);
-    fetchGitBranches(rootPath)
-      .then((res) => setBranches(res.localBranches))
-      .catch((err) => onNotify(err instanceof Error ? err.message : String(err), true))
-      .finally(() => setLoading(false));
+    fetchGitBranches(rootPath, { localOnly: true, signal: ctrl.signal })
+      .then((res) => {
+        if (!ctrl.signal.aborted) setBranches(res.localBranches);
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted && !isAbortError(err)) {
+          onNotify(err instanceof Error ? err.message : String(err), true);
+        }
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
     requestAnimationFrame(() => searchRef.current?.focus());
+    return () => ctrl.abort();
   }, [open, rootPath, onNotify]);
 
   useEffect(() => {
@@ -222,9 +234,8 @@ export function GitBranchPicker({
 
             <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
               {loading ? (
-                <div className="flex items-center justify-center gap-1.5 py-6 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{t('gitStudio.common.loading')}</span>
+                <div className="flex items-center justify-center py-6">
+                  <UiProcessLoader variant="inline" title={t('gitStudio.common.loading')} />
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="py-5 text-center text-[11.5px]" style={{ color: 'var(--mo-fg-muted)' }}>

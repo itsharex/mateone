@@ -326,6 +326,7 @@ pub async fn push_changes(
             out.stderr
         }));
     }
+    crate::status::invalidate_branches_cache(&repo_root);
     Ok(GitOpResult {
         ok: true,
         message: "pushed".to_string(),
@@ -348,6 +349,7 @@ pub async fn pull_changes(raw_root: &str, rebase: bool) -> Result<GitOpResult> {
             out.stderr
         }));
     }
+    crate::status::invalidate_branches_cache(&repo_root);
     Ok(GitOpResult {
         ok: true,
         message: "pulled".to_string(),
@@ -365,6 +367,7 @@ pub async fn checkout_branch(raw_root: &str, target: &str, create: bool) -> Resu
         vec!["checkout".to_string(), name.clone()]
     };
     let out = run_git_ok(&repo_root, &args).await?;
+    crate::status::invalidate_branches_cache(&repo_root);
     Ok(GitOpResult {
         ok: true,
         message: if create {
@@ -424,6 +427,7 @@ pub async fn fetch_remote(raw_root: &str, remote: Option<&str>) -> Result<GitOpR
             out.stderr
         }));
     }
+    crate::status::invalidate_branches_cache(&repo_root);
     Ok(GitOpResult {
         ok: true,
         message: "fetched".to_string(),
