@@ -550,10 +550,11 @@ pub(crate) fn apply_harness_bundle_to_cli_request(
         .approval_mode
         .as_deref()
         .is_some_and(|m| m.eq_ignore_ascii_case("strict"))
-        && req
-            .permission_mode
-            .as_deref()
-            .is_some_and(|m| m.eq_ignore_ascii_case("bypassPermissions"))
+        && req.permission_mode.as_deref().is_some_and(|m| {
+            m.eq_ignore_ascii_case("bypassPermissions")
+                || m.eq_ignore_ascii_case("auto")
+                || m.eq_ignore_ascii_case("acceptEdits")
+        })
     {
         req.permission_mode = Some("default".to_string());
     }

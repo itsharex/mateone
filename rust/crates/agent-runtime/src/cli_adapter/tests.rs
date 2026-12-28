@@ -95,7 +95,7 @@ fn builds_command_specs_for_all_cli_peers() {
     assert_eq!(codex.binary, "codex");
     assert_eq!(codex.args[0], "exec");
     assert!(codex.args.contains(&"--json".into()));
-    assert!(codex.args.contains(&"workspace-write".into()));
+    assert!(codex.args.contains(&"--approve-for-me".into()));
 
     let kimi = build_cli_command_spec(&CliTurnStreamRequest {
         harness_kind: "kimi".into(),
@@ -137,8 +137,8 @@ fn builds_command_specs_for_all_cli_peers() {
         system_prompt: None,
         images: Vec::new(),
     });
-    assert!(!kimi_bypass.args.contains(&"--auto".into()));
-    assert!(kimi_bypass.args.contains(&"-y".into()));
+    assert!(kimi_bypass.args.contains(&"--auto".into()));
+    assert!(!kimi_bypass.args.contains(&"-y".into()));
 
     let qoder = build_cli_command_spec(&CliTurnStreamRequest {
         harness_kind: "qoder".into(),
@@ -159,7 +159,8 @@ fn builds_command_specs_for_all_cli_peers() {
     });
     assert_eq!(qoder.binary, "qodercli");
     assert!(qoder.args.contains(&"-f".into()));
-    assert!(qoder.args.contains(&"--yolo".into()));
+    assert!(qoder.args.contains(&"--dangerously-skip-permissions".into()));
+    assert!(!qoder.args.contains(&"--yolo".into()));
 
     let cursor = build_cli_command_spec(&CliTurnStreamRequest {
         harness_kind: "cursor".into(),
@@ -1486,4 +1487,72 @@ fn parses_aider_banners_goose_messages_cline_say_and_yaml_models() {
         parse_yaml_scalar_field(goose_yaml, &["GOOSE_MODEL", "model"]).as_deref(),
         Some("gpt-5.4")
     );
+}
+
+#[test]
+fn permission_mode_flags_cover_all_harnesses_and_codex_resume() {
+    let mk = |harness: &str, perm: &str, resume: Option<&str>| {
+        build_cli_command_spec(&CliTurnStreamRequest {
+            harness_kind: harness.into(),
+            cwd: "/tmp/repo".into(),
+            prompt: "check".into(),
+            session_id: None,
+            interactive_permissions: None,
+            model: None,
+            permission_mode: Some(perm.into()),
+            resume_session_id: resume.map(ToString::to_string),
+            credential_mode: CliCredentialMode::Native,
+            base_url: None,
+            api_key: None,
+            binary_path: None,
+            reasoning_effort: None,
+            system_prompt: None,
+            images: Vec::new(),
+        })
+    };
+
+    // Claude Code
+    assert!(mk("claude-code", "auto", None).args.windows(2).any(|w| w == ["--permission-mode", "auto"]));
+    assert!(mk("claude-code", "bypassPermissions", None).args.contains(&"--dangerously-skip-permissions".into()));
+    assert!(mk("claude-code", "plan", None).args.windows(2).any(|w| w == ["--permission-mode", "plan"]));
+
+    // Codex fresh + resume
+    assert!(mk("codex", "auto", None).args.contains(&"--approve-for-me".into()));
+    assert!(mk("codex", "bypassPermissions", None).args.contains(&"--dangerously-bypass-approvals-and-sandbox".into()));
+    assert!(mk("codex", "plan", None).args.windows(2).any(|w| w == ["--sandbox", "read-only"]));
+    assert!(mk("codex", "default", None).args.windows(2).any(|w| w == ["--sandbox", "workspace-write"]));
+
+    assert!(mk("codex", "bypassPermissions", Some("th_1")).args.contains(&"--dangerously-bypass-approvals-and-sandbox".into()));
+    assert!(mk("codex", "plan", Some("th_1")).args.contains(&"sandbox_mode=\"read-only\"".into()));
+    assert!(mk("codex", "auto", Some("th_1")).args.contains(&"sandbox_mode=\"workspace-write\"".into()));
+
+    // Qoder CLI
+    assert!(mk("qoder", "auto", None).args.windows(2).any(|w| w == ["--permission-mode", "auto"]));
+    assert!(mk("qoder", "bypassPermissions", None).args.contains(&"--dangerously-skip-permissions".into()));
+    assert!(mk("qoder", "plan", None).args.windows(2).any(|w| w == ["--permission-mode", "default"]));
+
+    // Gemini CLI
+    assert!(mk("gemini-cli", "auto", None).args.windows(2).any(|w| w == ["--approval-mode", "auto_edit"]));
+    assert!(mk("gemini-cli", "bypassPermissions", None).args.windows(2).any(|w| w == ["--approval-mode", "yolo"]));
+
+    // Kimi Code
+    assert!(mk("kimi-code", "auto", None).args.contains(&"-y".into()));
+    assert!(mk("kimi-code", "bypassPermissions", None).args.contains(&"--auto".into()));
+
+    // CodeBuddy / WorkBuddy
+    assert!(mk("codebuddy", "auto", None).args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+    assert!(mk("codebuddy", "bypassPermissions", None).args.contains(&"-y".into()));
+
+    // Taiyi
+    assert!(mk("taiyi", "auto", None).args.windows(2).any(|w| w == ["--mode", "auto"]));
+    assert!(mk("taiyi", "bypassPermissions", None).args.windows(2).any(|w| w == ["--mode", "full"]));
+
+    // Droid
+    assert!(mk("droid", "auto", None).args.windows(2).any(|w| w == ["--auto", "medium"]));
+    assert!(mk("droid", "bypassPermissions", None).args.windows(2).any(|w| w == ["--auto", "high"]));
+
+    // Claude auto-mode fallback detection
+    assert!(is_claude_auto_mode_unsupported("error: invalid --permission-mode value 'auto'"));
+    assert!(is_claude_auto_mode_unsupported("Auto mode is not available for this account"));
+    assert!(!is_claude_auto_mode_unsupported("401 unauthorized"));
 }

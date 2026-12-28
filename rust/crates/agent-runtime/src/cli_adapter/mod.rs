@@ -259,6 +259,21 @@ pub fn spawn_cli_turn_stream(
     ReceiverStream::new(rx)
 }
 
+pub(crate) fn is_claude_auto_mode_unsupported(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    let perm_flag_err = lower.contains("permission-mode")
+        && (lower.contains("invalid")
+            || lower.contains("unknown")
+            || lower.contains("unsupported")
+            || lower.contains("not a valid"));
+    let auto_mode_err = lower.contains("auto mode")
+        && (lower.contains("not available")
+            || lower.contains("not supported")
+            || lower.contains("unavailable")
+            || lower.contains("requires"));
+    perm_flag_err || auto_mode_err
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_cli_turn_inner(
     req: &CliTurnStreamRequest,
@@ -270,41 +285,49 @@ async fn run_cli_turn_inner(
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     started: Instant,
 ) {
-    if canonical == "codex" {
-        let outcome = crate::codex_app_server::run_codex_app_server_turn(
-            req,
-            canonical_cwd,
-            turn_id,
-            active_turns,
-            cancel_rx,
-            tx,
-            started,
-        )
-        .await;
-        if matches!(outcome, crate::codex_app_server::CodexRunOutcome::Finished) {
-            return;
+    let mut active_req = req.clone();
+    let mut allow_auto_fallback = true;
+    loop {
+        if canonical == "codex" {
+            let outcome = crate::codex_app_server::run_codex_app_server_turn(
+                &active_req,
+                canonical_cwd,
+                turn_id,
+                active_turns,
+                cancel_rx,
+                tx,
+                started,
+            )
+            .await;
+            if matches!(outcome, crate::codex_app_server::CodexRunOutcome::Finished) {
+                return;
+            }
         }
-    }
 
-    if let Some(acp_profile) = crate::acp_client::acp_profile_for_harness(canonical) {
-        let outcome = crate::acp_client::run_acp_turn(
-            acp_profile,
-            req,
-            canonical_cwd,
-            turn_id,
-            active_turns,
-            cancel_rx,
-            tx,
-            started,
-        )
-        .await;
-        if matches!(outcome, crate::acp_client::AcpRunOutcome::Finished) {
-            return;
+        if let Some(acp_profile) = crate::acp_client::acp_profile_for_harness(canonical) {
+            let outcome = crate::acp_client::run_acp_turn(
+                acp_profile,
+                &active_req,
+                canonical_cwd,
+                turn_id,
+                active_turns,
+                cancel_rx,
+                tx,
+                started,
+            )
+            .await;
+            if matches!(outcome, crate::acp_client::AcpRunOutcome::Finished) {
+                return;
+            }
         }
-    }
 
-    let prepared = prepare_cli_prompt_and_images(&req.prompt, &req.images);
-    let mut spec = build_cli_command_spec_with_images(req, &prepared.clean_prompt, &prepared.images);
+        let prepared = prepare_cli_prompt_and_images(&active_req.prompt, &active_req.images);
+        let mut spec = build_cli_command_spec_with_images(
+            &active_req,
+            &prepared.clean_prompt,
+            &prepared.images,
+        );
+        let req = &active_req;
     let resolved_bin = req
         .binary_path
         .as_deref()
@@ -595,6 +618,19 @@ async fn run_cli_turn_inner(
         return;
     }
 
+    if !cancelled
+        && allow_auto_fallback
+        && canonical == "claude-code"
+        && active_req.permission_mode.as_deref() == Some("auto")
+        && final_text.trim().is_empty()
+        && exit_code != 0
+        && is_claude_auto_mode_unsupported(&stderr_text)
+    {
+        allow_auto_fallback = false;
+        active_req.permission_mode = Some("acceptEdits".to_string());
+        continue;
+    }
+
     if !cancelled && final_text.trim().is_empty() {
         let msg = format_empty_cli_output_error(canonical, &stderr_text, exit_code);
         let _ = tx
@@ -620,6 +656,8 @@ async fn run_cli_turn_inner(
             exit_code,
         }))
         .await;
+    break;
+    }
 }
 
 fn kill_child_process_tree(child: &mut tokio::process::Child) {

@@ -599,6 +599,18 @@ mod tests {
         });
         assert!(crate::server::apply_harness_bundle_to_cli_request(&bundle_state, &mut req).is_ok());
         assert_eq!(req.permission_mode.as_deref(), Some("default"));
+
+        req.permission_mode = Some("auto".to_string());
+        assert!(crate::server::apply_harness_bundle_to_cli_request(&bundle_state, &mut req).is_ok());
+        assert_eq!(req.permission_mode.as_deref(), Some("default"));
+
+        req.permission_mode = Some("acceptEdits".to_string());
+        assert!(crate::server::apply_harness_bundle_to_cli_request(&bundle_state, &mut req).is_ok());
+        assert_eq!(req.permission_mode.as_deref(), Some("default"));
+
+        req.permission_mode = Some("plan".to_string());
+        assert!(crate::server::apply_harness_bundle_to_cli_request(&bundle_state, &mut req).is_ok());
+        assert_eq!(req.permission_mode.as_deref(), Some("plan"));
         assert!(req
             .system_prompt
             .as_deref()

@@ -1039,6 +1039,12 @@ export async function executeCloudTurnAndPersist(params: {
   overrides: ResolvedRoute;
   activeHarness?: string;
   priorMessages?: SessionMessage[];
+  permissionMode?: WorkspacePermissionMode;
+  workspaceRoot?: string;
+  userIntent?: string;
+  onRequestToolApproval?: (
+    item: PendingPermissionItem,
+  ) => Promise<'allow_once' | 'allow_session' | 'reject'>;
   signal: AbortSignal;
   cliThinkingRef?: React.MutableRefObject<string>;
   onThinking?: (delta: string) => void;
@@ -1060,6 +1066,10 @@ export async function executeCloudTurnAndPersist(params: {
     overrides,
     activeHarness = 'mateone-cloud',
     priorMessages = [],
+    permissionMode,
+    workspaceRoot,
+    userIntent,
+    onRequestToolApproval,
     signal,
     cliThinkingRef,
     onThinking,
@@ -1109,6 +1119,11 @@ export async function executeCloudTurnAndPersist(params: {
           messages,
           tools: toolBundle.tools,
           systemToolAddendum: toolBundle.systemAddendum,
+          permissionMode,
+          workspaceRoot,
+          userIntent,
+          sessionId: targetSessionId,
+          onRequestToolApproval,
           engine: 'openai-chat',
           signal,
           onThinking,
@@ -1326,6 +1341,12 @@ export async function executeLocalModelTurnAndPersist(params: {
   };
   priorMessages: SessionMessage[];
   skipUserPersistence: boolean;
+  permissionMode?: WorkspacePermissionMode;
+  workspaceRoot?: string;
+  userIntent?: string;
+  onRequestToolApproval?: (
+    item: PendingPermissionItem,
+  ) => Promise<'allow_once' | 'allow_session' | 'reject'>;
   signal: AbortSignal;
   cliThinkingRef: React.MutableRefObject<string>;
   onThinking: (delta: string) => void;
@@ -1385,6 +1406,11 @@ export async function executeLocalModelTurnAndPersist(params: {
           tools: toolBundle.tools,
           systemToolAddendum: toolBundle.systemAddendum,
           reasoningEffort: params.reasoningEffort,
+          permissionMode: params.permissionMode,
+          workspaceRoot: params.workspaceRoot,
+          userIntent: params.userIntent,
+          sessionId: params.targetSessionId,
+          onRequestToolApproval: params.onRequestToolApproval,
           engine: 'rust-llm-bridge/local',
           signal: params.signal,
           onThinking: params.onThinking,
@@ -1540,6 +1566,12 @@ export async function executeCustomBridgeTurnAndPersist(params: {
   };
   priorMessages: SessionMessage[];
   skipUserPersistence: boolean;
+  permissionMode?: WorkspacePermissionMode;
+  workspaceRoot?: string;
+  userIntent?: string;
+  onRequestToolApproval?: (
+    item: PendingPermissionItem,
+  ) => Promise<'allow_once' | 'allow_session' | 'reject'>;
   signal: AbortSignal;
   cliThinkingRef: React.MutableRefObject<string>;
   onThinking: (delta: string) => void;
@@ -1561,6 +1593,11 @@ export async function executeCustomBridgeTurnAndPersist(params: {
       priorMessages: params.priorMessages,
       composedPrompt: params.executionPromptOverride ?? params.composedPrompt,
       systemPrompt: params.systemPrompt,
+      permissionMode: params.permissionMode,
+      workspaceRoot: params.workspaceRoot,
+      userIntent: params.userIntent,
+      sessionId: params.targetSessionId,
+      onRequestToolApproval: params.onRequestToolApproval,
       signal: params.signal,
       callbacks: {
         onThinking: params.onThinking,

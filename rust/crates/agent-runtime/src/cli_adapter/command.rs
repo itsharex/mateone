@@ -568,6 +568,23 @@ pub fn build_cli_command_spec_with_images(
                     args.push("--model".to_string());
                     args.push(m.to_string());
                 }
+                match perm {
+                    "bypassPermissions" => {
+                        args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
+                    }
+                    "plan" => {
+                        args.push("-c".to_string());
+                        args.push("sandbox_mode=\"read-only\"".to_string());
+                    }
+                    "auto" | "acceptEdits" => {
+                        args.push("-c".to_string());
+                        args.push("sandbox_mode=\"workspace-write\"".to_string());
+                    }
+                    _ => {
+                        args.push("-c".to_string());
+                        args.push("sandbox_mode=\"workspace-write\"".to_string());
+                    }
+                }
                 args.push(prompt_text.clone());
                 CliCommandSpec {
                     binary: "codex".to_string(),
@@ -601,8 +618,7 @@ pub fn build_cli_command_spec_with_images(
                         args.push("read-only".to_string());
                     }
                     "auto" | "acceptEdits" => {
-                        args.push("--sandbox".to_string());
-                        args.push("workspace-write".to_string());
+                        args.push("--approve-for-me".to_string());
                     }
                     "bypassPermissions" => {
                         args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
@@ -664,7 +680,7 @@ pub fn build_cli_command_spec_with_images(
                     args.push("--approval-mode".to_string());
                     args.push("plan".to_string());
                 }
-                "acceptEdits" => {
+                "auto" | "acceptEdits" => {
                     args.push("--approval-mode".to_string());
                     args.push("auto_edit".to_string());
                 }
@@ -703,7 +719,8 @@ pub fn build_cli_command_spec_with_images(
                 args.push(sid.to_string());
             }
             match perm {
-                "acceptEdits" | "bypassPermissions" => args.push("-y".to_string()),
+                "auto" | "acceptEdits" => args.push("-y".to_string()),
+                "bypassPermissions" => args.push("--auto".to_string()),
                 _ => {}
             }
             CliCommandSpec {
@@ -726,8 +743,19 @@ pub fn build_cli_command_spec_with_images(
                 args.push("-r".to_string());
                 args.push(sid.to_string());
             }
-            if perm == "bypassPermissions" {
-                args.push("--yolo".to_string());
+            match perm {
+                "auto" | "acceptEdits" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("auto".to_string());
+                }
+                "bypassPermissions" => {
+                    args.push("--dangerously-skip-permissions".to_string());
+                }
+                "plan" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("default".to_string());
+                }
+                _ => {}
             }
             CliCommandSpec {
                 binary: "qodercli".to_string(),
@@ -749,8 +777,19 @@ pub fn build_cli_command_spec_with_images(
                 args.push("--resume".to_string());
                 args.push(sid.to_string());
             }
-            if perm == "bypassPermissions" {
-                args.push("--yolo".to_string());
+            match perm {
+                "auto" | "acceptEdits" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("auto".to_string());
+                }
+                "bypassPermissions" => {
+                    args.push("--dangerously-skip-permissions".to_string());
+                }
+                "plan" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("default".to_string());
+                }
+                _ => {}
             }
             CliCommandSpec {
                 binary: "qwen".to_string(),
@@ -777,7 +816,7 @@ pub fn build_cli_command_spec_with_images(
                     args.push("--permission-mode".to_string());
                     args.push("plan".to_string());
                 }
-                "acceptEdits" => {
+                "auto" | "acceptEdits" => {
                     args.push("--permission-mode".to_string());
                     args.push("acceptEdits".to_string());
                 }
@@ -809,7 +848,7 @@ pub fn build_cli_command_spec_with_images(
             }
             let mode = match perm {
                 "plan" => "ask",
-                "acceptEdits" => "auto",
+                "auto" | "acceptEdits" => "auto",
                 "bypassPermissions" => "full",
                 _ => "standard",
             };
@@ -960,6 +999,10 @@ pub fn build_cli_command_spec_with_images(
                     args.push("--auto".to_string());
                     args.push("low".to_string());
                 }
+                "auto" | "acceptEdits" => {
+                    args.push("--auto".to_string());
+                    args.push("medium".to_string());
+                }
                 "bypassPermissions" => {
                     args.push("--auto".to_string());
                     args.push("high".to_string());
@@ -1060,8 +1103,19 @@ pub fn build_cli_command_spec_with_images(
         }
         "rovo-dev" => {
             let mut args = vec!["rovodev".to_string(), "run".to_string(), prompt_text];
-            if perm == "bypassPermissions" {
-                args.push("--yolo".to_string());
+            match perm {
+                "auto" | "acceptEdits" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("auto".to_string());
+                }
+                "bypassPermissions" => {
+                    args.push("--dangerously-skip-permissions".to_string());
+                }
+                "plan" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("default".to_string());
+                }
+                _ => {}
             }
             CliCommandSpec {
                 binary: "acli".to_string(),

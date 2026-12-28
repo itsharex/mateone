@@ -6,6 +6,7 @@ import {
   type LocalCliHarnessInfo,
 } from '../../lib/localRuntime';
 import type { LocalCliPeerPref } from '../models/modelPrefs';
+import type { WorkspacePermissionMode } from '../workspace/permissionModes';
 import { getStoredWorkspaceRoot, type DiscoveredLocalModel } from '../workspace/workspaceTypes';
 import type { OrcaWorkerView } from './orcaTypes';
 
@@ -30,7 +31,7 @@ export interface OrcaWorkerRunInput {
   harnessKind: string;
   modelId: string | null;
   worktreePath: string | null;
-  permissionMode?: 'default' | 'plan' | 'acceptEdits' | string;
+  permissionMode?: WorkspacePermissionMode | string;
   systemPrompt?: string;
 }
 
@@ -69,7 +70,7 @@ export async function runSingleEnginePrompt(params: {
   preferredHarness: string;
   preferredModel?: string | null;
   cwd: string;
-  permissionMode?: 'default' | 'plan' | 'acceptEdits';
+  permissionMode?: WorkspacePermissionMode;
   systemPrompt: string;
   userPrompt: string;
   cliHarnesses: LocalCliHarnessInfo[];

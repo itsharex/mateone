@@ -31,6 +31,7 @@ import { buildReadyHarnessOptions, pickDefaultReadyHarness } from '../models/cli
 import type { LocalCliPeerPref } from '../models/modelPrefs';
 import type { OrcaTeam, OrcaTeamDetailView, OrcaWorkerView } from '../orca/orcaTypes';
 import { runSingleEnginePrompt } from '../orca/orcaWorkerExecutor';
+import type { WorkspacePermissionMode } from './permissionModes';
 import type { DiscoveredLocalModel } from './workspaceTypes';
 
 const WORKER_ORDER_STORAGE_KEY = 'mateone.orca.workerOrder.v1';
@@ -102,7 +103,7 @@ export function SessionCollabTeamDrawer({
   const [spawnName, setSpawnName] = useState('');
   const [spawnHarness, setSpawnHarness] = useState('codex');
   const [spawnHostId, setSpawnHostId] = useState('local');
-  const [spawnPerm, setSpawnPerm] = useState<'default' | 'plan' | 'acceptEdits'>('acceptEdits');
+  const [spawnPerm, setSpawnPerm] = useState<WorkspacePermissionMode>('auto');
   const [spawnWorktree, setSpawnWorktree] = useState(true);
   const [workerDraft, setWorkerDraft] = useState('');
   const [newHostLabel, setNewHostLabel] = useState('');
@@ -288,7 +289,7 @@ export function SessionCollabTeamDrawer({
         preferredHarness: activeWorker.harnessKind,
         preferredModel: activeWorker.modelId,
         cwd: activeWorker.worktreePath || workspaceRoot || '.',
-        permissionMode: (activeWorker.permissionMode as 'default' | 'plan' | 'acceptEdits') || 'default',
+        permissionMode: (activeWorker.permissionMode as WorkspacePermissionMode) || 'default',
         systemPrompt: `You are Worker "${activeWorker.name}" (${activeWorker.role}) assisting inside session "${sessionTitle ?? effectiveSessionId}". Respond concisely with actionable findings.`,
         userPrompt: text,
         cliHarnesses,
@@ -613,11 +614,12 @@ export function SessionCollabTeamDrawer({
                 <UiSelect
                   variant="field"
                   value={spawnPerm}
-                  onChange={(v) => setSpawnPerm(v as 'default' | 'plan' | 'acceptEdits')}
+                  onChange={(v) => setSpawnPerm(v as WorkspacePermissionMode)}
                   options={[
-                    { value: 'acceptEdits', label: t('collab.permAutoEdit') },
-                    { value: 'plan', label: t('collab.permPlanOnly') },
-                    { value: 'default', label: t('collab.permAsk') },
+                    { value: 'auto', label: t('permissionMode.auto.label') },
+                    { value: 'default', label: t('permissionMode.default.label') },
+                    { value: 'bypassPermissions', label: t('permissionMode.bypassPermissions.label') },
+                    { value: 'plan', label: t('permissionMode.plan.label') },
                   ]}
                 />
               </div>

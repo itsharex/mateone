@@ -3,6 +3,8 @@ import type { UiSelectOption } from '../../components/ui';
 import { translate } from '../../i18n';
 import { getStoredToken, resolveApiUrl } from '../../lib/api';
 import { getConnectionConfig } from '../../lib/connection';
+import type { PendingPermissionItem } from '../../lib/engineeringApi';
+import type { WorkspacePermissionMode } from './permissionModes';
 import {
   fetchGitDiff,
   readWorkspaceFile,
@@ -727,6 +729,13 @@ export async function runCustomProviderViaLocalBridgePure(params: {
   priorMessages: SessionMessage[];
   composedPrompt: string;
   systemPrompt?: string;
+  permissionMode?: WorkspacePermissionMode;
+  workspaceRoot?: string;
+  userIntent?: string;
+  sessionId?: string;
+  onRequestToolApproval?: (
+    item: PendingPermissionItem,
+  ) => Promise<'allow_once' | 'allow_session' | 'reject'>;
   signal: AbortSignal;
   callbacks: {
     onThinking?: (delta: string) => void;
@@ -749,6 +758,11 @@ export async function runCustomProviderViaLocalBridgePure(params: {
     priorMessages,
     composedPrompt,
     systemPrompt,
+    permissionMode,
+    workspaceRoot,
+    userIntent,
+    sessionId,
+    onRequestToolApproval,
     signal,
     callbacks,
   } = params;
@@ -808,6 +822,11 @@ export async function runCustomProviderViaLocalBridgePure(params: {
         messages,
         tools: toolBundle.tools,
         systemToolAddendum: toolBundle.systemAddendum,
+        permissionMode,
+        workspaceRoot,
+        userIntent,
+        sessionId,
+        onRequestToolApproval,
         engine: 'rust-llm-bridge/local',
         signal,
         onThinking: callbacks.onThinking,

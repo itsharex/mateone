@@ -99,6 +99,9 @@ export function useWorkspaceEngineering(params: {
   const [resourceLoading, setResourceLoading] = useState(false);
   const [resourceError, setResourceError] = useState<string | null>(null);
   const [evictNotice, setEvictNotice] = useState<string | null>(null);
+  const localResolversRef = useRef<
+    Map<string, (decision: 'allow_once' | 'allow_session' | 'reject') => void>
+  >(new Map());
   const prevStreamingRef = useRef(false);
   const checkpointInFlightRef = useRef(false);
   const inspectorDiffRef = useRef({ inspectorOpen, inspectorTab, onRefreshDiff });
@@ -129,10 +132,27 @@ export function useWorkspaceEngineering(params: {
     void refreshProjectDocsCache(effectiveRoot);
   }, [workspaceRoot]);
 
+  const rejectAllLocalPending = useCallback(() => {
+    const map = localResolversRef.current;
+    if (map.size === 0) return;
+    const resolvers = Array.from(map.values());
+    map.clear();
+    for (const resolve of resolvers) {
+      resolve('reject');
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      rejectAllLocalPending();
+    };
+  }, [rejectAllLocalPending]);
+
   useEffect(() => {
     const isStreaming = Boolean(streaming);
     const wasStreaming = prevStreamingRef.current;
     if (isStreaming && !wasStreaming) {
+      rejectAllLocalPending();
       setPermissionCards([]);
       setLiveUsage({ inputTokens: 0, outputTokens: 0 });
     } else if (wasStreaming && !isStreaming) {
@@ -180,6 +200,7 @@ export function useWorkspaceEngineering(params: {
   }, [streaming, triggerOpenDiffRefresh, workspaceRoot]);
 
   useEffect(() => {
+    rejectAllLocalPending();
     setPermissionCards([]);
     setInspectedChangeSet(null);
     setLiveUsage({ inputTokens: 0, outputTokens: 0 });
@@ -240,12 +261,50 @@ export function useWorkspaceEngineering(params: {
     [selectedId, t],
   );
 
+  const requestLocalPermission = useCallback(
+    (
+      item: PendingPermissionItem,
+      signal?: AbortSignal,
+    ): Promise<'allow_once' | 'allow_session' | 'reject'> => {
+      if (signal?.aborted) {
+        return Promise.resolve('reject');
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          localResolversRef.current.delete(item.requestId);
+          handlePermissionResolved({ requestId: item.requestId, decision: 'reject' });
+          resolve('reject');
+        };
+        const finish = (decision: 'allow_once' | 'allow_session' | 'reject') => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          resolve(decision);
+        };
+        localResolversRef.current.set(item.requestId, finish);
+        signal?.addEventListener('abort', onAbort, { once: true });
+        handlePermissionRequest(item);
+      });
+    },
+    [handlePermissionRequest, handlePermissionResolved],
+  );
+
   const handleResolvePermission = useCallback(
     async (
       requestId: string,
       decision: 'allow_once' | 'allow_session' | 'reject',
       optionId?: string,
     ) => {
+      const localResolver = localResolversRef.current.get(requestId);
+      if (localResolver) {
+        localResolversRef.current.delete(requestId);
+        localResolver(decision);
+        handlePermissionResolved({ requestId, decision });
+        return;
+      }
       setPermissionCards((prev) =>
         prev.map((c) => (c.requestId === requestId ? { ...c, status: 'resolving' } : c)),
       );
@@ -496,6 +555,7 @@ export function useWorkspaceEngineering(params: {
     handlePermissionRequest,
     handlePermissionResolved,
     handleResolvePermission,
+    requestLocalPermission,
     handleTurnChangeSet,
     handleRevertTurnChangeSet,
     handleReapplyTurnChangeSet,

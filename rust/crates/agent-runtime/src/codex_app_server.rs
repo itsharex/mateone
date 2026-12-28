@@ -1186,6 +1186,7 @@ pub async fn run_codex_app_server_turn(
                                             workspace_root: Some(req.cwd.clone()),
                                             user_intent: Some(req.prompt.clone()),
                                             harness: Some("codex".to_string()),
+                                            bridge_url: None,
                                         },
                                     )
                                     .await;

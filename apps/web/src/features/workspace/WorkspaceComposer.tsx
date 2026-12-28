@@ -1230,7 +1230,7 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
                 <X className="h-2.5 w-2.5 shrink-0" />
               </button>
             )}
-            {!compareMode && hasCliSelection && cliPermissionMode === 'plan' && (
+            {!compareMode && cliPermissionMode === 'plan' && (
               <button
                 type="button"
                 data-testid="composer-active-plan-chip"

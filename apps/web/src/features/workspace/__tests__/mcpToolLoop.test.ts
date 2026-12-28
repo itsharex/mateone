@@ -107,6 +107,7 @@ describe('mcpToolLoop', () => {
         },
       ],
       systemToolAddendum: 'Use local tools.',
+      permissionMode: 'bypassPermissions',
       engine: 'openai-chat',
       onToolCall: (ev) => toolCallsSeen.push(ev.toolName),
       onToolResult: (ev) => toolResultsSeen.push(`${ev.toolName}:${ev.isError}`),

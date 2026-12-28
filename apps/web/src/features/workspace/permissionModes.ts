@@ -78,6 +78,7 @@ export async function evaluateAutoPermissionViaRuntime(input: {
         workspaceRoot: input.workspaceRoot,
         userIntent: input.userIntent,
         harness: input.harness,
+        bridgeUrl: getConnectionConfig().localBridgeUrl,
       }),
     });
     if (!res.ok) {
@@ -132,6 +133,7 @@ export function isReadOnlyToolName(toolName: string): boolean {
     lower.includes('diff') ||
     lower.includes('log') ||
     lower.includes('get_') ||
-    lower.includes('fetch_')
+    lower.includes('fetch_') ||
+    lower.includes('snapshot')
   );
 }

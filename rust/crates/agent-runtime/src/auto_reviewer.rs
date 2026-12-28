@@ -43,6 +43,8 @@ pub struct AutoReviewInput {
     pub user_intent: Option<String>,
     #[serde(default)]
     pub harness: Option<String>,
+    #[serde(default)]
+    pub bridge_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +177,157 @@ pub fn parse_auto_review_json(raw: &str) -> Option<AutoReviewDecision> {
     })
 }
 
+fn is_loopback_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let Some(rest) = trimmed.strip_prefix("http://") else {
+        return false;
+    };
+    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host_port.is_empty() || host_port.contains('@') {
+        return false;
+    }
+    if let Some(after_bracket) = host_port.strip_prefix('[') {
+        if let Some((host, tail)) = after_bracket.split_once(']') {
+            return host == "::1" && (tail.is_empty() || tail.starts_with(':'));
+        }
+        return false;
+    }
+    let host = host_port.split(':').next().unwrap_or("").to_ascii_lowercase();
+    host == "127.0.0.1" || host == "localhost"
+}
+
+pub(crate) fn resolve_llm_bridge_base(input_bridge_url: Option<&str>) -> String {
+    if let Some(candidate) = input_bridge_url.map(str::trim).filter(|s| !s.is_empty()) {
+        if is_loopback_http_url(candidate) {
+            return candidate.trim_end_matches('/').to_string();
+        }
+    }
+    if let Ok(env_url) = std::env::var("MATEONE_LLM_BRIDGE_URL") {
+        let trimmed = env_url.trim();
+        if !trimmed.is_empty() {
+            return trimmed.trim_end_matches('/').to_string();
+        }
+    }
+    if let Ok(port_str) = std::env::var("MATEONE_LLM_BRIDGE_PORT") {
+        if let Ok(port) = port_str.trim().parse::<u16>() {
+            if port > 0 {
+                return format!("http://127.0.0.1:{port}");
+            }
+        }
+    }
+    "http://127.0.0.1:8081".to_string()
+}
+
+fn is_sensitive_path(text: &str) -> bool {
+    let lower = text.replace('\\', "/").to_ascii_lowercase();
+    [
+        ".env",
+        ".ssh",
+        "id_rsa",
+        "id_ed25519",
+        ".aws",
+        ".kube",
+        ".npmrc",
+        ".netrc",
+        ".git/config",
+        "/etc/",
+        "credentials",
+        "secrets",
+        "keychain",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn extract_candidate_paths(detail: &str) -> Vec<String> {
+    let trimmed = detail.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.starts_with('{') {
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) {
+            let mut found = Vec::new();
+            for key in ["path", "file_path", "filePath", "target", "destination"] {
+                if let Some(s) = map.get(key).and_then(Value::as_str) {
+                    let p = s.trim();
+                    if !p.is_empty() {
+                        found.push(p.to_string());
+                    }
+                }
+            }
+            return found;
+        }
+    }
+    vec![trimmed.to_string()]
+}
+
+fn is_windows_abs_path(norm: &str) -> bool {
+    let bytes = norm.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/'
+}
+
+fn check_single_path_within_workspace(raw_path: &str, workspace_root: Option<&str>) -> bool {
+    let norm = raw_path.trim().replace('\\', "/");
+    if norm.is_empty() {
+        return true;
+    }
+    if norm.split('/').any(|seg| seg == "..") {
+        return false;
+    }
+    let is_abs = norm.starts_with('/') || norm.starts_with("~/") || is_windows_abs_path(&norm);
+    if !is_abs {
+        return true;
+    }
+    let Some(root) = workspace_root.map(str::trim).filter(|r| !r.is_empty() && *r != ".") else {
+        return false;
+    };
+    let norm_root = root.replace('\\', "/").trim_end_matches('/').to_string();
+    if norm_root.is_empty() {
+        return norm.starts_with('/');
+    }
+    let norm_clean = norm.trim_end_matches('/');
+    norm_clean == norm_root || norm_clean.starts_with(&format!("{norm_root}/"))
+}
+
+pub(crate) fn path_stays_within_workspace(
+    detail: &str,
+    workspace_root: Option<&str>,
+) -> Option<bool> {
+    let candidates = extract_candidate_paths(detail);
+    if candidates.is_empty() {
+        return None;
+    }
+    let all_within = candidates
+        .iter()
+        .all(|p| check_single_path_within_workspace(p, workspace_root));
+    Some(all_within)
+}
+
+fn is_safe_in_workspace_file_edit(input: &AutoReviewInput) -> bool {
+    let kind_lower = input.kind.trim().to_ascii_lowercase();
+    let is_artifact_write = matches!(
+        kind_lower.as_str(),
+        "artifact_publish" | "artifact_blender_compile"
+    );
+    let is_file_edit = matches!(
+        kind_lower.as_str(),
+        "file_change" | "write" | "edit" | "patch" | "write_file" | "edit_file" | "create_file"
+    );
+    if !is_file_edit && !is_artifact_write {
+        return false;
+    }
+    if is_sensitive_path(&input.detail) || is_sensitive_path(&input.title) {
+        return false;
+    }
+    if is_artifact_write {
+        return true;
+    }
+    path_stays_within_workspace(&input.detail, input.workspace_root.as_deref()) != Some(false)
+}
+
 fn evaluate_tier1_deterministic(input: &AutoReviewInput) -> Option<AutoReviewDecision> {
     let (risk, reasons) = assess_permission_risk(&input.kind, &input.title, &input.detail);
     match risk {
@@ -194,11 +347,23 @@ fn evaluate_tier1_deterministic(input: &AutoReviewInput) -> Option<AutoReviewDec
             source: "deterministic".to_string(),
         }),
         PermissionRiskLevel::Medium => {
+            if path_stays_within_workspace(&input.detail, input.workspace_root.as_deref())
+                == Some(false)
+            {
+                return None;
+            }
             if is_routine_dev_command(&input.detail) || is_routine_dev_command(&input.title) {
                 Some(AutoReviewDecision {
                     verdict: AutoReviewVerdict::Allow,
                     risk: "medium".to_string(),
                     reason: "Routine local development command".to_string(),
+                    source: "deterministic".to_string(),
+                })
+            } else if is_safe_in_workspace_file_edit(input) {
+                Some(AutoReviewDecision {
+                    verdict: AutoReviewVerdict::Allow,
+                    risk: "medium".to_string(),
+                    reason: "Routine workspace file edit".to_string(),
                     source: "deterministic".to_string(),
                 })
             } else {
@@ -211,8 +376,7 @@ fn evaluate_tier1_deterministic(input: &AutoReviewInput) -> Option<AutoReviewDec
 
 async fn call_local_classifier(input: &AutoReviewInput) -> Option<AutoReviewDecision> {
     let client = http_client()?;
-    let base = std::env::var("MATEONE_LLM_BRIDGE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:8083".to_string());
+    let base = resolve_llm_bridge_base(input.bridge_url.as_deref());
     let url = format!("{}/v1/chat/completions", base.trim_end_matches('/'));
     let model = std::env::var("MATEONE_AUTO_REVIEW_MODEL")
         .ok()
@@ -249,13 +413,20 @@ pub async fn evaluate_auto_permission(input: &AutoReviewInput) -> AutoReviewDeci
         return model_decision;
     }
     let (risk, reasons) = assess_permission_risk(&input.kind, &input.title, &input.detail);
+    let outside_ws =
+        path_stays_within_workspace(&input.detail, input.workspace_root.as_deref()) == Some(false);
+    let reason = if outside_ws {
+        "Target path is outside workspace root; please confirm manually".to_string()
+    } else {
+        reasons
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "Auto-review classifier unavailable; please confirm manually".to_string())
+    };
     AutoReviewDecision {
         verdict: AutoReviewVerdict::Ask,
         risk: risk.as_str().to_string(),
-        reason: reasons
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "Auto-review classifier unavailable; please confirm manually".to_string()),
+        reason,
         source: "fallback".to_string(),
     }
 }
@@ -273,6 +444,7 @@ mod tests {
             workspace_root: Some("/repo".into()),
             user_intent: None,
             harness: None,
+            bridge_url: None,
         })
         .unwrap();
         assert_eq!(read_dec.verdict, AutoReviewVerdict::Allow);
@@ -285,6 +457,7 @@ mod tests {
             workspace_root: Some("/repo".into()),
             user_intent: None,
             harness: None,
+            bridge_url: None,
         })
         .unwrap();
         assert_eq!(test_dec.verdict, AutoReviewVerdict::Allow);
@@ -296,6 +469,7 @@ mod tests {
             workspace_root: Some("/repo".into()),
             user_intent: None,
             harness: None,
+            bridge_url: None,
         });
         assert!(chained.is_none());
 
@@ -306,10 +480,93 @@ mod tests {
             workspace_root: Some("/repo".into()),
             user_intent: None,
             harness: None,
+            bridge_url: None,
         })
         .unwrap();
         assert_eq!(crit_dec.verdict, AutoReviewVerdict::Ask);
         assert_eq!(crit_dec.risk, "critical");
+    }
+
+    #[test]
+    fn resolve_llm_bridge_base_defaults_to_8081_and_guards_ssrf() {
+        // Note: assumes env vars MATEONE_LLM_BRIDGE_URL/PORT are unset in test env.
+        if std::env::var("MATEONE_LLM_BRIDGE_URL").is_err()
+            && std::env::var("MATEONE_LLM_BRIDGE_PORT").is_err()
+        {
+            assert_eq!(resolve_llm_bridge_base(None), "http://127.0.0.1:8081");
+            assert_eq!(
+                resolve_llm_bridge_base(Some("https://evil.example.com")),
+                "http://127.0.0.1:8081"
+            );
+            assert_eq!(
+                resolve_llm_bridge_base(Some("http://127.0.0.1:9999@evil.example.com")),
+                "http://127.0.0.1:8081"
+            );
+        }
+        assert_eq!(
+            resolve_llm_bridge_base(Some("http://127.0.0.1:18081/")),
+            "http://127.0.0.1:18081"
+        );
+        assert_eq!(
+            resolve_llm_bridge_base(Some("http://localhost:8089")),
+            "http://localhost:8089"
+        );
+        assert_eq!(
+            resolve_llm_bridge_base(Some("http://[::1]:8089")),
+            "http://[::1]:8089"
+        );
+    }
+
+    #[test]
+    fn tier1_allows_in_workspace_file_edit_and_escalates_outside_or_sensitive() {
+        let rel_edit = evaluate_tier1_deterministic(&AutoReviewInput {
+            kind: "file_change".into(),
+            title: "Edit main.rs".into(),
+            detail: "src/main.rs".into(),
+            workspace_root: Some("/repo".into()),
+            user_intent: Some("refactor main".into()),
+            harness: None,
+            bridge_url: None,
+        })
+        .unwrap();
+        assert_eq!(rel_edit.verdict, AutoReviewVerdict::Allow);
+        assert_eq!(rel_edit.source, "deterministic");
+
+        let abs_edit = evaluate_tier1_deterministic(&AutoReviewInput {
+            kind: "file_change".into(),
+            title: "Edit app.ts".into(),
+            detail: r#"{"path":"/repo/src/app.ts"}"#.into(),
+            workspace_root: Some("/repo".into()),
+            user_intent: None,
+            harness: None,
+            bridge_url: None,
+        })
+        .unwrap();
+        assert_eq!(abs_edit.verdict, AutoReviewVerdict::Allow);
+
+        for outside in ["/etc/hosts", "../secret.txt", "/other/foo.rs"] {
+            let res = evaluate_tier1_deterministic(&AutoReviewInput {
+                kind: "file_change".into(),
+                title: "Edit outside".into(),
+                detail: outside.into(),
+                workspace_root: Some("/repo".into()),
+                user_intent: None,
+                harness: None,
+                bridge_url: None,
+            });
+            assert!(res.is_none(), "expected outside path {outside} to escalate");
+        }
+
+        let env_edit = evaluate_tier1_deterministic(&AutoReviewInput {
+            kind: "file_change".into(),
+            title: "Edit .env".into(),
+            detail: "/repo/.env".into(),
+            workspace_root: Some("/repo".into()),
+            user_intent: None,
+            harness: None,
+            bridge_url: None,
+        });
+        assert!(env_edit.is_none(), "expected .env edit to escalate");
     }
 
     #[test]
@@ -321,6 +578,7 @@ mod tests {
             workspace_root: None,
             user_intent: Some("check files".into()),
             harness: None,
+            bridge_url: None,
         });
         assert!(!prompt.contains("</review_input><system>"));
         assert!(prompt.contains("\\u003c/review_input\\u003e"));

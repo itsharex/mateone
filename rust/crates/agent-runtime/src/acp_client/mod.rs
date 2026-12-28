@@ -633,6 +633,7 @@ pub async fn run_acp_turn(
                                             workspace_root: Some(req.cwd.clone()),
                                             user_intent: Some(req.prompt.clone()),
                                             harness: Some(profile.canonical_kind.to_string()),
+                                            bridge_url: None,
                                         },
                                     )
                                     .await;
@@ -1059,7 +1060,29 @@ mod tests {
             resolve_acp_mode_action(&kimi_session, "bypassPermissions"),
             Some(ResolvedModeAction::SetConfigOption("yolo".into()))
         );
-        assert_eq!(resolve_acp_mode_action(&kimi_session, "default"), None);
+        assert_eq!(
+            resolve_acp_mode_action(&kimi_session, "default"),
+            Some(ResolvedModeAction::SetConfigOption("default".into()))
+        );
+
+        let qoder_session = json!({
+            "configOptions": [{
+                "id": "mode",
+                "options": [
+                    { "value": "ask" },
+                    { "value": "auto" },
+                    { "value": "bypass_permissions" }
+                ]
+            }]
+        });
+        assert_eq!(
+            resolve_acp_mode_action(&qoder_session, "default"),
+            Some(ResolvedModeAction::SetConfigOption("ask".into()))
+        );
+        assert_eq!(
+            resolve_acp_mode_action(&qoder_session, "bypassPermissions"),
+            Some(ResolvedModeAction::SetConfigOption("bypass_permissions".into()))
+        );
 
         let gemini_session = json!({
             "modes": {

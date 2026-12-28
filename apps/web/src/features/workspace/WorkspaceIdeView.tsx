@@ -939,6 +939,12 @@ export function WorkspaceIdeView({
       }
       const guardActiveView = <T,>(fn: (ev: T) => void) => (ev: T) => { if (selectedIdRef.current === targetSessionId) fn(ev); };
 
+      const effectivePermissionMode =
+        options?.permissionOverride ?? singleCompanionExec?.permissionOverride ?? cliPermissionMode;
+      const effectiveUserIntent = (rawUserText || composedPrompt).slice(0, 800);
+      const onRequestToolApproval = (item: import('../../lib/engineeringApi').PendingPermissionItem) =>
+        eng.requestLocalPermission(item, handle.abortController.signal);
+
       // Plane 2A: Local CLI Native / Bridge / Magpie Router Peer execution via Rust :8082
       const magpieTarget =
         overrides.route === 'local' || (overrides.route === 'custom' && isMagpieModel(overrides.localModelMeta))
@@ -961,7 +967,7 @@ export function WorkspaceIdeView({
             permissionOverride: options?.permissionOverride ?? singleCompanionExec?.permissionOverride,
             companionMeta,
             magpieBridge: magpieTarget?.mode === 'cli' ? { baseUrl: magpieTarget.baseUrl, supplier: magpieTarget.supplier, inputCostPerMtok: overrides.localModelMeta?.inputCostPerMtok, outputCostPerMtok: overrides.localModelMeta?.outputCostPerMtok } : undefined,
-            priorMessages, skipUserPersistence: effectiveSkipUserPersistence, workspaceRoot: effectiveCwd, cliPermissionMode: options?.permissionOverride ?? cliPermissionMode,
+            priorMessages, skipUserPersistence: effectiveSkipUserPersistence, workspaceRoot: effectiveCwd, cliPermissionMode: effectivePermissionMode,
             effCredentialMode: options?.credentialModeOverride ?? resolveEffectiveCliCredentialMode(activeCliKind), pref: cliPrefsMap[activeCliKind], signal: handle.abortController.signal,
             externalCliSessionRef, activeCliTurnIdRef: handle.activeCliTurnIdRef, cliThinkingRef: handle.cliThinkingRef,
             onThinking: handle.appendThinking,
@@ -994,7 +1000,9 @@ export function WorkspaceIdeView({
         const handled = await executeLocalModelTurnAndPersist({
           targetSessionId, activeHarness, localBaseUrl: bridgeBaseUrl, modelId: overrides.modelId, reasoningEffort: effortCtrl.effort, localModelMeta: overrides.localModelMeta,
           composedPrompt, executionPromptOverride: singleCompanionExec ? cleanExecPrompt : undefined, systemPrompt: cliSystemPrompt,
-          companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence, signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
+          companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence,
+          permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
+          signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
           onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
@@ -1015,7 +1023,9 @@ export function WorkspaceIdeView({
         const handled = await executeCustomBridgeTurnAndPersist({
           targetSessionId, activeHarness, providerId: overrides.providerId, providers, explicitModelId: overrides.modelId,
           composedPrompt, executionPromptOverride: singleCompanionExec ? cleanExecPrompt : undefined, systemPrompt: cliSystemPrompt,
-          companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence, signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
+          companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence,
+          permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
+          signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
           onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
@@ -1037,6 +1047,10 @@ export function WorkspaceIdeView({
         overrides,
         activeHarness,
         priorMessages,
+        permissionMode: effectivePermissionMode,
+        workspaceRoot: effectiveCwd,
+        userIntent: effectiveUserIntent,
+        onRequestToolApproval,
         signal: handle.abortController.signal,
         cliThinkingRef: handle.cliThinkingRef,
         onThinking: handle.appendThinking,

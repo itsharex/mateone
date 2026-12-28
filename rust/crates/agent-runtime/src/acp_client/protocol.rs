@@ -115,8 +115,14 @@ pub(crate) fn resolve_acp_mode_action(
         "plan" => &["plan"],
         "auto" => &["auto", "autoEdit", "auto_edit"],
         "acceptEdits" => &["autoEdit", "auto_edit", "auto"],
-        "bypassPermissions" => &["yolo", "auto"],
-        _ => return None,
+        "bypassPermissions" => &[
+            "yolo",
+            "bypassPermissions",
+            "bypass_permissions",
+            "dont_ask",
+            "auto",
+        ],
+        _ => &["default", "ask", "standard"],
     };
 
     if let Some(configs) = session_val.get("configOptions").and_then(Value::as_array) {

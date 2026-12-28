@@ -1,8 +1,10 @@
 import { getConnectionConfig } from '../../lib/connection';
+import type { PendingPermissionItem } from '../../lib/engineeringApi';
 import type { ChatMessageContent } from '../../lib/localRuntime';
 import {
   evaluateAutoPermissionViaRuntime,
   isReadOnlyToolName,
+  normalizeWorkspacePermissionMode,
   type WorkspacePermissionMode,
 } from './permissionModes';
 import { getStoredWorkspaceRoot, readSavedPermissionMode } from './workspaceTypes';
@@ -91,6 +93,73 @@ interface AssembledToolCall {
 const MAX_TOOL_OUTPUT_CHARS = 16_000;
 const BASE64_STRIP_THRESHOLD = 1024;
 const DEFAULT_MAX_ROUNDS = 8;
+const localToolSessionGrants = new Map<string, Set<string>>();
+
+export function clearLocalToolSessionGrants(sessionId?: string): void {
+  if (sessionId) {
+    localToolSessionGrants.delete(sessionId);
+  } else {
+    localToolSessionGrants.clear();
+  }
+}
+
+function hasSessionToolGrant(sessionKey: string, toolName: string): boolean {
+  return localToolSessionGrants.get(sessionKey)?.has(toolName) ?? false;
+}
+
+function recordSessionToolGrant(sessionKey: string, toolName: string): void {
+  let set = localToolSessionGrants.get(sessionKey);
+  if (!set) {
+    set = new Set<string>();
+    localToolSessionGrants.set(sessionKey, set);
+  }
+  set.add(toolName);
+}
+
+function inferLocalToolRiskLevel(
+  toolName: string,
+  hint?: string,
+): 'low' | 'medium' | 'high' | 'critical' {
+  if (hint === 'low' || hint === 'medium' || hint === 'high' || hint === 'critical') {
+    return hint;
+  }
+  const lower = toolName.toLowerCase();
+  if (lower.includes('delete') || lower.includes('shell') || lower.includes('exec')) {
+    return 'high';
+  }
+  if (lower.startsWith('computer_') || lower.startsWith('android_') || lower.startsWith('browser_')) {
+    return 'medium';
+  }
+  return 'medium';
+}
+
+function buildLocalToolPermissionItem(params: {
+  toolCallId: string;
+  toolName: string;
+  argsPreview: string;
+  engine: string;
+  sessionId?: string;
+  riskLevel?: 'low' | 'medium' | 'high' | 'critical';
+  riskReasons?: string[];
+}): PendingPermissionItem {
+  return {
+    requestId: `local_perm_${params.toolCallId}_${Date.now().toString(36)}`,
+    turnId: 'local-mcp-loop',
+    sessionId: params.sessionId ?? null,
+    harness: params.engine,
+    kind: params.toolName,
+    title: params.toolName,
+    detail: params.argsPreview.slice(0, TOOL_INPUT_PREVIEW_MAX_CHARS),
+    riskLevel: params.riskLevel ?? inferLocalToolRiskLevel(params.toolName),
+    riskReasons: params.riskReasons ?? [],
+    options: [
+      { optionId: 'allow_once', label: 'Allow once', kind: 'allow_once' },
+      { optionId: 'allow_session', label: 'Allow session', kind: 'allow_session' },
+      { optionId: 'reject', label: 'Deny', kind: 'reject_once' },
+    ],
+    createdAtMs: Date.now(),
+  };
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -415,6 +484,10 @@ export async function runOpenAiChatWithLocalMcpTools(params: {
   permissionMode?: WorkspacePermissionMode;
   workspaceRoot?: string;
   userIntent?: string;
+  sessionId?: string;
+  onRequestToolApproval?: (
+    item: PendingPermissionItem,
+  ) => Promise<'allow_once' | 'allow_session' | 'reject'>;
   engine: string;
   maxRounds?: number;
   signal?: AbortSignal;
@@ -633,33 +706,102 @@ export async function runOpenAiChatWithLocalMcpTools(params: {
         inputPreview,
       });
 
-      const effPerm = params.permissionMode ?? readSavedPermissionMode();
-      if (effPerm === 'plan' && !isReadOnlyToolName(c.name)) {
-        const msg = `[Plan only] Blocked mutating tool '${c.name}'. Provide a read-only plan instead.`;
+      const effPerm = normalizeWorkspacePermissionMode(
+        params.permissionMode ?? readSavedPermissionMode(),
+      );
+      const sessionKey = params.sessionId?.trim() || 'ephemeral';
+      const argsPreview = c.arguments || '';
+      const rejectWith = (msg: string) => {
         persisted.outputPreview = msg;
         persisted.status = 'error';
-        params.onToolResult?.({ toolCallId: c.id, toolName: c.name, outputPreview: msg, isError: true });
-        messages.push({ role: 'tool', tool_call_id: c.id, name: c.name, content: msg });
-        continue;
-      }
-      if (effPerm === 'auto' && !isReadOnlyToolName(c.name)) {
-        const review = await evaluateAutoPermissionViaRuntime({
-          kind: c.name,
-          title: c.name,
-          detail: c.arguments || '',
-          workspaceRoot: params.workspaceRoot ?? getStoredWorkspaceRoot(),
-          userIntent: params.userIntent,
-          harness: params.engine,
-          signal: params.signal,
+        params.onToolResult?.({
+          toolCallId: c.id,
+          toolName: c.name,
+          outputPreview: msg,
+          isError: true,
         });
-        if (review.verdict === 'block' || review.verdict === 'ask') {
-          const msg = `[Auto review · ${review.verdict}] Tool '${c.name}' requires confirmation: ${review.reason || 'potentially sensitive action'}`;
-          persisted.outputPreview = msg;
-          persisted.status = 'error';
-          params.onToolResult?.({ toolCallId: c.id, toolName: c.name, outputPreview: msg, isError: true });
-          messages.push({ role: 'tool', tool_call_id: c.id, name: c.name, content: msg });
+        messages.push({ role: 'tool', tool_call_id: c.id, name: c.name, content: msg });
+      };
+
+      if (!isReadOnlyToolName(c.name)) {
+        if (effPerm === 'plan') {
+          rejectWith(
+            `[Plan only] Blocked mutating tool '${c.name}'. Provide a read-only plan instead.`,
+          );
           continue;
         }
+        if (effPerm === 'default') {
+          if (!hasSessionToolGrant(sessionKey, c.name)) {
+            if (!params.onRequestToolApproval) {
+              rejectWith(
+                `[Permission required] Tool '${c.name}' requires interactive approval in Default permissions mode.`,
+              );
+              continue;
+            }
+            const decision = await params.onRequestToolApproval(
+              buildLocalToolPermissionItem({
+                toolCallId: c.id,
+                toolName: c.name,
+                argsPreview,
+                engine: params.engine,
+                sessionId: params.sessionId,
+              }),
+            );
+            if (decision === 'reject') {
+              rejectWith(`[Permission denied] User rejected tool '${c.name}'.`);
+              continue;
+            }
+            if (decision === 'allow_session') {
+              recordSessionToolGrant(sessionKey, c.name);
+            }
+          }
+        } else if (effPerm === 'auto') {
+          const review = await evaluateAutoPermissionViaRuntime({
+            kind: c.name,
+            title: c.name,
+            detail: argsPreview,
+            workspaceRoot: params.workspaceRoot ?? getStoredWorkspaceRoot(),
+            userIntent: params.userIntent,
+            harness: params.engine,
+            signal: params.signal,
+          });
+          if (review.verdict === 'block') {
+            rejectWith(
+              `[Auto review · blocked] Tool '${c.name}' blocked: ${review.reason || 'policy violation'}`,
+            );
+            continue;
+          }
+          if (review.verdict === 'ask' && !hasSessionToolGrant(sessionKey, c.name)) {
+            if (!params.onRequestToolApproval) {
+              rejectWith(
+                `[Auto review · ask] Tool '${c.name}' requires confirmation: ${review.reason || 'potentially sensitive action'}`,
+              );
+              continue;
+            }
+            const riskReasons = review.reason
+              ? [`[AI Auto Review · ${review.source}] ${review.reason}`]
+              : [];
+            const decision = await params.onRequestToolApproval(
+              buildLocalToolPermissionItem({
+                toolCallId: c.id,
+                toolName: c.name,
+                argsPreview,
+                engine: params.engine,
+                sessionId: params.sessionId,
+                riskLevel: inferLocalToolRiskLevel(c.name, review.risk),
+                riskReasons,
+              }),
+            );
+            if (decision === 'reject') {
+              rejectWith(`[Auto review · rejected] User rejected tool '${c.name}'.`);
+              continue;
+            }
+            if (decision === 'allow_session') {
+              recordSessionToolGrant(sessionKey, c.name);
+            }
+          }
+        }
+        // 'bypassPermissions': run immediately without prompt or AI review overhead.
       }
 
       const result = await callLocalMcpTool(c.name, parsedArgs, params.signal);
