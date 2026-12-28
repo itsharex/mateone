@@ -20,12 +20,14 @@ describe('Git Studio navigation and helpers', () => {
     expect(sectionToPath('git')).toBe('/git');
   });
 
-  it('pins git right after projects in sidebar nav', () => {
+  it('places git right after projects inside More menu by default', () => {
     const pIdx = DEFAULT_NAV_ORDER.indexOf('projects');
     const gIdx = DEFAULT_NAV_ORDER.indexOf('git');
     expect(pIdx).toBeGreaterThanOrEqual(0);
     expect(gIdx).toBe(pIdx + 1);
-    expect(DEFAULT_PINNED_NAV_IDS).toContain('git');
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('git');
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('projects');
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('artifacts');
   });
 
   it('maps change kinds and status colors consistently', () => {

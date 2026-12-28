@@ -153,7 +153,8 @@ describe('Batch 2: Projects channel & cross-project drift detector', () => {
     expect(sectionToPath('projects')).toBe('/projects');
     expect(parseSectionFromPath('/projects')).toBe('projects');
     expect(DEFAULT_NAV_ORDER).toContain('projects');
-    expect(DEFAULT_PINNED_NAV_IDS).toContain('projects');
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('projects');
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('artifacts');
     expect(normalizeSidebarNavPrefs({ order: ['apps'] }).order).toContain('projects');
   });
 
