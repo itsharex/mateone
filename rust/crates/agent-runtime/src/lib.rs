@@ -47,6 +47,7 @@ pub mod remote_gateway;
 pub mod remote_platform;
 pub mod rope;
 pub mod server;
+pub mod server_artifacts;
 pub mod server_browser_ext;
 pub mod server_browser_ws;
 pub mod server_collab;

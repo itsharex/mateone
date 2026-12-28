@@ -61,6 +61,7 @@ pub struct RuntimeAppState {
     pub collab_hub: Arc<crate::collab_hub::CollabHubStore>,
     pub scheduler: Arc<crate::local_scheduler::LocalSchedulerStore>,
     pub apps_store: Arc<crate::apps_store::AppsStateStore>,
+    pub artifacts: Arc<crate::server_artifacts::ArtifactsRuntime>,
     pub project_runtime: Arc<crate::project_runtime::ProjectRuntimeManager>,
     pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub remote_access: Arc<crate::server_remote::RemoteAccessRuntime>,
@@ -83,6 +84,9 @@ impl RuntimeAppState {
         let collab_path = local_store.db_path().with_file_name("collab-hub.json");
         let schedules_path = local_store.db_path().with_file_name("schedules.json");
         let apps_path = local_store.db_path().with_file_name("apps-state.json");
+        let artifacts = Arc::new(crate::server_artifacts::ArtifactsRuntime::open_beside(
+            local_store.db_path(),
+        ));
         let ssh_ops = Arc::new(crate::server_ssh::SshOpsRuntime::open_beside(local_store.db_path()));
         let remote_access = Arc::new(crate::server_remote::RemoteAccessRuntime::open_beside(local_store.db_path()));
         let browser_ext = Arc::new(crate::browser_ext::BrowserExtManager::open_beside(local_store.db_path()));
@@ -111,6 +115,7 @@ impl RuntimeAppState {
             collab_hub: Arc::new(crate::collab_hub::CollabHubStore::open_at(collab_path)),
             scheduler: Arc::new(crate::local_scheduler::LocalSchedulerStore::open_at(schedules_path)),
             apps_store: Arc::new(crate::apps_store::AppsStateStore::open_at(apps_path)),
+            artifacts,
             project_runtime: Arc::new(crate::project_runtime::ProjectRuntimeManager::new()),
             ssh_ops,
             remote_access,
@@ -351,6 +356,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .merge(crate::toolchains::toolchain_routes())
         .merge(crate::server_collab::collab_routes())
         .merge(crate::apps_store::apps_routes())
+        .merge(crate::server_artifacts::artifacts_routes())
         .merge(crate::harness_sync::harness_sync_routes())
         .route("/v1/project-context/notes", get(list_context_notes).post(upsert_context_note))
         .route("/v1/project-context/sync-commit", post(sync_context_commit))

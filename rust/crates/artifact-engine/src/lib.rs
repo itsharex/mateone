@@ -1,8 +1,11 @@
 pub mod assets;
 pub mod audit;
+pub mod blender;
 pub mod bundle;
 pub mod comments;
 pub mod db;
+pub mod runtime_bridge;
+pub mod scene3d;
 pub mod security;
 pub mod store;
 pub mod templates;
@@ -61,11 +64,20 @@ pub type Result<T> = std::result::Result<T, ArtifactEngineError>;
 
 pub use assets::{ArtifactAssetsStore, AssetRecord, AssetUploadInput};
 pub use audit::{verify_html_and_files, AuditCheck, AuditIssue, AuditReport, AuditSeverity};
+pub use blender::{
+    compile_blender_scene, detect_blender_binary, probe_blender_status, validate_blender_script,
+    BlenderCompileRequest, BlenderCompileResult, BlenderStatus,
+};
 pub use bundle::{build_standalone_html, build_zip_archive};
 pub use comments::{
     ArtifactCommentsStore, CommentThreadView, CreateCommentRequest, ReplyCommentRequest,
 };
 pub use db::{ArtifactDbStore, DbBatchOp, DbQueryRequest, DbQueryResponse, DbWriteResult};
+pub use runtime_bridge::{inject_runtime_bridge, RuntimeInjectConfig};
+pub use scene3d::{
+    list_scene3d_presets, preset_blender_script, preset_info, CameraBookmark, Scene3dManifest,
+    Scene3dPresetInfo, SceneBoundingBox, SceneObjectInfo,
+};
 pub use store::{ArtifactListFilter, ArtifactStore, PublishResult};
 pub use templates::{artifact_templates, find_template, render_template_files, ArtifactTemplate};
 pub use types::*;

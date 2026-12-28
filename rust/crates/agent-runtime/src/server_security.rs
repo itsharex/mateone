@@ -28,6 +28,14 @@ pub fn local_cors_layer() -> CorsLayer {
             if is_allowed_local_origin_env(o) {
                 return true;
             }
+            if o == "null"
+                && crate::server_artifacts::is_artifact_public_read_path(
+                    parts.method.as_str(),
+                    parts.uri.path(),
+                )
+            {
+                return true;
+            }
             is_browser_ext_client_path(parts.uri.path())
                 && crate::browser_ext::is_valid_extension_origin(o)
         }))
@@ -53,6 +61,21 @@ pub async fn enforce_local_http_security(req: Request<Body>, next: Next) -> Resp
             }
         }
         return next.run(req).await;
+    }
+
+    // Opaque-origin sandboxed artifact pages send `Origin: null`; permit ONLY safe artifact
+    // reads and token-authenticated `/a/<ref>/_api/db` POSTs (never any other API route).
+    if crate::server_artifacts::is_artifact_public_read_path(req.method().as_str(), path) {
+        if origin.is_none() || origin == Some("null") {
+            return next.run(req).await;
+        }
+        if let Some(o) = origin {
+            let extra = extra_allowed_origins_from_env();
+            if is_allowed_local_origin_env(o) || extra.iter().any(|a| a == "*" || a == o) {
+                return next.run(req).await;
+            }
+        }
+        return (StatusCode::FORBIDDEN, "Forbidden origin").into_response();
     }
 
     let auth = headers

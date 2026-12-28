@@ -12,6 +12,7 @@ base64.workspace = true
 chrono.workspace = true
 futures.workspace = true
 hex.workspace = true
+mateone-artifact-engine.workspace = true
 mateone-collections.workspace = true
 mateone-core.workspace = true
 mateone-ops-platform.workspace = true

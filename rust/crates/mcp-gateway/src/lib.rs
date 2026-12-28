@@ -1,4 +1,5 @@
 pub mod android_tools;
+pub mod artifact_tools;
 pub mod browser;
 pub mod browser_tools;
 pub mod computer_tools;

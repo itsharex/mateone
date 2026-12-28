@@ -270,6 +270,8 @@ fn build_gateway_router(state: GatewayInnerState) -> Router {
         .route("/_gw/runtime/{*path}", any(proxy_runtime))
         .route("/_gw/relay/{*path}", any(proxy_relay))
         .route("/_gw/mcp/{*path}", any(proxy_mcp))
+        .route("/s/{*path}", get(proxy_public_artifact_path))
+        .route("/_blob/{*path}", get(proxy_public_artifact_path))
         .fallback(serve_gateway_static)
         .with_state(state)
 }
@@ -496,6 +498,41 @@ async fn gw_remote_terminal_ws(
     )
     .await
     .into_response()
+}
+
+async fn proxy_public_artifact_path(
+    State(state): State<GatewayInnerState>,
+    req: Request<Body>,
+) -> Response {
+    let path_q = req
+        .uri()
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .unwrap_or("/");
+    let url = format!("http://127.0.0.1:{}{}", state.runtime_port, path_q);
+    match state.http.get(&url).send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            let mut out_headers = HeaderMap::new();
+            for name in [
+                header::CONTENT_TYPE,
+                header::CONTENT_SECURITY_POLICY,
+                header::X_CONTENT_TYPE_OPTIONS,
+                header::REFERRER_POLICY,
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                header::CACHE_CONTROL,
+            ] {
+                if let Some(v) = resp.headers().get(&name) {
+                    out_headers.insert(name, v.clone());
+                }
+            }
+            match resp.bytes().await {
+                Ok(bytes) => (status, out_headers, bytes).into_response(),
+                Err(_) => (StatusCode::BAD_GATEWAY, "upstream read failed").into_response(),
+            }
+        }
+        Err(_) => (StatusCode::BAD_GATEWAY, "runtime unavailable").into_response(),
+    }
 }
 
 async fn proxy_bridge(
