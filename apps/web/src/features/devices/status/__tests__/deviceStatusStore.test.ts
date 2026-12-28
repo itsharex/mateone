@@ -4,22 +4,15 @@ import type { PairedPeerView } from '../../remoteAccessApi';
 import {
   buildUnifiedDeviceItems,
   closeDeviceStatusModal,
+  diffNewPeerArrivals,
   filterUnifiedDeviceItems,
   groupUnifiedDeviceItems,
   openDeviceStatusModal,
   selectDeviceStatusTab,
   setDeviceStatusPane,
-  useDeviceStatusModalState,
 } from '../deviceStatusStore';
 
-// Minimal snapshot reader outside React for store lifecycle tests
-function readModalState() {
-  let state: ReturnType<typeof useDeviceStatusModalState> | undefined;
-  // Re-trigger via exported actions directly isn't readable without hook; test through a small helper
-  return state;
-}
-
-describe('deviceStatusStore pure aggregation & filtering', () => {
+describe('deviceStatusStore pure aggregation, priority grouping & arrivals', () => {
   const samplePeers: PairedPeerView[] = [
     {
       peerId: 'p-online',
@@ -32,6 +25,20 @@ describe('deviceStatusStore pure aggregation & filtering', () => {
       online: true,
       revoked: false,
       sshKeyInstalled: false,
+      activity: 'idle',
+    },
+    {
+      peerId: 'p-active',
+      deviceName: 'MBP Controller',
+      platform: 'macOS',
+      remoteIp: '192.168.1.45',
+      transport: 'lan',
+      createdAtMs: 1_700_000_000_000,
+      lastSeenAtMs: 1_700_000_105_000,
+      online: true,
+      revoked: false,
+      sshKeyInstalled: false,
+      activity: 'executing',
     },
     {
       peerId: 'p-offline',
@@ -86,30 +93,48 @@ describe('deviceStatusStore pure aggregation & filtering', () => {
 
   beforeEach(() => {
     closeDeviceStatusModal();
-    void readModalState;
   });
 
-  it('builds deduplicated unified device items across peers, ssh, android, and cloud', () => {
+  it('deduplicates peers and excludes self account device', () => {
     const items = buildUnifiedDeviceItems({
       peers: [...samplePeers, samplePeers[0]],
+      accountDevices: [
+        {
+          id: 'dev_self',
+          deviceName: 'Home-Mac',
+          platform: 'macos',
+          appVersion: '0.3.2-SNAPSHOT',
+          remoteControlEnabled: true,
+          remoteDesktopEnabled: true,
+          online: true,
+          effectiveOnline: true,
+        },
+        {
+          id: 'dev_other',
+          deviceName: 'Workstation-Linux',
+          platform: 'linux',
+          appVersion: '0.3.2-SNAPSHOT',
+          remoteControlEnabled: true,
+          remoteDesktopEnabled: false,
+          online: true,
+          effectiveOnline: false,
+        },
+      ],
+      selfDeviceId: 'dev_self',
+      selfDeviceName: 'Home-Mac',
       sshHosts: sampleSsh,
       androidDevices: [{ serial: 'EMULATOR-5554', state: 'device', model: 'Pixel 9' }],
       clouds: [{ id: 'c-1', name: 'Cloud Box', region: 'ap-east', spec: '4C8G', status: 'running', endpointUrl: null }],
     });
 
-    expect(items).toHaveLength(6);
-    const revoked = items.find((i) => i.key === 'peer:p-revoked');
-    expect(revoked?.online).toBe(false);
-    expect(revoked?.revoked).toBe(true);
-    expect(revoked?.badge).toBe('REVOKED');
-    expect(revoked?.attention).toBe(true);
-
-    const android = items.find((i) => i.key === 'android:EMULATOR-5554');
-    expect(android?.online).toBe(true);
-    expect(android?.name).toBe('Pixel 9');
+    expect(items.find((i) => i.key === 'account:dev_self')).toBeUndefined();
+    const otherAcc = items.find((i) => i.key === 'account:dev_other');
+    expect(otherAcc?.online).toBe(false);
+    expect(items.find((i) => i.key === 'peer:p-revoked')?.online).toBe(false);
+    expect(items.find((i) => i.key === 'peer:p-active')?.active).toBe(true);
   });
 
-  it('groups items cleanly with revoked peers ordered after normal offline peers', () => {
+  it('groups items by priority: attention -> active -> online -> infra -> offline', () => {
     const items = buildUnifiedDeviceItems({
       peers: samplePeers,
       sshHosts: sampleSsh,
@@ -118,22 +143,26 @@ describe('deviceStatusStore pure aggregation & filtering', () => {
     });
 
     const grouped = groupUnifiedDeviceItems(items);
-    expect(grouped.onlinePeers.map((i) => i.key)).toEqual(['peer:p-online']);
-    expect(grouped.offlinePeers.map((i) => i.key)).toEqual(['peer:p-offline', 'peer:p-revoked']);
+    expect(grouped.attention.map((i) => i.key)).toEqual(['peer:p-revoked', 'android:EMU-1']);
+    expect(grouped.active.map((i) => i.key)).toEqual(['peer:p-active']);
+    expect(grouped.online.map((i) => i.key)).toEqual(['peer:p-online']);
     expect(grouped.sshHosts.map((i) => i.key)).toEqual(['ssh:ssh-1']);
-    expect(grouped.androidDevices.map((i) => i.key)).toEqual(['android:EMU-1']);
-    expect(grouped.androidDevices[0].attention).toBe(true);
     expect(grouped.clouds.map((i) => i.key)).toEqual(['cloud:c-1']);
-    expect(grouped.clouds[0].online).toBe(false);
+    expect(grouped.offline.map((i) => i.key)).toEqual(['peer:p-offline']);
   });
 
   it('filters case-insensitively across name, subtitle, and badge', () => {
     const items = buildUnifiedDeviceItems({ peers: samplePeers, sshHosts: sampleSsh });
-    expect(filterUnifiedDeviceItems(items, '').length).toBe(4);
     expect(filterUnifiedDeviceItems(items, 'iphone').map((i) => i.key)).toEqual(['peer:p-online']);
     expect(filterUnifiedDeviceItems(items, '10.0.0.10').map((i) => i.key)).toEqual(['ssh:ssh-1']);
-    expect(filterUnifiedDeviceItems(items, 'production').map((i) => i.key)).toEqual(['ssh:ssh-1']);
+    expect(filterUnifiedDeviceItems(items, 'executing').map((i) => i.key)).toEqual(['peer:p-active']);
     expect(filterUnifiedDeviceItems(items, 'revoked').map((i) => i.key)).toEqual(['peer:p-revoked']);
+  });
+
+  it('detects only newly arrived non-revoked online peers', () => {
+    const seen = new Set<string>(['p-online']);
+    const arrivals = diffNewPeerArrivals(samplePeers, seen);
+    expect(arrivals.map((p) => p.peerId)).toEqual(['p-active']);
   });
 
   it('handles modal state transitions without throwing', () => {

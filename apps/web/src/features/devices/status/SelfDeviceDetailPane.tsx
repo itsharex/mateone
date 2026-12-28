@@ -10,9 +10,7 @@ import {
   Pencil,
   Server,
   ShieldAlert,
-  Terminal,
   Waypoints,
-  Zap,
 } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import type { NavSection } from '../../../lib/router';
@@ -20,6 +18,8 @@ import { UiButton, UiInput } from '../../../components/ui';
 import type { ComputerUseStatusDto } from '../../settings/SettingsComputerUseSection';
 import { buildAutomationApiUrl } from '../../settings/SettingsComputerUseSection';
 import { remoteAccessApi, type RemoteOverview } from '../remoteAccessApi';
+import { SelfRemoteControlsCard, type RemoteToggleKey } from './SelfRemoteControlsCard';
+import { StatusPillBadge } from './StatusPrimitives';
 
 export interface BrowserExtStatusSummary {
   backend?: string;
@@ -43,38 +43,6 @@ interface SelfDeviceDetailPaneProps {
   onOpenDesktop: () => void;
   onOpenPower: () => void;
   onNotice: (msg: string) => void;
-}
-
-function MiniSwitch({
-  checked,
-  disabled,
-  ariaLabel,
-  onToggle,
-}: {
-  checked: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onToggle}
-      className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-      style={{
-        backgroundColor: checked ? '#2563eb' : 'rgba(120, 120, 128, 0.36)',
-      }}
-    >
-      <span
-        className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-        style={{ transform: checked ? 'translateX(18px)' : 'translateX(2px)' }}
-      />
-    </button>
-  );
 }
 
 export function SelfDeviceDetailPane({
@@ -126,14 +94,7 @@ export function SelfDeviceDetailPane({
     }
   };
 
-  const toggleConfig = async (
-    key:
-      | 'remoteControlEnabled'
-      | 'remoteDesktopEnabled'
-      | 'remoteTerminalEnabled'
-      | 'remotePowerEnabled'
-      | 'remoteSshEnabled',
-  ) => {
+  const toggleConfig = async (key: RemoteToggleKey) => {
     if (!cfg) return;
     setSavingKey(key);
     try {
@@ -264,20 +225,10 @@ export function SelfDeviceDetailPane({
           </div>
         </div>
 
-        <span
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
-          style={{
-            borderColor: runtimeOnline ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)',
-            backgroundColor: runtimeOnline ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
-            color: runtimeOnline ? '#10b981' : '#ef4444',
-          }}
-        >
-          <span
-            className="h-1.5 w-1.5 rounded-full"
-            style={{ backgroundColor: runtimeOnline ? '#10b981' : '#ef4444' }}
-          />
-          {runtimeOnline ? t('statusDevices.runtimeOnline') : t('statusDevices.runtimeOffline')}
-        </span>
+        <StatusPillBadge
+          label={runtimeOnline ? t('statusDevices.runtimeOnline') : t('statusDevices.runtimeOffline')}
+          color={runtimeOnline ? '#10b981' : '#ef4444'}
+        />
       </div>
 
       {/* Active Remote Visitors */}
@@ -444,108 +395,16 @@ export function SelfDeviceDetailPane({
 
       {/* Remote Control Switches */}
       {cfg && (
-        <section
-          className="space-y-2 rounded-2xl border p-4"
-          style={{
-            backgroundColor: 'var(--mo-bg-surface)',
-            borderColor: 'var(--mo-border-default)',
-          }}
-        >
-          <h4 className="mb-1 text-xs font-semibold">{t('statusDevices.remoteControlsTitle')}</h4>
-
-          <div className="divide-y" style={{ borderColor: 'var(--mo-border-default)' }}>
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <span className="font-medium">{t('statusDevices.remoteControlMaster')}</span>
-              <MiniSwitch
-                checked={cfg.remoteControlEnabled}
-                disabled={savingKey === 'remoteControlEnabled'}
-                ariaLabel={t('statusDevices.remoteControlMaster')}
-                onToggle={() => void toggleConfig('remoteControlEnabled')}
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <span className="flex items-center gap-2">
-                <Monitor className="h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
-                <span>{t('statusDevices.remoteDesktop')}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <UiButton size="sm" variant="secondary" onClick={onOpenDesktop}>
-                  {t('statusDevices.previewDesktop')}
-                </UiButton>
-                <MiniSwitch
-                  checked={cfg.remoteDesktopEnabled}
-                  disabled={savingKey === 'remoteDesktopEnabled'}
-                  ariaLabel={t('statusDevices.remoteDesktop')}
-                  onToggle={() => void toggleConfig('remoteDesktopEnabled')}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <span className="flex items-center gap-2">
-                <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
-                <span>{t('statusDevices.remoteTerminal')}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <UiButton size="sm" variant="secondary" onClick={onOpenTerminal}>
-                  {t('statusDevices.launchTerminal')}
-                </UiButton>
-                <MiniSwitch
-                  checked={cfg.remoteTerminalEnabled}
-                  disabled={savingKey === 'remoteTerminalEnabled'}
-                  ariaLabel={t('statusDevices.remoteTerminal')}
-                  onToggle={() => void toggleConfig('remoteTerminalEnabled')}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <span className="flex items-center gap-2">
-                <Zap className="h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
-                <span>{t('statusDevices.remotePower')}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <UiButton size="sm" variant="secondary" onClick={onOpenPower}>
-                  {t('statusDevices.powerWol')}
-                </UiButton>
-                <MiniSwitch
-                  checked={cfg.remotePowerEnabled}
-                  disabled={savingKey === 'remotePowerEnabled'}
-                  ariaLabel={t('statusDevices.remotePower')}
-                  onToggle={() => void toggleConfig('remotePowerEnabled')}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <span className="flex items-center gap-2">
-                <Server className="h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
-                <span>{t('statusDevices.remoteSsh')}</span>
-              </span>
-              <MiniSwitch
-                checked={cfg.remoteSshEnabled}
-                disabled={savingKey === 'remoteSshEnabled'}
-                ariaLabel={t('statusDevices.remoteSsh')}
-                onToggle={() => void toggleConfig('remoteSshEnabled')}
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-2.5 text-xs">
-              <div>
-                <div className="font-medium">{t('statusDevices.unattendedLabel')}</div>
-                <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                  {overview?.unattended.installed
-                    ? t('statusDevices.unattendedEnabled')
-                    : t('statusDevices.unattendedDisabled')}
-                </div>
-              </div>
-              <UiButton size="sm" variant="secondary" onClick={onOpenUnattended}>
-                {t('statusDevices.unattendedConfigure')}
-              </UiButton>
-            </div>
-          </div>
-        </section>
+        <SelfRemoteControlsCard
+          cfg={cfg}
+          unattended={overview?.unattended}
+          savingKey={savingKey}
+          onToggle={(key) => void toggleConfig(key)}
+          onOpenDesktop={onOpenDesktop}
+          onOpenTerminal={onOpenTerminal}
+          onOpenPower={onOpenPower}
+          onOpenUnattended={onOpenUnattended}
+        />
       )}
 
       {/* Quick Start Cards when no peers paired */}

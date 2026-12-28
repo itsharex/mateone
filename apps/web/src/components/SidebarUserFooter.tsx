@@ -54,23 +54,32 @@ export function SidebarUserFooter({
   }, [menuOpen]);
 
   const onlineCount = summary.onlinePeersCount;
+  const hasActive = summary.activeTerminalCount > 0 || summary.activeControllers.length > 0;
   const dotColor = !summary.loading && !summary.runtimeOnline
     ? '#ef4444'
-    : onlineCount > 0 || summary.gatewayRunning
-      ? '#10b981'
-      : 'var(--mo-fg-muted)';
+    : hasActive
+      ? '#f59e0b'
+      : onlineCount > 0 || summary.gatewayRunning
+        ? '#10b981'
+        : 'var(--mo-fg-muted)';
 
-  const pillTooltip = !summary.loading && !summary.runtimeOnline
-    ? t('statusDevices.pillTooltipOffline')
-    : onlineCount > 0
-      ? t('statusDevices.pillTooltipOnline', { count: onlineCount })
-      : t('statusDevices.pillTooltipNone');
+  const pillTooltip = hasActive
+    ? summary.activeControllers.length > 0
+      ? t('statusDevices.activeControlTooltip', { names: summary.activeControllers.join(', ') })
+      : t('statusDevices.activeTerminalTooltip', { count: summary.activeTerminalCount })
+    : !summary.loading && !summary.runtimeOnline
+      ? t('statusDevices.pillTooltipOffline')
+      : onlineCount > 0
+        ? t('statusDevices.pillTooltipOnline', { count: onlineCount })
+        : t('statusDevices.pillTooltipNone');
 
   const countBadgeStyle = !summary.loading && !summary.runtimeOnline
     ? { backgroundColor: 'rgba(245, 158, 11, 0.16)', color: '#d97706' }
-    : onlineCount > 0
-      ? { backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }
-      : { backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-muted)' };
+    : hasActive
+      ? { backgroundColor: 'rgba(245, 158, 11, 0.18)', color: '#d97706' }
+      : onlineCount > 0
+        ? { backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }
+        : { backgroundColor: 'var(--mo-pill-bg)', color: 'var(--mo-fg-muted)' };
 
   const deviceCountHint = Math.max(profileDeviceCount, summary.totalPeersCount);
 
@@ -199,7 +208,7 @@ export function SidebarUserFooter({
             aria-label={pillTooltip}
           >
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${hasActive ? 'animate-pulse' : ''}`}
               style={{ backgroundColor: dotColor }}
               aria-hidden="true"
             />

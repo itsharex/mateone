@@ -17,6 +17,7 @@ import {
   type RemoteOverview,
   type TrafficSummaryRow,
 } from '../remoteAccessApi';
+import { ConnectionGraphCard } from './ConnectionGraphCard';
 
 interface NetworkOverviewPaneProps {
   overview: RemoteOverview | null;
@@ -321,6 +322,9 @@ export function NetworkOverviewPane({
               </div>
             )}
           </section>
+
+          {/* Topology Graph, RTT Probe & Presence Timeline */}
+          <ConnectionGraphCard overview={overview} />
 
           {/* Traffic */}
           <section

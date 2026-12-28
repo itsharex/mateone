@@ -29,6 +29,8 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import { DesktopWindowControls } from './DesktopWindowControls';
 import { ShortcutCheatSheetModal } from './ShortcutCheatSheetModal';
 import { DeviceStatusModal } from '../features/devices/status/DeviceStatusModal';
+import { DeviceStatusHeaderPill } from '../features/devices/status/DeviceStatusHeaderPill';
+import { NewDeviceArrivalToast } from '../features/devices/status/NewDeviceArrivalToast';
 import { readUnreadSessionMap, subscribeUnreadChanges } from './sidebarUnread';
 import { ThemeLanguageControls } from './ThemeLanguageControls';
 import { UnifiedSidebar, type SidebarBotSummary } from './UnifiedSidebar';
@@ -299,6 +301,7 @@ export function AppShell({
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
+              {desktopSidebarCollapsed && <DeviceStatusHeaderPill />}
               <ThemeLanguageControls variant="icon" />
               <DesktopWindowControls chrome={chrome} />
             </div>
@@ -391,6 +394,7 @@ export function AppShell({
         onClose={() => setShortcutsOpen(false)}
       />
       <DeviceStatusModal onNavigateSection={(sec) => onSelectSection(sec)} />
+      <NewDeviceArrivalToast />
     </div>
   );
 }

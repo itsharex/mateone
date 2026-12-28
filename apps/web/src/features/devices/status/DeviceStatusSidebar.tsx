@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ChevronRight,
   Cloud,
@@ -92,12 +92,13 @@ export function DeviceStatusSidebar({
   const grouped = groupUnifiedDeviceItems(filtered);
   const isSearching = query.trim().length > 0;
   const hasAnyResult =
-    grouped.onlinePeers.length +
-      grouped.accountDevices.length +
+    grouped.attention.length +
+      grouped.active.length +
+      grouped.online.length +
       grouped.sshHosts.length +
       grouped.androidDevices.length +
       grouped.clouds.length +
-      grouped.offlinePeers.length >
+      grouped.offline.length >
     0;
 
   const selfName = overview?.config.deviceName || t('statusDevices.thisDevice');
@@ -117,8 +118,18 @@ export function DeviceStatusSidebar({
 
   const offlineOpen =
     isSearching ||
-    (offlineExpanded ?? grouped.offlinePeers.length < 4) ||
-    grouped.offlinePeers.some((it) => it.key === selectedDeviceKey);
+    (offlineExpanded ?? grouped.offline.length < 4) ||
+    grouped.offline.some((it) => it.key === selectedDeviceKey);
+
+  const handleRowKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-status-row]'));
+    const idx = rows.indexOf(e.target as HTMLElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    const next = rows[idx + (e.key === 'ArrowDown' ? 1 : -1)];
+    next?.focus();
+  };
 
   const renderDeviceRow = (item: UnifiedDeviceItem, showQuickActions = false) => {
     const active = activeTab === 'device' && selectedDeviceKey === item.key;
@@ -140,6 +151,7 @@ export function DeviceStatusSidebar({
       >
         <button
           type="button"
+          data-status-row=""
           data-testid={`status-device-row-${item.key}`}
           onClick={() => onSelectTab('device', item.key)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left"
@@ -258,6 +270,7 @@ export function DeviceStatusSidebar({
 
   return (
     <aside
+      onKeyDown={handleRowKeyDown}
       className="flex h-full min-h-0 flex-col border-r"
       style={{
         backgroundColor: 'var(--mo-bg-surface)',
@@ -414,6 +427,7 @@ export function DeviceStatusSidebar({
         {/* This Device */}
         <button
           type="button"
+          data-status-row=""
           data-testid="status-tab-this-device"
           onClick={() => onSelectTab('this-device')}
           className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
@@ -459,13 +473,14 @@ export function DeviceStatusSidebar({
           </span>
         </button>
 
-        {renderGroup(t('statusDevices.groupOnline'), grouped.onlinePeers, true)}
-        {renderGroup(t('statusDevices.groupAccount'), grouped.accountDevices)}
+        {renderGroup(t('statusDevices.groupAttention'), grouped.attention)}
+        {renderGroup(t('statusDevices.groupActive'), grouped.active, true)}
+        {renderGroup(t('statusDevices.groupOnline'), grouped.online, true)}
         {renderGroup(t('statusDevices.groupSsh'), grouped.sshHosts)}
         {renderGroup(t('statusDevices.groupAndroid'), grouped.androidDevices)}
         {renderGroup(t('statusDevices.groupCloud'), grouped.clouds)}
 
-        {grouped.offlinePeers.length > 0 && (
+        {grouped.offline.length > 0 && (
           <section className="mt-3">
             <button
               type="button"
@@ -475,7 +490,7 @@ export function DeviceStatusSidebar({
               style={{ color: 'var(--mo-fg-muted)' }}
             >
               <span>{t('statusDevices.groupOffline')}</span>
-              <span className="tabular-nums opacity-70">{grouped.offlinePeers.length}</span>
+              <span className="tabular-nums opacity-70">{grouped.offline.length}</span>
               {!isSearching && (
                 <ChevronRight
                   className={`ml-auto h-3.5 w-3.5 transition-transform ${
@@ -486,7 +501,7 @@ export function DeviceStatusSidebar({
             </button>
             {offlineOpen && (
               <div className="space-y-0.5">
-                {grouped.offlinePeers.map((it) => renderDeviceRow(it))}
+                {grouped.offline.map((it) => renderDeviceRow(it))}
               </div>
             )}
           </section>
@@ -512,6 +527,7 @@ export function DeviceStatusSidebar({
       >
         <button
           type="button"
+          data-status-row=""
           data-testid="status-tab-network"
           onClick={() => onSelectTab('network')}
           className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors ${
@@ -539,6 +555,7 @@ export function DeviceStatusSidebar({
 
         <button
           type="button"
+          data-status-row=""
           data-testid="status-tab-updates"
           onClick={() => onSelectTab('updates')}
           className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors ${

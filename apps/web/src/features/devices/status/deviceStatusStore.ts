@@ -56,12 +56,13 @@ export interface UnifiedDeviceItem {
 }
 
 export interface GroupedUnifiedDevices {
-  onlinePeers: UnifiedDeviceItem[];
-  accountDevices: UnifiedDeviceItem[];
+  attention: UnifiedDeviceItem[];
+  active: UnifiedDeviceItem[];
+  online: UnifiedDeviceItem[];
   sshHosts: UnifiedDeviceItem[];
   androidDevices: UnifiedDeviceItem[];
   clouds: UnifiedDeviceItem[];
-  offlinePeers: UnifiedDeviceItem[];
+  offline: UnifiedDeviceItem[];
 }
 
 export interface LocalRuntimeHealthSnapshot {
@@ -286,19 +287,22 @@ export function filterUnifiedDeviceItems(
 export function groupUnifiedDeviceItems(
   items: readonly UnifiedDeviceItem[],
 ): GroupedUnifiedDevices {
-  const onlinePeers: UnifiedDeviceItem[] = [];
-  const offlinePeers: UnifiedDeviceItem[] = [];
-  const accountDevices: UnifiedDeviceItem[] = [];
+  const attention: UnifiedDeviceItem[] = [];
+  const active: UnifiedDeviceItem[] = [];
+  const online: UnifiedDeviceItem[] = [];
   const sshHosts: UnifiedDeviceItem[] = [];
   const androidDevices: UnifiedDeviceItem[] = [];
   const clouds: UnifiedDeviceItem[] = [];
+  const offline: UnifiedDeviceItem[] = [];
 
   for (const item of items) {
-    if (item.kind === 'peer') {
-      if (item.online) onlinePeers.push(item);
-      else offlinePeers.push(item);
-    } else if (item.kind === 'account') {
-      accountDevices.push(item);
+    if (item.attention) {
+      attention.push(item);
+    } else if (item.active && item.online) {
+      active.push(item);
+    } else if (item.kind === 'peer' || item.kind === 'account') {
+      if (item.online) online.push(item);
+      else offline.push(item);
     } else if (item.kind === 'ssh') {
       sshHosts.push(item);
     } else if (item.kind === 'android') {
@@ -315,14 +319,22 @@ export function groupUnifiedDeviceItems(
     Number(b.online) - Number(a.online) ||
     byName(a, b);
 
-  onlinePeers.sort(byOnlineThenName);
-  accountDevices.sort(byOnlineThenName);
-  offlinePeers.sort((a, b) => Number(Boolean(a.revoked)) - Number(Boolean(b.revoked)) || byName(a, b));
+  attention.sort(byName);
+  active.sort(byName);
+  online.sort(byName);
   sshHosts.sort(byOnlineThenName);
   androidDevices.sort(byOnlineThenName);
   clouds.sort(byOnlineThenName);
+  offline.sort(byName);
 
-  return { onlinePeers, accountDevices, sshHosts, androidDevices, clouds, offlinePeers };
+  return { attention, active, online, sshHosts, androidDevices, clouds, offline };
+}
+
+export function diffNewPeerArrivals(
+  peers: readonly PairedPeerView[],
+  seenIds: ReadonlySet<string>,
+): PairedPeerView[] {
+  return peers.filter((p) => !p.revoked && p.online && !seenIds.has(p.peerId));
 }
 
 // ---------------------------------------------------------------------------
