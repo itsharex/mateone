@@ -388,6 +388,17 @@ fn assets_comments_3d_anchors_and_bundle_export() {
     assert!(path.is_file());
 
     // 3D spatial anchor comment
+    let parsed_anchor: CommentAnchor = serde_json::from_value(json!({
+        "type": "spatial3d",
+        "meshName": "Pavilion_UpperRoof",
+        "position": [0.2, 4.9, 0.3],
+        "normal": [0.0, 1.0, 0.0],
+        "cameraPos": [6.0, 5.0, 6.0],
+        "cameraTarget": [0.0, 4.5, 0.0],
+        "label": "Upper Roof"
+    }))
+    .expect("camelCase spatial3d anchor should deserialize cleanly");
+
     let t = store
         .comments
         .create(
@@ -397,14 +408,7 @@ fn assets_comments_3d_anchors_and_bundle_export() {
                 body: "Increase roof tile glossiness".into(),
                 author: "Reviewer".into(),
                 author_kind: "owner".into(),
-                anchor: Some(CommentAnchor::Spatial3d {
-                    mesh_name: Some("Pavilion_UpperRoof".into()),
-                    position: [0.2, 4.9, 0.3],
-                    normal: [0.0, 1.0, 0.0],
-                    camera_pos: [6.0, 5.0, 6.0],
-                    camera_target: [0.0, 4.5, 0.0],
-                    label: Some("Upper Roof".into()),
-                }),
+                anchor: Some(parsed_anchor),
             },
         )
         .expect("create comment");

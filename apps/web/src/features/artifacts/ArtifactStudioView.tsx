@@ -258,11 +258,11 @@ export function ArtifactStudioView({
   const is3d = is3dKind(meta.kind);
   const frameWidth =
     viewport === 'mobile'
-      ? 'w-[390px] max-w-full'
+      ? 'w-[390px] shrink-0 max-w-full'
       : viewport === 'tablet'
-        ? 'w-[768px] max-w-full'
+        ? 'w-[768px] shrink-0 max-w-full'
         : viewport === 'desktop'
-          ? 'w-[1280px] max-w-full'
+          ? 'w-[1280px] shrink-0 max-w-full'
           : 'w-full';
 
   const openCommentCount = detail.comments.filter((c) => !c.resolved).length;
