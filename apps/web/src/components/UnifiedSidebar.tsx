@@ -2,6 +2,7 @@ import { SidebarCompanionsSection } from './SidebarCompanionsSection';
 import { SidebarGroupedSessionsList } from './SidebarGroupedSessionsList';
 import { SidebarTaskMenu } from './SidebarTaskMenu';
 import { SidebarBrandTopBar, SidebarSettingsTopBar } from './SidebarTopBar';
+import { SidebarUserFooter } from './SidebarUserFooter';
 import { SidebarNavCustomizeModal } from './SidebarNavCustomizeModal';
 import {
   readSidebarNavPrefs,
@@ -1349,84 +1350,16 @@ export function UnifiedSidebar({
         </div>
       </div>
 
-      {/* Bottom User Account & Settings Card */}
-      <div className="shrink-0 p-2.5">
-        <div
-          className="flex items-center justify-between gap-2 rounded-2xl border px-2.5 py-2 shadow-2xs"
-          style={{
-            backgroundColor: 'var(--mo-composer-bg)',
-            borderColor: 'var(--mo-border-default)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => navigateAndCloseMobile('settings')}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-            title={t('nav.settings')}
-          >
-            <div
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-              style={{
-                backgroundColor: 'var(--mo-bg-elevated)',
-                color: 'var(--mo-fg-primary)',
-              }}
-            >
-              {avatarInitial}
-            </div>
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-xs font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
-                {displayName}
-              </div>
-              <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                {connMode === 'local'
-                  ? t('sidebar.modeLocalOnly')
-                  : connMode === 'backend'
-                    ? t('sidebar.modeRemoteBackend')
-                    : t('sidebar.modeHybrid')}{' '}
-                · {t('auth.deviceCount', { count: profile.devices.length })}
-              </div>
-            </div>
-          </button>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {walletBalanceMicros !== null && !(connMode === 'local' && walletBalanceMicros <= 0) && (
-              <button
-                type="button"
-                onClick={() => navigateAndCloseMobile('models')}
-                className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-[10px] font-medium tabular-nums"
-                style={{
-                  borderColor: 'var(--mo-border-default)',
-                  backgroundColor: 'var(--mo-bg-surface)',
-                  color: 'var(--mo-fg-secondary)',
-                }}
-                title={t('sidebar.cloudCreditsTooltip', { tier: walletPlanTier.toUpperCase() })}
-              >
-                <span>${(walletBalanceMicros / 1_000_000).toFixed(2)}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => navigateAndCloseMobile('models')}
-              className="mo-hover inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg"
-              style={{ color: 'var(--mo-fg-muted)' }}
-              title={t('nav.models')}
-              aria-label={t('nav.models')}
-            >
-              <Cpu className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateAndCloseMobile('settings')}
-              className="mo-hover inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg"
-              style={{ color: 'var(--mo-fg-muted)' }}
-              title={t('nav.settings')}
-              aria-label={t('nav.settings')}
-            >
-              <Settings className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Bottom User Account, Status & Devices Popover */}
+      <SidebarUserFooter
+        avatarInitial={avatarInitial}
+        displayName={displayName}
+        connMode={connMode}
+        profileDeviceCount={profile.devices.length}
+        walletBalanceMicros={walletBalanceMicros}
+        walletPlanTier={walletPlanTier}
+        onNavigate={(sec) => navigateAndCloseMobile(sec)}
+      />
 
       <SidebarNavCustomizeModal
         open={navCustomizeOpen}

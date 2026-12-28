@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Bot,
   Brain,
   FileCode2,
@@ -38,6 +39,7 @@ import {
   type CompanionLearningReceipt,
 } from '../features/bots/companionUxStore';
 import type { SidebarBotSummary } from './UnifiedSidebar';
+import { openDeviceStatusModal } from '../features/devices/status/deviceStatusStore';
 
 interface CompanionMemorySearchRow {
   id: string;
@@ -363,6 +365,17 @@ export function CommandPaletteModal({
           onSelect: () => {
             onClose();
             setTimeout(() => window.dispatchEvent(new CustomEvent('mateone:open-shortcuts')), 0);
+          },
+        },
+        {
+          key: 'action:device-status',
+          group: 'actions',
+          label: t('statusDevices.menuLabel'),
+          sublabel: t('statusDevices.title'),
+          icon: Activity,
+          onSelect: () => {
+            onClose();
+            openDeviceStatusModal({ tab: 'this-device' });
           },
         },
         {

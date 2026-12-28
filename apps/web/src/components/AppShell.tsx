@@ -28,6 +28,7 @@ import type { NavSection } from '../lib/router';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { DesktopWindowControls } from './DesktopWindowControls';
 import { ShortcutCheatSheetModal } from './ShortcutCheatSheetModal';
+import { DeviceStatusModal } from '../features/devices/status/DeviceStatusModal';
 import { readUnreadSessionMap, subscribeUnreadChanges } from './sidebarUnread';
 import { ThemeLanguageControls } from './ThemeLanguageControls';
 import { UnifiedSidebar, type SidebarBotSummary } from './UnifiedSidebar';
@@ -389,6 +390,7 @@ export function AppShell({
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
+      <DeviceStatusModal onNavigateSection={(sec) => onSelectSection(sec)} />
     </div>
   );
 }
