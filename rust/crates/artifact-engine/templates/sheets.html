@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--bd:#cbd5e1;--accent:#2563eb}
+[data-theme="dark"]{--bg:#0b0f17;--card:#111827;--fg:#e5e7eb;--bd:#334155;--accent:#60a5fa}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.4 -apple-system,system-ui,sans-serif}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--bd)}
+.bar strong{margin-right:auto}
+.fx{display:flex;gap:8px;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--bd);align-items:center}
+.fx input{flex:1;padding:5px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);font-family:ui-monospace,monospace}
+button{font:inherit;font-size:12px;padding:5px 10px;border-radius:7px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{border:1px solid var(--bd);padding:6px 10px;min-width:96px;text-align:left}
+th{background:rgba(148,163,184,.12);font-weight:600;text-align:center}
+td.sel{outline:2px solid var(--accent);outline-offset:-2px}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="bar"><strong>{{TITLE}}</strong><button id="addRow" type="button">+ 添加行</button><button id="csvBtn" class="primary" type="button">导出 CSV</button></div>
+<div class="fx"><span id="ref">A1</span><input id="fxIn" placeholder="输入数值或公式，例如 =SUM(B2:B5)"></div>
+<div style="overflow:auto"><table id="tbl"></table></div>
+<script>
+const COLS = ['A','B','C','D','E']; let rows = 8, sel = 'B6';
+const data = {
+  A1:'项目',B1:'Q1',C1:'Q2',D1:'Q3',E1:'合计',
+  A2:'研发效率',B2:'120',C2:'156',D2:'198',E2:'=SUM(B2:D2)',
+  A3:'自动化任务',B3:'45',C3:'72',D3:'118',E3:'=SUM(B3:D3)',
+  A4:'3D 场景渲染',B4:'12',C4:'28',D4:'54',E4:'=SUM(B4:D4)',
+  A5:'用户增长',B5:'310',C5:'480',D5:'740',E5:'=SUM(B5:D5)',
+  A6:'总计',B6:'=SUM(B2:B5)',C6:'=SUM(C2:C5)',D6:'=SUM(D2:D5)',E6:'=SUM(E2:E5)',
+  A7:'平均值',B7:'=AVG(B2:B5)',C7:'=AVG(C2:C5)',D7:'=AVG(D2:D5)',E7:'=AVG(E2:E5)'
+};
+function rangeVals(ref){
+  const [a,b] = ref.split(':'); if(!b) return [evalNum(a)];
+  const c1=COLS.indexOf(a[0]), r1=Number(a.slice(1)), c2=COLS.indexOf(b[0]), r2=Number(b.slice(1));
+  const vals=[]; for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++) for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++) vals.push(evalNum(COLS[c]+r));
+  return vals;
+}
+function evalNum(id){const v=evalCell(id); const n=Number(v); return Number.isFinite(n)?n:0;}
+function evalCell(id, seen=new Set()){
+  const raw = (data[id]??'').trim(); if(!raw.startsWith('=')) return raw;
+  if(seen.has(id)) return '#CYCLE'; seen.add(id);
+  const m = raw.match(/^=(SUM|AVG|MIN|MAX|COUNT)\(([^)]+)\)$/i);
+  if(m){
+    const vals = rangeVals(m[2].toUpperCase());
+    if(!vals.length) return '0';
+    const fn = m[1].toUpperCase();
+    if(fn==='SUM') return String(Number(vals.reduce((a,b)=>a+b,0).toFixed(2)));
+    if(fn==='AVG') return String(Number((vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(2)));
+    if(fn==='MIN') return String(Math.min(...vals));
+    if(fn==='MAX') return String(Math.max(...vals));
+    if(fn==='COUNT') return String(vals.length);
+  }
+  return raw;
+}
+function render(){
+  const tbl = document.getElementById('tbl');
+  let h = '<tr><th>#</th>' + COLS.map(c=>`<th>${c}</th>`).join('') + '</tr>';
+  for(let r=1;r<=rows;r++){
+    h += `<tr><th>${r}</th>` + COLS.map(c=>{const id=c+r, v=evalCell(id), isNum=v!==''&&!isNaN(Number(v)); return `<td data-id="${id}" class="${id===sel?'sel':''} ${isNum?'num':''}">${v}</td>`;}).join('') + '</tr>';
+  }
+  tbl.innerHTML = h;
+  tbl.querySelectorAll('td').forEach(td=>td.onclick=()=>{sel=td.dataset.id;render();});
+  document.getElementById('ref').textContent = sel;
+  document.getElementById('fxIn').value = data[sel] ?? '';
+}
+document.getElementById('fxIn').oninput = (e)=>{data[sel]=e.target.value;render();};
+document.getElementById('addRow').onclick = ()=>{rows++;render();};
+document.getElementById('csvBtn').onclick = ()=>{
+  const csv = Array.from({length:rows},(_,r)=>COLS.map(c=>JSON.stringify(evalCell(c+(r+1)))).join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='sheet.csv';a.click();
+};
+render();
+</script>
+</body>
+</html>

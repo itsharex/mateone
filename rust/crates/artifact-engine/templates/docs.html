@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--muted:#64748b;--bd:#e2e8f0;--accent:#2563eb}
+[data-theme="dark"]{--bg:#0b0f17;--card:#111827;--fg:#e5e7eb;--muted:#94a3b8;--bd:#1f2937;--accent:#60a5fa}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--bd)}
+.bar strong{margin-right:auto;font-size:14px}
+button{font:inherit;font-size:12px;padding:5px 10px;border-radius:7px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.layout{display:grid;grid-template-columns:220px 1fr 1fr;height:calc(100% - 49px)}
+aside{border-right:1px solid var(--bd);padding:14px;overflow:auto;background:var(--card)}
+aside h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+aside a{display:block;color:var(--fg);text-decoration:none;padding:4px 6px;border-radius:6px;font-size:12.5px}
+aside a:hover{background:var(--bg)}
+textarea{width:100%;height:100%;border:0;border-right:1px solid var(--bd);padding:18px;background:var(--bg);color:var(--fg);font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;resize:none;outline:none}
+article{padding:24px 32px;overflow:auto;background:var(--card)}
+article h1,article h2,article h3{margin-top:1.2em;line-height:1.3}article h1{margin-top:0;font-size:26px}
+article code{background:var(--bg);padding:2px 5px;border-radius:4px;font-family:ui-monospace,monospace;font-size:.9em}
+article pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow:auto}
+@media(max-width:860px){.layout{grid-template-columns:1fr}aside{display:none}}
+@media print{.bar,aside,textarea{display:none}.layout{display:block}article{padding:0}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>{{TITLE}}</strong>
+  <button id="tplBtn" type="button">+ 插入段落</button>
+  <button id="exportMd" type="button">导出 Markdown</button>
+  <button class="primary" onclick="window.print()" type="button">打印 / PDF</button>
+</div>
+<div class="layout">
+  <aside><h4>大纲目录</h4><nav id="toc"></nav></aside>
+  <textarea id="ed"></textarea>
+  <article id="pv"></article>
+</div>
+<script>
+const DEFAULT = `# {{TITLE}}\n\n这是一个可离线运行的交互式文档工作台，支持实时大纲、自动保存、Markdown 导出与 PDF 打印。\n\n## 核心目标\n\n- 清晰拆解里程碑与验收标准\n- 保留每次迭代的版本快照与评论批注\n- 一键导出独立 HTML 或 PDF 交付物\n\n## 技术方案\n\n\`\`\`rust\npub fn publish_artifact(title: &str) -> Result<String, Error> {\n    Ok(format!("Published: {title}"))\n}\n\`\`\`\n\n## 行动清单\n\n1. 完善内容结构与数据图表\n2. 邀请团队成员批注审查\n3. 分享链接或归档至项目`;
+const ed = document.getElementById('ed'), pv = document.getElementById('pv'), toc = document.getElementById('toc');
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function render(){
+  const lines = ed.value.split('\n'), out = [], heads = []; let inCode = false, code = [];
+  for(const raw of lines){
+    if(raw.startsWith('```')){
+      if(inCode){out.push('<pre><code>'+esc(code.join('\n'))+'</code></pre>');code=[];inCode=false}else{inCode=true}
+      continue;
+    }
+    if(inCode){code.push(raw);continue}
+    const h = raw.match(/^(#{1,3})\s+(.*)$/);
+    if(h){const lvl=h[1].length, id='h-'+heads.length; heads.push({lvl,id,t:h[2]}); out.push(`<h${lvl} id="${id}">${esc(h[2])}</h${lvl}>`); continue}
+    if(raw.match(/^[-*]\s+/)){out.push('<li>'+esc(raw.replace(/^[-*]\s+/,''))+'</li>');continue}
+    if(!raw.trim()){out.push('<br>');continue}
+    out.push('<p>'+esc(raw).replace(/`([^`]+)`/g,'<code>$1</code>')+'</p>');
+  }
+  pv.innerHTML = out.join('\n');
+  toc.innerHTML = heads.map(h=>`<a href="#${h.id}" style="padding-left:${(h.lvl-1)*10+6}px">${esc(h.t)}</a>`).join('');
+}
+ed.value = localStorage.getItem('doc:'+document.title) || DEFAULT;
+ed.oninput = ()=>{localStorage.setItem('doc:'+document.title, ed.value); render();};
+document.getElementById('tplBtn').onclick = ()=>{ed.value += '\n\n## 新章节\n\n在此补充要点与结论。\n'; render();};
+document.getElementById('exportMd').onclick = ()=>{
+  const b = new Blob([ed.value], {type:'text/markdown'}); const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = 'document.md'; a.click();
+};
+render();
+</script>
+</body>
+</html>

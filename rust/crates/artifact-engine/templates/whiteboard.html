@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0f172a;color:#e5e7eb;font:13px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#111827;border-bottom:1px solid #1f2937}
+.bar strong{margin-right:auto}
+button{font:inherit;font-size:12px;padding:5px 10px;border-radius:7px;border:1px solid #334155;background:#1e293b;color:#f8fafc;cursor:pointer}
+button.on{background:#3b82f6;border-color:#3b82f6}
+canvas{display:block;width:100%;height:calc(100% - 45px);background-color:#f8fafc;background-image:radial-gradient(#cbd5e1 1px,transparent 1px);background-size:24px 24px;cursor:crosshair}
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>{{TITLE}}</strong>
+  <button data-t="pen" class="on" type="button">画笔</button>
+  <button data-t="rect" type="button">矩形</button>
+  <button data-t="note" type="button">便签</button>
+  <input id="col" type="color" value="#2563eb" style="width:32px;height:28px;border:0;background:none;cursor:pointer">
+  <button id="undo" type="button">撤销</button>
+  <button id="clear" type="button">清空</button>
+  <button id="png" type="button">导出 PNG</button>
+</div>
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'), g=c.getContext('2d'), col=document.getElementById('col');
+let tool='pen', ops=[], cur=null;
+function resize(){c.width=innerWidth;c.height=innerHeight-45;redraw();}
+addEventListener('resize',resize);
+function redraw(){
+  g.clearRect(0,0,c.width,c.height);
+  for(const o of ops){
+    if(o.t==='pen'){g.strokeStyle=o.c;g.lineWidth=3;g.lineCap='round';g.beginPath();o.pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke();}
+    else if(o.t==='rect'){g.strokeStyle=o.c;g.lineWidth=2.5;g.strokeRect(o.x,o.y,o.w,o.h);}
+    else if(o.t==='note'){g.fillStyle='#fef08a';g.fillRect(o.x,o.y,150,90);g.strokeStyle='#eab308';g.strokeRect(o.x,o.y,150,90);g.fillStyle='#1f2937';g.font='14px sans-serif';g.fillText(o.txt,o.x+12,o.y+30);}
+  }
+}
+c.onpointerdown=(e)=>{
+  const r=c.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+  if(tool==='note'){const txt=prompt('输入便签内容','核心创意')||'';if(txt){ops.push({t:'note',x,y,txt});redraw();}return;}
+  if(tool==='pen') cur={t:'pen',c:col.value,pts:[[x,y]]};
+  else if(tool==='rect') cur={t:'rect',c:col.value,x,y,w:0,h:0};
+  ops.push(cur);
+};
+c.onpointermove=(e)=>{if(!cur)return;const r=c.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;if(cur.t==='pen')cur.pts.push([x,y]);else{cur.w=x-cur.x;cur.h=y-cur.y;}redraw();};
+addEventListener('pointerup',()=>{cur=null;});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tool=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));});
+document.getElementById('undo').onclick=()=>{ops.pop();redraw();};
+document.getElementById('clear').onclick=()=>{ops=[];redraw();};
+document.getElementById('png').onclick=()=>{const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='whiteboard.png';a.click();};
+resize();
+</script>
+</body>
+</html>

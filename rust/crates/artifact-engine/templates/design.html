@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#111318;color:#e5e7eb;font:13px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#181b22;border-bottom:1px solid #272b36}
+.bar strong{margin-right:auto}
+button{font:inherit;font-size:12px;padding:5px 10px;border-radius:7px;border:1px solid #333846;background:#20242f;color:#f3f4f6;cursor:pointer}
+button.primary{background:#3b82f6;border-color:#3b82f6}
+.main{display:grid;grid-template-columns:180px 1fr 220px;height:calc(100% - 45px)}
+.panel{padding:12px;background:#181b22;border-right:1px solid #272b36;overflow:auto}
+.panel.right{border-right:0;border-left:1px solid #272b36}
+.canvas-wrap{position:relative;background-color:#0f1116;background-image:radial-gradient(#272b36 1px,transparent 1px);background-size:20px 20px;overflow:hidden}
+.layer{padding:6px 8px;border-radius:6px;cursor:pointer;margin-bottom:4px;background:#20242f;font-size:12px}
+.layer.sel{background:#1d4ed8}
+.node{position:absolute;border-radius:10px;cursor:move;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;user-select:none;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.node.sel{outline:2px solid #fff;outline-offset:2px}
+label{display:block;font-size:11px;color:#9ca3af;margin:10px 0 4px}
+input{width:100%;padding:5px 8px;border-radius:6px;border:1px solid #333846;background:#111318;color:#f3f4f6;font:inherit}
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>{{TITLE}}</strong>
+  <button id="addCard" type="button">+ 添加图层</button>
+  <button id="svgBtn" class="primary" type="button">导出 SVG</button>
+</div>
+<div class="main">
+  <div class="panel"><h4>图层</h4><div id="layers"></div></div>
+  <div class="canvas-wrap" id="board"></div>
+  <div class="panel right"><h4>属性面板</h4>
+    <label>标题</label><input id="pText">
+    <label>颜色</label><input id="pColor" type="color">
+    <label>宽度</label><input id="pW" type="number">
+    <label>高度</label><input id="pH" type="number">
+  </div>
+</div>
+<script>
+let items = [
+  {id:1,text:'Header Bar',x:80,y:60,w:420,h:64,color:'#1d4ed8'},
+  {id:2,text:'Metric Card',x:80,y:150,w:200,h:120,color:'#0f766e'},
+  {id:3,text:'Chart Block',x:300,y:150,w:200,h:120,color:'#6d28d9'}
+];
+let sel = 1, drag = null;
+const board = document.getElementById('board'), layers = document.getElementById('layers');
+const pText = document.getElementById('pText'), pColor = document.getElementById('pColor'), pW = document.getElementById('pW'), pH = document.getElementById('pH');
+function render(){
+  board.innerHTML = '';
+  layers.innerHTML = '';
+  items.forEach(it=>{
+    const l = document.createElement('div'); l.className='layer'+(it.id===sel?' sel':''); l.textContent=it.text;
+    l.onclick=()=>{sel=it.id;render();}; layers.append(l);
+    const n = document.createElement('div'); n.className='node'+(it.id===sel?' sel':'');
+    Object.assign(n.style,{left:it.x+'px',top:it.y+'px',width:it.w+'px',height:it.h+'px',background:it.color});
+    n.textContent=it.text;
+    n.onpointerdown=(e)=>{sel=it.id;drag={id:it.id,ox:e.clientX-it.x,oy:e.clientY-it.y};render();};
+    board.append(n);
+  });
+  const cur = items.find(i=>i.id===sel);
+  if(cur){pText.value=cur.text;pColor.value=cur.color;pW.value=cur.w;pH.value=cur.h;}
+}
+addEventListener('pointermove',e=>{if(!drag)return;const it=items.find(i=>i.id===drag.id);if(it){it.x=Math.max(0,e.clientX-drag.ox);it.y=Math.max(0,e.clientY-drag.oy);render();}});
+addEventListener('pointerup',()=>{drag=null;});
+[pText,pColor,pW,pH].forEach(el=>el.oninput=()=>{const cur=items.find(i=>i.id===sel);if(!cur)return;cur.text=pText.value;cur.color=pColor.value;cur.w=Math.max(60,Number(pW.value)||60);cur.h=Math.max(40,Number(pH.value)||40);render();});
+document.getElementById('addCard').onclick=()=>{const id=Date.now();items.push({id,text:'Block '+(items.length+1),x:120+items.length*18,y:90+items.length*18,w:180,h:90,color:'#2563eb'});sel=id;render();};
+document.getElementById('svgBtn').onclick=()=>{
+  const rects=items.map(i=>`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="10" fill="${i.color}"/><text x="${i.x+i.w/2}" y="${i.y+i.h/2+5}" fill="#fff" font-family="sans-serif" font-size="14" text-anchor="middle">${i.text}</text>`).join('');
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500">${rects}</svg>`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));a.download='design.svg';a.click();
+};
+render();
+</script>
+</body>
+</html>

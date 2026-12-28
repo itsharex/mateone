@@ -18,6 +18,7 @@ members = [
     "crates/ssh-core",
     "crates/ssh-audit",
     "crates/ssh-agent-tools",
+    "crates/artifact-engine",
 ]
 
 [workspace.package]
@@ -69,6 +70,7 @@ mateone-ops-platform = { path = "crates/ops-platform" }
 mateone-ssh-core = { path = "crates/ssh-core" }
 mateone-ssh-audit = { path = "crates/ssh-audit" }
 mateone-ssh-agent-tools = { path = "crates/ssh-agent-tools" }
+mateone-artifact-engine = { path = "crates/artifact-engine" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
