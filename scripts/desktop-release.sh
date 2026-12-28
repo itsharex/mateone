@@ -756,6 +756,7 @@ if [[ "$BUILD_LINUX" == true ]]; then
            /work/apps/desktop/src-tauri/binaries/mateone-x86_64-unknown-linux-gnu
         chmod +x /work/apps/desktop/src-tauri/binaries/mateone-x86_64-unknown-linux-gnu
         /work/apps/desktop/src-tauri/binaries/mateone-x86_64-unknown-linux-gnu version
+        rm -rf /work/rust/target
 
         echo "  [linux] Building Tauri bundles: $LINUX_BUNDLES"
         APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true \
