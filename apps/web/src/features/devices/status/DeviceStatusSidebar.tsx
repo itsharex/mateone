@@ -271,14 +271,14 @@ export function DeviceStatusSidebar({
   return (
     <aside
       onKeyDown={handleRowKeyDown}
-      className="flex h-full min-h-0 flex-col border-r"
+      className="flex h-full min-h-0 flex-col border-r-0 md:border-r"
       style={{
         backgroundColor: 'var(--mo-bg-surface)',
         borderColor: 'var(--mo-border-default)',
       }}
     >
       {/* Header */}
-      <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-3.5">
+      <div className="flex h-13 shrink-0 items-center justify-between gap-2 pl-3.5 pr-11 md:pr-3.5">
         <h2 className="truncate text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
           {t('statusDevices.title')}
         </h2>

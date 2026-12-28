@@ -3,6 +3,7 @@ import { ArrowRight, FolderKanban, FolderPlus, LayoutGrid, Menu, PanelLeft, Pane
 import { useI18n, type I18nParams } from '../../i18n';
 import { DesktopWindowControls } from '../../components/DesktopWindowControls';
 import { ThemeLanguageControls } from '../../components/ThemeLanguageControls';
+import { DeviceStatusHeaderPill } from '../devices/status/DeviceStatusHeaderPill';
 import { getMainHeaderLeftPaddingClass, useDesktopChrome } from '../../lib/desktopChrome';
 import {
   AppIconBadge,
@@ -146,6 +147,7 @@ export function WorkspaceHeaderBar({
           glanceOpen={glanceOpen}
           onToggleGlance={onToggleGlance}
         />
+        {desktopSidebarCollapsed && <DeviceStatusHeaderPill />}
         <ThemeLanguageControls variant="icon" />
         <DesktopWindowControls chrome={chrome} />
       </div>
