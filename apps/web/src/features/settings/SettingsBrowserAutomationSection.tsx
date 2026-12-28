@@ -153,7 +153,9 @@ export function SettingsBrowserAutomationSection() {
 
   useEffect(() => {
     if (!status || status.target !== 'my_browser' || status.connectedCount > 0) return;
-    const timer = window.setInterval(() => void loadStatus(true), 4000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadStatus(true);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [status?.target, status?.connectedCount, loadStatus]);
 

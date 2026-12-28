@@ -570,6 +570,16 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
           ? t('stream.phaseThinkingNext')
           : t('stream.phaseConnecting');
 
+  const scrollScanRafRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (scrollScanRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(scrollScanRafRef.current);
+      }
+    },
+    [],
+  );
+
   return (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -585,23 +595,31 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
             setHasNewWhileScrolledUp(false);
           }
           if (Date.now() < jumpSuppressUntilRef.current) return;
-          const containerTop = el.getBoundingClientRect().top;
-          const userNodes = el.querySelectorAll('[data-role="user"]');
-          let candidate: { id: string; snippet: string } | null = null;
-          userNodes.forEach((node) => {
-            if (!(node instanceof HTMLElement)) return;
-            const rect = node.getBoundingClientRect();
-            if (rect.bottom < containerTop - 32) {
-              const id = node.dataset.msgId;
-              if (id) {
-                const text = (node.querySelector('[data-selection-quote-body="1"]')?.textContent ?? '')
-                  .replace(/\s+/g, ' ')
-                  .trim();
-                candidate = { id, snippet: text.slice(0, 64) };
+          if (scrollScanRafRef.current !== null) return;
+          scrollScanRafRef.current = window.requestAnimationFrame(() => {
+            scrollScanRafRef.current = null;
+            const curEl = scrollContainerRef.current;
+            if (!curEl) return;
+            const containerTop = curEl.getBoundingClientRect().top;
+            const userNodes = curEl.querySelectorAll('[data-role="user"]');
+            let candidate: { id: string; snippet: string } | null = null;
+            userNodes.forEach((node) => {
+              if (!(node instanceof HTMLElement)) return;
+              const rect = node.getBoundingClientRect();
+              if (rect.bottom < containerTop - 32) {
+                const id = node.dataset.msgId;
+                if (id) {
+                  const text = (node.querySelector('[data-selection-quote-body="1"]')?.textContent ?? '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  candidate = { id, snippet: text.slice(0, 64) };
+                }
               }
-            }
+            });
+            setPrevUserAbove((prev) =>
+              prev?.id === candidate?.id && prev?.snippet === candidate?.snippet ? prev : candidate,
+            );
           });
-          setPrevUserAbove(candidate);
         }}
         className="relative min-h-0 flex-1 overflow-y-auto"
       >
@@ -745,7 +763,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                     key={m.id}
                     data-msg-id={m.id}
                     data-role="user"
-                    className={`group flex scroll-mt-14 flex-col items-end ${
+                    className={`mo-chat-msg-item group flex scroll-mt-14 flex-col items-end ${
                       selectMode ? 'cursor-pointer rounded-2xl p-1 transition-colors' : ''
                     } ${highlightedMsgId === m.id ? 'rounded-2xl ring-2 ring-[var(--mo-accent-primary)] transition-shadow' : ''}`}
                     style={
@@ -949,7 +967,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                 <div
                   key={m.id}
                   data-msg-id={m.id}
-                  className={`space-y-3 ${
+                  className={`mo-chat-msg-item space-y-3 ${
                     selectMode ? 'cursor-pointer rounded-2xl p-1 transition-colors' : ''
                   } ${highlightedMsgId === m.id ? 'rounded-2xl p-1 ring-2 ring-[var(--mo-accent-primary)] transition-shadow' : ''}`}
                   style={

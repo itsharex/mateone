@@ -84,3 +84,36 @@ export function appendGitignoreEntry(
     entry,
   };
 }
+
+export const MAX_HYDRATED_CODE_TABS = 8;
+
+export function evictInactiveTabPayloads<
+  T extends {
+    path: string;
+    data: unknown | null;
+    blame: unknown | null;
+    dirty: boolean;
+    isVirtual?: boolean;
+    lastAccessedAt?: number;
+  },
+>(tabs: T[], activePath: string | null, maxHydrated = MAX_HYDRATED_CODE_TABS): T[] {
+  const hydratedCandidates = tabs
+    .filter(
+      (tb) =>
+        tb.path !== activePath &&
+        !tb.dirty &&
+        !tb.isVirtual &&
+        (tb.data !== null || tb.blame !== null),
+    )
+    .sort((a, b) => (b.lastAccessedAt ?? 0) - (a.lastAccessedAt ?? 0));
+
+  const keepOtherBudget = Math.max(0, maxHydrated - 1);
+  if (hydratedCandidates.length <= keepOtherBudget) {
+    return tabs;
+  }
+
+  const evictPaths = new Set(hydratedCandidates.slice(keepOtherBudget).map((tb) => tb.path));
+  return tabs.map((tb) =>
+    evictPaths.has(tb.path) ? { ...tb, data: null, blame: null } : tb,
+  );
+}

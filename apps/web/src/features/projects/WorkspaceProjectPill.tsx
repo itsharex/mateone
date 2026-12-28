@@ -49,13 +49,16 @@ export function WorkspaceProjectPill() {
       setSavedFlash(t('projects.workspace.autoSavedFlash', { count: detail.changedFilesCount }));
       window.setTimeout(() => setSavedFlash(null), 4500);
     };
+    const onVisibility = () => {
+      if (!document.hidden) sync();
+    };
     window.addEventListener(PROJECTS_UPDATED_EVENT, sync);
     window.addEventListener(WORKSPACE_SWITCH_ROOT_EVENT, sync);
     window.addEventListener(WORKSPACE_PURE_CHAT_RESET_EVENT, sync);
     window.addEventListener('mateone:workspace-root-synced', sync);
     window.addEventListener('storage', sync);
     window.addEventListener(AUTO_CHECKPOINT_EVENT, onAutoCheckpoint);
-    const timer = window.setInterval(sync, 2500);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener(PROJECTS_UPDATED_EVENT, sync);
       window.removeEventListener(WORKSPACE_SWITCH_ROOT_EVENT, sync);
@@ -63,7 +66,7 @@ export function WorkspaceProjectPill() {
       window.removeEventListener('mateone:workspace-root-synced', sync);
       window.removeEventListener('storage', sync);
       window.removeEventListener(AUTO_CHECKPOINT_EVENT, onAutoCheckpoint);
-      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [t]);
 

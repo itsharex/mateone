@@ -25,6 +25,27 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 const TOKEN_TTL: Duration = Duration::from_secs(60);
 const LIST_CACHE_TTL: Duration = Duration::from_secs(15);
 const RESOLVE_CACHE_TTL: Duration = Duration::from_secs(30);
+const MAX_PR_CACHE_ENTRIES: usize = 64;
+
+fn insert_bounded_cache<V>(
+    map: &mut HashMap<String, (Instant, V)>,
+    key: String,
+    val: V,
+    ttl: Duration,
+    max_entries: usize,
+) {
+    map.retain(|_, (at, _)| at.elapsed() < ttl);
+    if map.len() >= max_entries && !map.contains_key(&key) {
+        if let Some(oldest_key) = map
+            .iter()
+            .min_by_key(|(_, (at, _))| *at)
+            .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest_key);
+        }
+    }
+    map.insert(key, (Instant::now(), val));
+}
 
 static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 static TOKEN_CACHE: OnceLock<RwLock<HashMap<String, (Instant, Option<String>)>>> = OnceLock::new();
@@ -287,7 +308,13 @@ async fn resolve_token(provider: PrProvider, host: &str) -> Option<String> {
             .filter(|s| !s.is_empty()),
     };
 
-    cache.write().insert(key, (Instant::now(), resolved.clone()));
+    insert_bounded_cache(
+        &mut cache.write(),
+        key,
+        resolved.clone(),
+        TOKEN_TTL,
+        MAX_PR_CACHE_ENTRIES,
+    );
     resolved
 }
 
@@ -898,7 +925,13 @@ pub async fn list_pull_requests(
         current_branch_pr,
         prs,
     };
-    cache.write().insert(cache_key, (Instant::now(), resp.clone()));
+    insert_bounded_cache(
+        &mut cache.write(),
+        cache_key,
+        resp.clone(),
+        LIST_CACHE_TTL,
+        MAX_PR_CACHE_ENTRIES,
+    );
     Ok(resp)
 }
 
@@ -1416,7 +1449,13 @@ pub async fn resolve_pr_by_url(raw_url: &str) -> Result<ResolvePrUrlResponse> {
             error: Some(err),
         },
     };
-    cache.write().insert(normalized, (Instant::now(), resp.clone()));
+    insert_bounded_cache(
+        &mut cache.write(),
+        normalized,
+        resp.clone(),
+        RESOLVE_CACHE_TTL,
+        MAX_PR_CACHE_ENTRIES,
+    );
     Ok(resp)
 }
 

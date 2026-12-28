@@ -21,6 +21,7 @@ import { buildGitProjectPickerSections } from '../features/git-studio/GitProject
 import {
   appendGitignoreEntry,
   applyTabCloseAction,
+  evictInactiveTabPayloads,
   joinWorkspacePath,
 } from '../features/git-studio/gitStudioContextHelpers';
 import gitCodeReaderRaw from '../features/git-studio/GitCodeReaderPanel.tsx?raw';
@@ -426,5 +427,27 @@ describe('Git Studio navigation and helpers', () => {
     expect(gitCommitPanelRaw).toContain('commit-confirm-action-btn');
     expect(gitCommitPanelRaw).toContain('handleAddToGitignore');
     expect(gitCommitPanelRaw).toContain('Trash2');
+  });
+
+  it('evicts oldest inactive code tab payloads while preserving active, dirty, and virtual tabs', () => {
+    const tabs = [
+      { path: 'a.ts', data: { c: 'a' }, blame: [{ line: 1 }], dirty: false, lastAccessedAt: 1 },
+      { path: 'b.ts', data: { c: 'b' }, blame: [{ line: 1 }], dirty: false, lastAccessedAt: 2 },
+      { path: 'c.ts', data: { c: 'c' }, blame: null, dirty: true, lastAccessedAt: 0 },
+      { path: 'v.ts', data: { c: 'v' }, blame: null, dirty: false, isVirtual: true, lastAccessedAt: 0 },
+      { path: 'd.ts', data: { c: 'd' }, blame: [{ line: 1 }], dirty: false, lastAccessedAt: 3 },
+      { path: 'e.ts', data: { c: 'e' }, blame: [{ line: 1 }], dirty: false, lastAccessedAt: 4 },
+    ];
+    const evicted = evictInactiveTabPayloads(tabs, 'e.ts', 3);
+    const byPath = Object.fromEntries(evicted.map((t) => [t.path, t]));
+    // Active (e.ts), dirty (c.ts), virtual (v.ts), and 2 most recent inactive (d.ts, b.ts) kept
+    expect(byPath['e.ts'].data).not.toBeNull();
+    expect(byPath['c.ts'].data).not.toBeNull();
+    expect(byPath['v.ts'].data).not.toBeNull();
+    expect(byPath['d.ts'].data).not.toBeNull();
+    expect(byPath['b.ts'].data).not.toBeNull();
+    // Oldest inactive (a.ts) evicted
+    expect(byPath['a.ts'].data).toBeNull();
+    expect(byPath['a.ts'].blame).toBeNull();
   });
 });

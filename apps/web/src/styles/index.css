@@ -920,6 +920,11 @@ body,
   display: none;
 }
 
+.mo-chat-msg-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
 @media print {
   html,
   body {

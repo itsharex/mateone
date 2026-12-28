@@ -58,7 +58,9 @@ export function ProjectAppRunnerBar({
 
   useEffect(() => {
     if (!status?.running) return;
-    const timer = window.setInterval(() => void loadStatus(), 4000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadStatus();
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [status?.running, loadStatus]);
 

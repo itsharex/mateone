@@ -31,6 +31,7 @@ import { isTauriDesktop } from '../../lib/connection';
 import { revealPathInFileManager } from '../../lib/localRuntime';
 import {
   applyTabCloseAction,
+  evictInactiveTabPayloads,
   joinWorkspacePath,
   type TabCloseMode,
 } from './gitStudioContextHelpers';
@@ -70,6 +71,7 @@ interface OpenTab {
   blameError: string | null;
   isVirtual?: boolean;
   suggestedPath?: string;
+  lastAccessedAt?: number;
 }
 
 export interface GitCodeReaderPanelProps {
@@ -438,9 +440,12 @@ export function GitCodeReaderPanel({
       setSelEnd(null);
       setHighlightLine(targetLine ?? null);
 
+      const now = Date.now();
       setTabs((prev) => {
         const exists = prev.find((tb) => tb.path === path);
-        if (exists) return prev;
+        if (exists) {
+          return prev.map((tb) => (tb.path === path ? { ...tb, lastAccessedAt: now } : tb));
+        }
         return [
           ...prev,
           {
@@ -453,6 +458,7 @@ export function GitCodeReaderPanel({
             blame: null,
             blameLoading: false,
             blameError: null,
+            lastAccessedAt: now,
           },
         ];
       });
@@ -460,8 +466,8 @@ export function GitCodeReaderPanel({
       try {
         // Always fetch code WITHOUT blame first for <5ms instant opening!
         const data = await fetchCodeFile(rootPath, path, false);
-        setTabs((prev) =>
-          prev.map((tb) =>
+        setTabs((prev) => {
+          const updated = prev.map((tb) =>
             tb.path === path
               ? {
                   ...tb,
@@ -469,10 +475,12 @@ export function GitCodeReaderPanel({
                   loading: false,
                   error: null,
                   draft: tb.dirty ? tb.draft : data.content,
+                  lastAccessedAt: Date.now(),
                 }
               : tb,
-          ),
-        );
+          );
+          return evictInactiveTabPayloads(updated, path);
+        });
         if (showBlame && !data.binary) {
           void loadBlameForTab(path);
         }
@@ -1225,6 +1233,16 @@ export function GitCodeReaderPanel({
                   data-testid="code-reader-tab"
                   data-tab-path={tb.path}
                   onClick={() => {
+                    if (!tb.data && !tb.loading && !tb.error && !tb.isVirtual) {
+                      void openFile(tb.path);
+                      return;
+                    }
+                    const now = Date.now();
+                    setTabs((prev) =>
+                      prev.map((item) =>
+                        item.path === tb.path ? { ...item, lastAccessedAt: now } : item,
+                      ),
+                    );
                     setActivePath(tb.path);
                     setEditing(false);
                     setSelectedBlame(null);

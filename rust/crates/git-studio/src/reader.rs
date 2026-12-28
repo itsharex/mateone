@@ -1008,59 +1008,73 @@ pub async fn search_project_code(
         });
     }
 
-    // Fallback search for non-git directories.
+    // Fallback search for non-git directories (offloaded off Tokio worker thread with bounded reads).
     let needle = if case_sensitive {
         q.to_string()
     } else {
         q.to_lowercase()
     };
-    let mut paths = Vec::new();
-    let mut tree_trunc = false;
-    collect_dir_fallback(&effective_root, &effective_root, &mut paths, &mut tree_trunc, 0);
-    for rel in paths {
-        if matches.len() >= cap {
-            truncated = true;
-            break;
-        }
-        let full = effective_root.join(&rel);
-        let Ok(meta) = std::fs::metadata(&full) else {
-            continue;
-        };
-        if meta.len() > 512 * 1024 {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&full) else {
-            continue;
-        };
-        if memchr::memchr(0, &bytes[..bytes.len().min(4096)]).is_some() {
-            continue;
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        for (idx, line) in text.lines().enumerate() {
-            let hay = if case_sensitive {
-                line.to_string()
-            } else {
-                line.to_lowercase()
+    let root_for_search = effective_root.clone();
+    let (matches, truncated) = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        const MAX_FALLBACK_FILE_BYTES: u64 = 512 * 1024;
+        let mut local_matches = Vec::new();
+        let mut local_truncated = false;
+        let mut paths = Vec::new();
+        let mut tree_trunc = false;
+        collect_dir_fallback(&root_for_search, &root_for_search, &mut paths, &mut tree_trunc, 0);
+        for rel in paths {
+            if local_matches.len() >= cap {
+                local_truncated = true;
+                break;
+            }
+            let full = root_for_search.join(&rel);
+            let Ok(meta) = std::fs::metadata(&full) else {
+                continue;
             };
-            if let Some(pos) = hay.find(&needle) {
-                let preview = if line.chars().count() > 240 {
-                    line.chars().take(240).collect()
-                } else {
+            if meta.len() > MAX_FALLBACK_FILE_BYTES {
+                continue;
+            }
+            let Ok(file) = std::fs::File::open(&full) else {
+                continue;
+            };
+            let mut bytes = Vec::with_capacity((meta.len() as usize).min(64 * 1024));
+            if file.take(MAX_FALLBACK_FILE_BYTES).read_to_end(&mut bytes).is_err() {
+                continue;
+            }
+            if memchr::memchr(0, &bytes[..bytes.len().min(4096)]).is_some() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            for (idx, line) in text.lines().enumerate() {
+                let hay = if case_sensitive {
                     line.to_string()
+                } else {
+                    line.to_lowercase()
                 };
-                matches.push(SearchMatchItem {
-                    path: rel.clone(),
-                    line: (idx + 1) as u32,
-                    column: (pos + 1) as u32,
-                    preview,
-                });
-                if matches.len() >= cap {
-                    truncated = true;
-                    break;
+                if let Some(pos) = hay.find(&needle) {
+                    let preview = if line.chars().count() > 240 {
+                        line.chars().take(240).collect()
+                    } else {
+                        line.to_string()
+                    };
+                    local_matches.push(SearchMatchItem {
+                        path: rel.clone(),
+                        line: (idx + 1) as u32,
+                        column: (pos + 1) as u32,
+                        preview,
+                    });
+                    if local_matches.len() >= cap {
+                        local_truncated = true;
+                        break;
+                    }
                 }
             }
         }
-    }
+        (local_matches, local_truncated)
+    })
+    .await
+    .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))?;
 
     Ok(SearchCodeResponse {
         root_path: root_str,
