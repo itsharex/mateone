@@ -1,10 +1,5 @@
 import { getConnectionConfig } from './connection';
 import type {
-  StoredOrcaSavedTeam,
-  StoredOrcaTeam,
-  StoredOrcaWorker,
-} from './localOrcaStore';
-import type {
   BotGroup,
   BotGroupMember,
   BotGroupMessage,
@@ -189,9 +184,6 @@ export interface BrowserFallbackState {
   botGroupMembers?: BotGroupMember[];
   botGroupMessages?: BotGroupMessage[];
   botGroupPlans?: BotGroupPlanWithSteps[];
-  orcaTeams?: StoredOrcaTeam[];
-  orcaWorkers?: StoredOrcaWorker[];
-  orcaSavedTeams?: StoredOrcaSavedTeam[];
   prefs?: {
     region: string;
     titleModel: string;
@@ -247,9 +239,6 @@ export function readBrowserFallback(): BrowserFallbackState {
         botGroupMembers: Array.isArray(parsed.botGroupMembers) ? parsed.botGroupMembers : [],
         botGroupMessages: Array.isArray(parsed.botGroupMessages) ? parsed.botGroupMessages : [],
         botGroupPlans: Array.isArray(parsed.botGroupPlans) ? parsed.botGroupPlans : [],
-        orcaTeams: Array.isArray(parsed.orcaTeams) ? parsed.orcaTeams : [],
-        orcaWorkers: Array.isArray(parsed.orcaWorkers) ? parsed.orcaWorkers : [],
-        orcaSavedTeams: Array.isArray(parsed.orcaSavedTeams) ? parsed.orcaSavedTeams : [],
         prefs: parsed.prefs,
       };
     }

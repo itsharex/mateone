@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  ExternalLink,
   Loader2,
   MessageSquarePlus,
   Square,
@@ -89,13 +88,11 @@ export function InlineSquadCard({
   run,
   onCancel,
   onDismiss,
-  onOpenOrca,
   onFollowUp,
 }: {
   run: InlineSquadRunState;
   onCancel: () => void;
   onDismiss: () => void;
-  onOpenOrca?: () => void;
   onFollowUp?: (prompt: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -186,22 +183,6 @@ export function InlineSquadCard({
             >
               <Square className="h-2.5 w-2.5 fill-current" />
               <span>{t('common.stop')}</span>
-            </button>
-          )}
-          {onOpenOrca && (
-            <button
-              type="button"
-              data-testid="inline-squad-open-orca-btn"
-              onClick={onOpenOrca}
-              className="mo-hover inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium"
-              style={{
-                backgroundColor: 'var(--mo-bg-canvas)',
-                borderColor: 'var(--mo-border-default)',
-                color: 'var(--mo-fg-primary)',
-              }}
-            >
-              <ExternalLink className="h-3 w-3" />
-              <span className="hidden sm:inline">{t('squad.openOrca')}</span>
             </button>
           )}
           <button

@@ -7,7 +7,6 @@ import {
   InputHandoffModal,
   SessionThreadSidePanel,
 } from './CompanionWorkspacePanels';
-import { SessionCollabTeamDrawer } from './SessionCollabTeamDrawer';
 import type { DiscoveredLocalModel, SessionMessage } from './workspaceTypes';
 
 export async function createOrOpenThreadForMessage(
@@ -28,7 +27,6 @@ export async function createOrOpenThreadForMessage(
 }
 
 export function useWorkspaceCollabPanels() {
-  const [collabOpen, setCollabOpen] = useState(false);
   const [glanceOpen, setGlanceOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [activeThread, setActiveThread] = useState<SessionThread | null>(null);
@@ -36,23 +34,14 @@ export function useWorkspaceCollabPanels() {
   const openThread = useCallback(async (sessionId: string | null, msg: SessionMessage) => {
     if (!sessionId) return;
     const thread = await createOrOpenThreadForMessage(sessionId, msg);
-    setCollabOpen(false);
     setGlanceOpen(false);
     setActiveThread(thread);
   }, []);
 
   return {
-    collabOpen,
-    setCollabOpen,
-    toggleCollab: () => {
-      setGlanceOpen(false);
-      setActiveThread(null);
-      setCollabOpen((v) => !v);
-    },
     glanceOpen,
     setGlanceOpen,
     toggleGlance: () => {
-      setCollabOpen(false);
       setActiveThread(null);
       setGlanceOpen((v) => !v);
     },
@@ -67,7 +56,6 @@ export function useWorkspaceCollabPanels() {
 export function WorkspaceCollabOverlays({
   isZh,
   sessionId,
-  sessionTitle,
   activeHarness,
   workspaceRoot,
   cliHarnesses,
@@ -78,11 +66,9 @@ export function WorkspaceCollabOverlays({
   panels,
   onQuoteTodo,
   onOpenSession,
-  onOpenOrcaTeam,
 }: {
   isZh?: boolean;
   sessionId: string | null;
-  sessionTitle: string | null;
   activeHarness: string;
   workspaceRoot: string;
   cliHarnesses: LocalCliHarnessInfo[];
@@ -93,22 +79,9 @@ export function WorkspaceCollabOverlays({
   panels: ReturnType<typeof useWorkspaceCollabPanels>;
   onQuoteTodo: (text: string) => void;
   onOpenSession?: (sessionId: string) => void;
-  onOpenOrcaTeam?: (params: { teamId?: string; newTitle?: string; sessionId?: string | null }) => void;
 }) {
   return (
     <>
-      <SessionCollabTeamDrawer
-        open={panels.collabOpen}
-        isZh={isZh}
-        sessionId={sessionId}
-        sessionTitle={sessionTitle}
-        workspaceRoot={workspaceRoot}
-        cliHarnesses={cliHarnesses}
-        cliPrefsMap={cliPrefsMap}
-        localModels={localModels}
-        onOpenOrcaTeam={onOpenOrcaTeam}
-        onClose={() => panels.setCollabOpen(false)}
-      />
       <SessionThreadSidePanel
         open={Boolean(panels.activeThread)}
         isZh={isZh}

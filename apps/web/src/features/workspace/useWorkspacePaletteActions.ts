@@ -55,7 +55,6 @@ export function useWorkspacePaletteActions(params: {
   setInspectorTab: (tab: 'files' | 'diff' | 'terminal') => void;
   handleHandoff: (targetHarness: string) => Promise<void>;
   onOpenHandoffModal?: () => void;
-  onOpenTeamPanel?: () => void;
   handleSendStream: (promptOverride?: string, extraChips?: AttachedContextChip[]) => Promise<void>;
 }) {
   const {
@@ -80,7 +79,6 @@ export function useWorkspacePaletteActions(params: {
     setInspectorTab,
     handleHandoff,
     onOpenHandoffModal,
-    onOpenTeamPanel,
     handleSendStream,
   } = params;
   const { t } = useI18n();
@@ -397,8 +395,6 @@ export function useWorkspacePaletteActions(params: {
           const nextH = HARNESS_OPTIONS[(idx + 1) % HARNESS_OPTIONS.length];
           void handleHandoff(nextH.id);
         }
-      } else if (cmd.name === 'team') {
-        onOpenTeamPanel?.();
       } else if (cmd.name === 'review') {
         setDraft(nextText);
         setCaretPos(nextCaret);

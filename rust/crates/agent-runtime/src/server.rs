@@ -36,7 +36,6 @@ use crate::local_store::{
     UpsertLocalBotReq, UpsertLocalGoalReq,
     UpsertLocalProviderReq,
 };
-use crate::orca::OrcaOrchestrator;
 use crate::policy::{SandboxPolicyEngine, ToolPolicyRule};
 use crate::project_context::ProjectContextStore;
 use crate::registry::SessionRegistry;
@@ -50,7 +49,6 @@ use crate::worktree::{
 #[derive(Clone)]
 pub struct RuntimeAppState {
     pub registry: Arc<SessionRegistry>,
-    pub orca: Arc<OrcaOrchestrator>,
     pub project_context: Arc<ProjectContextStore>,
     pub change_sets: Arc<ChangeSetTracker>,
     pub policy: Arc<mateone_collections::RwLock<SandboxPolicyEngine>>,
@@ -80,7 +78,6 @@ impl RuntimeAppState {
 
     pub fn with_local_store(local_store: Arc<LocalWorkspaceStore>) -> Self {
         let mem_db_path = local_store.db_path().with_file_name("memory.db");
-        let orca_path = local_store.db_path().with_file_name("orca-teams.json");
         let collab_path = local_store.db_path().with_file_name("collab-hub.json");
         let schedules_path = local_store.db_path().with_file_name("schedules.json");
         let apps_path = local_store.db_path().with_file_name("apps-state.json");
@@ -104,7 +101,6 @@ impl RuntimeAppState {
             .unwrap_or_default();
         Self {
             registry: Arc::new(SessionRegistry::new()),
-            orca: Arc::new(OrcaOrchestrator::open_at(orca_path)),
             project_context: Arc::new(ProjectContextStore::new()),
             change_sets: Arc::new(ChangeSetTracker::new()),
             policy: Arc::new(mateone_collections::RwLock::new(initial_policy)),
@@ -350,7 +346,6 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .route("/v1/git/worktrees", post(git_worktrees))
         .route("/v1/git/worktrees/create", post(git_worktree_create))
         .route("/v1/git/worktrees/remove", post(git_worktree_remove))
-        .merge(crate::server_orca::orca_routes())
         .merge(crate::server_projects::projects_routes())
         .merge(crate::project_runtime::project_runtime_routes())
         .merge(crate::toolchains::toolchain_routes())

@@ -140,30 +140,6 @@
       "manifestJson": "{\"id\": \"mateone-scheduler\", \"schemaVersion\": 3, \"name\": \"MateOne Autonomous Scheduler\", \"version\": \"1.0.0\", \"description\": \"5-field cron automation, precheck defer fences, webhook triggers, and run history auditing.\", \"license\": \"Apache-2.0\", \"sourceModule\": \"builtin/scheduler\", \"category\": \"automation\", \"tools\": [\"schedule_create\", \"schedule_trigger\", \"schedule_list\", \"schedule_audit\"], \"permissions\": [\"scheduler:write\", \"workspace:exec\"]}"
     },
     {
-      "pluginId": "mateone-teams",
-      "name": "MateOne Team Workflow Orchestrator",
-      "nameZh": "多智能体协同与 DAG 编排器",
-      "version": "1.0.0",
-      "schemaVersion": 3,
-      "category": "automation",
-      "description": "Parallel DAG node execution, worker handoff, and multi-agent fan-out/fan-in pipelines.",
-      "descriptionZh": "多智能体并行 DAG 节点调度、产物传递与工作流编排器。",
-      "sourceModule": "builtin/teams",
-      "license": "Apache-2.0",
-      "tools": [
-        "team_list",
-        "team_create",
-        "team_spawn_worker",
-        "team_post_message",
-        "team_resolve_gate"
-      ],
-      "permissions": [
-        "agents:orchestrate"
-      ],
-      "defaultSeed": true,
-      "manifestJson": "{\"id\": \"mateone-teams\", \"schemaVersion\": 3, \"name\": \"MateOne Team Workflow Orchestrator\", \"version\": \"1.0.0\", \"description\": \"Parallel DAG node execution, worker handoff, and multi-agent fan-out/fan-in pipelines.\", \"license\": \"Apache-2.0\", \"sourceModule\": \"builtin/teams\", \"category\": \"automation\", \"tools\": [\"team_list\", \"team_create\", \"team_spawn_worker\", \"team_post_message\", \"team_resolve_gate\"], \"permissions\": [\"agents:orchestrate\"]}"
-    },
-    {
       "pluginId": "mateone-ssh",
       "name": "MateOne Remote SSH Exec",
       "nameZh": "远程 SSH 安全运维",

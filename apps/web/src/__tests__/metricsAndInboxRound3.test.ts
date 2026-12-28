@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import zhCn from '../i18n/locales/zh-CN.json';
-import {
-  parsePresetTopology,
-  serializePresetTopology,
-} from '../features/orca/OrcaPresetsModal';
 import { estimateSessionContextUsage } from '../features/workspace/contextCompaction';
 import {
   computeSessionTelemetry,
@@ -11,7 +7,7 @@ import {
 } from '../features/workspace/sessionTelemetry';
 import type { SessionMessage } from '../features/workspace/workspaceTypes';
 
-describe('Round 3: metric alignment, snooze vocabulary parity, and Orca visual presets', () => {
+describe('Round 3: metric alignment and snooze vocabulary parity', () => {
   it('aligns context ring and monitor tab context limit for Claude/Codex models', () => {
     const messages: SessionMessage[] = [
       {
@@ -48,27 +44,5 @@ describe('Round 3: metric alignment, snooze vocabulary parity, and Orca visual p
 
   it('keeps sidebar and inbox snoozed terminology aligned in zh-CN', () => {
     expect(zhCn['sidebar.filterSnoozed']).toBe(zhCn['inbox.tab.snoozed']);
-  });
-
-  it('round-trips visual Orca preset topology cleanly', () => {
-    const raw = serializePresetTopology({
-      leadHarness: 'codex',
-      workers: [
-        { name: 'backend', role: 'implementer', harnessKind: 'codex', permissionMode: 'acceptEdits' },
-        { name: 'reviewer', role: 'reviewer', harnessKind: 'opencode', permissionMode: 'plan' },
-        { name: '   ', role: 'researcher', harnessKind: 'gemini-cli', permissionMode: 'default' },
-      ],
-    });
-    const parsed = parsePresetTopology(raw, 'codex');
-    expect(parsed.leadHarness).toBe('codex');
-    expect(parsed.workers).toHaveLength(2);
-    expect(parsed.workers[0].name).toBe('backend');
-    expect(parsed.workers[1].harnessKind).toBe('opencode');
-
-    // Gracefully handles malformed JSON
-    expect(parsePresetTopology('{broken', 'codex')).toEqual({
-      leadHarness: 'codex',
-      workers: [],
-    });
   });
 });

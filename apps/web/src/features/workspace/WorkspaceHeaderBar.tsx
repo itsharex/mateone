@@ -47,8 +47,6 @@ export interface WorkspaceHeaderBarProps {
   onToggleInspector: () => void;
   telemetrySummary?: SessionTelemetrySummary | null;
   onOpenMonitor?: () => void;
-  collabOpen?: boolean;
-  onToggleCollab?: () => void;
   onOpenInputHandoff?: () => void;
   onOpenContinueHandoff?: () => void;
   hasCompanion?: boolean;
@@ -66,8 +64,6 @@ export function WorkspaceHeaderBar({
   onToggleInspector,
   telemetrySummary,
   onOpenMonitor,
-  collabOpen,
-  onToggleCollab,
   onOpenInputHandoff,
   onOpenContinueHandoff,
   hasCompanion,
@@ -165,8 +161,6 @@ export function WorkspaceHeaderBar({
         <WorkspaceHeaderMoreMenu
           telemetrySummary={telemetrySummary}
           onOpenMonitor={onOpenMonitor}
-          collabOpen={collabOpen}
-          onToggleCollab={onToggleCollab}
           onOpenInputHandoff={onOpenInputHandoff}
           onOpenContinueHandoff={onOpenContinueHandoff}
           hasCompanion={hasCompanion}

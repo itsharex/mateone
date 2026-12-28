@@ -114,7 +114,6 @@ export function WorkspaceIdeView({
   onOpenSession,
   onNavigateSection,
   onOpenBotSettings,
-  onOpenOrcaTeam,
   onSessionChange,
 }: {
   initialSessionId?: string | null;
@@ -131,7 +130,6 @@ export function WorkspaceIdeView({
   onOpenSession?: (sessionId: string) => void;
   onNavigateSection?: (section: 'models' | 'settings') => void;
   onOpenBotSettings?: (botId: string) => void;
-  onOpenOrcaTeam?: (params: { teamId?: string; newTitle?: string; sessionId?: string | null }) => void;
   onSessionChange?: (sessionId: string | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -1160,7 +1158,7 @@ export function WorkspaceIdeView({
   } = useWorkspacePaletteActions({
     draft, caretPos, setDraft, setCaretPos, setQuotedText, setAttachedChips, textareaRef,
     skills, bots, memories, mcpServers: skillMcp.mcpServers, liveMcpTools: skillMcp.liveMcpTools, liveMcpBaseUrl: skillMcp.liveMcpBaseUrl,
-    paletteFiles, workspaceRoot, activeHarness, selectSession, setInspectorOpen, setInspectorTab, handleHandoff, onOpenHandoffModal: () => setHandoffModalOpen(true), onOpenTeamPanel: () => collabPanels.setCollabOpen(true), handleSendStream,
+    paletteFiles, workspaceRoot, activeHarness, selectSession, setInspectorOpen, setInspectorTab, handleHandoff, onOpenHandoffModal: () => setHandoffModalOpen(true), handleSendStream,
   });
 
   triggerActiveRef.current = trigger.kind !== 'none';
@@ -1339,8 +1337,6 @@ export function WorkspaceIdeView({
         onToggleInspector={() => setInspectorOpen((v) => !v)}
         telemetrySummary={telemetrySummary}
         onOpenMonitor={() => { setInspectorOpen(true); setInspectorTab('monitor'); }}
-        collabOpen={collabPanels.collabOpen}
-        onToggleCollab={collabPanels.toggleCollab}
         onOpenInputHandoff={() => collabPanels.setHandoffOpen(true)}
         onOpenContinueHandoff={selectedId && persistedMessages.length > 0 ? () => setHandoffModalOpen(true) : undefined}
         hasCompanion={Boolean(activeBannerBot)}
@@ -1391,7 +1387,7 @@ export function WorkspaceIdeView({
             setShowScrollBottom={setShowScrollBottom}
             persistedMessages={persistedMessages}
             arenaState={arenaState}
-            inlineSquadNode={inlineSquad.run ? <InlineSquadCard run={inlineSquad.run} onCancel={inlineSquad.cancel} onDismiss={inlineSquad.dismiss} onOpenOrca={() => onOpenOrcaTeam?.({ newTitle: inlineSquad.run?.goal.slice(0, 48), sessionId: selectedId })} onFollowUp={(p) => { setDraft(p); focusComposerAtEnd(p); }} /> : null}
+            inlineSquadNode={inlineSquad.run ? <InlineSquadCard run={inlineSquad.run} onCancel={inlineSquad.cancel} onDismiss={inlineSquad.dismiss} onFollowUp={(p) => { setDraft(p); focusComposerAtEnd(p); }} /> : null}
             inlineSetupCards={inlineSetupCards}
             optimisticUserText={optimisticUserText}
             streaming={streaming}
@@ -1477,7 +1473,6 @@ export function WorkspaceIdeView({
       <WorkspaceCollabOverlays
         isZh={isZh}
         sessionId={selectedId}
-        sessionTitle={sessionTitle}
         activeHarness={activeHarness}
         workspaceRoot={workspaceRoot}
         cliHarnesses={cliHarnesses}
@@ -1488,7 +1483,6 @@ export function WorkspaceIdeView({
         panels={collabPanels}
         onQuoteTodo={handleQuote}
         onOpenSession={onOpenSession}
-        onOpenOrcaTeam={onOpenOrcaTeam}
       />
 
       {inspectorOpen && (

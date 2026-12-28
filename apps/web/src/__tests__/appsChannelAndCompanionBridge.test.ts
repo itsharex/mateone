@@ -192,7 +192,6 @@ describe('Batch 1: Apps channel & companion bridge', () => {
       'project_list',
       'project_read_spec',
       'browser_open_tab',
-      'team_list',
       'ssh_hosts_list',
       'ssh_host_connect',
       'ssh_sftp_list',

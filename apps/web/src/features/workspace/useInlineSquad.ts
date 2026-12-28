@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LocalCliHarnessInfo } from '../../lib/localRuntime';
 import type { LocalCliPeerPref } from '../models/modelPrefs';
-import { runSingleEnginePrompt } from '../orca/orcaWorkerExecutor';
+import { runSingleEnginePrompt } from './enginePromptRunner';
 import {
   INLINE_SQUAD_LAUNCH_EVENT,
   INLINE_SQUAD_PRESETS,

@@ -1,30 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import drawerSource from '../features/workspace/SessionCollabTeamDrawer.tsx?raw';
-import { parseOrcaLaunchParams } from '../features/orca/orcaTypes';
+import { BUILTIN_SLASH_COMMANDS } from '../features/workspace/composerPalette';
+import {
+  isConversationalSetupPrompt,
+  parseSetupIntent,
+} from '../lib/setupConcierge';
 
-describe('Round 4: Chat-to-Orca escalation & collab drawer CLI readiness', () => {
-  it('parses deep-link query params for /orca and rejects placeholder session IDs', () => {
-    expect(parseOrcaLaunchParams('?team=team_123')).toEqual({
-      teamId: 'team_123',
-      newTitle: null,
-      sessionId: null,
-    });
-    expect(parseOrcaLaunchParams('?newTitle=Fix%20Auth&session=loc_abc123')).toEqual({
-      teamId: null,
-      newTitle: 'Fix Auth',
-      sessionId: 'loc_abc123',
-    });
-    expect(parseOrcaLaunchParams('?newTitle=Draft&session=draft-session')).toEqual({
-      teamId: null,
-      newTitle: 'Draft',
-      sessionId: null,
-    });
+describe('Inline /goal slash command and legacy team removal', () => {
+  it('exposes /goal template command and removes /team command', () => {
+    const goalCmd = BUILTIN_SLASH_COMMANDS.find((c) => c.name === 'goal');
+    expect(goalCmd).toBeDefined();
+    expect(goalCmd?.actionKind).toBe('template');
+    expect(goalCmd?.template).toBe('/goal ');
+
+    const teamCmd = BUILTIN_SLASH_COMMANDS.find((c) => c.name === 'team');
+    expect(teamCmd).toBeUndefined();
   });
 
-  it('wires readiness-aware CLI selection and 1-click Orca escalation in SessionCollabTeamDrawer', () => {
-    expect(drawerSource).toContain('buildReadyHarnessOptions');
-    expect(drawerSource).toContain('pickDefaultReadyHarness');
-    expect(drawerSource).toContain('collab-open-orca-btn');
-    expect(drawerSource).not.toContain("leadHarness: 'claude-code'");
+  it('detects bare /goal and /goal <desc> as conversational setup commands', () => {
+    expect(isConversationalSetupPrompt('/goal')).toBe(true);
+    expect(isConversationalSetupPrompt('/goal list')).toBe(true);
+    expect(isConversationalSetupPrompt('/goal 达成 99.9% 可用性')).toBe(true);
+  });
+
+  it('routes bare /goal and /goal list to auto-executable goal_list', () => {
+    const zhList = parseSetupIntent('/goal', 'all', undefined, 'zh-CN');
+    expect(zhList.kind).toBe('goal_list');
+    expect(zhList.autoExecutable).toBe(true);
+
+    const enList = parseSetupIntent('/goal list', 'all', undefined, 'en');
+    expect(enList.kind).toBe('goal_list');
+    expect(enList.autoExecutable).toBe(true);
+
+    const zhStatus = parseSetupIntent('/goal 查看', 'all', undefined, 'zh-CN');
+    expect(zhStatus.kind).toBe('goal_list');
+    expect(zhStatus.autoExecutable).toBe(true);
+  });
+
+  it('routes /goal <description> to editable goal_create confirmation card', () => {
+    const plan = parseSetupIntent('/goal 每周优化一次构建速度', 'all', undefined, 'zh-CN');
+    expect(plan.kind).toBe('goal_create');
+    expect(plan.autoExecutable).toBeFalsy();
+    expect(plan.fields.some((f) => f.key === 'title')).toBe(true);
   });
 });

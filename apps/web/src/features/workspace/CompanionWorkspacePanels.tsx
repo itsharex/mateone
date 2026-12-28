@@ -26,7 +26,7 @@ import {
 } from '../../lib/collabHubApi';
 import type { LocalCliHarnessInfo } from '../../lib/localRuntime';
 import type { LocalCliPeerPref } from '../models/modelPrefs';
-import { runSingleEnginePrompt } from '../orca/orcaWorkerExecutor';
+import { runSingleEnginePrompt } from './enginePromptRunner';
 import type { DiscoveredLocalModel } from './workspaceTypes';
 
 export function SessionThreadSidePanel({

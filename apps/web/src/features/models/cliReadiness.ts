@@ -1,6 +1,23 @@
 import type { LocalCliHarnessInfo } from '../../lib/localRuntime';
-import { HARNESS_OPTIONS } from '../orca/orcaTypes';
 import type { LocalCliPeerPref } from './modelPrefs';
+
+const HARNESS_OPTIONS = [
+  'claude-code',
+  'codex',
+  'kimi-code',
+  'deepseek-harness',
+  'qoder',
+  'qwen-code',
+  'codebuddy',
+  'workbuddy',
+  'taiyi',
+  'gemini-cli',
+  'cursor-agent',
+  'opencode',
+  'pi',
+  'agentscope',
+  'mateone',
+];
 
 export interface ReadyHarnessOption {
   value: string;

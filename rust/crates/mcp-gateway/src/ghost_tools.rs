@@ -198,30 +198,6 @@ impl GhostPluginRegistry {
             ),
             (
                 GhostManifest {
-                    id: "mateone-teams".to_string(),
-                    schema_version: GHOST_MANIFEST_SCHEMA_VERSION,
-                    name: "MateOne Team Workflow Orchestrator".to_string(),
-                    version: "1.0.0".to_string(),
-                    summary: Some("Coordinate multi-agent teams, spawn specialized workers, post messages, and resolve human gates.".to_string()),
-                    launch_mode: Some(GhostLaunchMode::Resident),
-                    locales: Some(GhostManifestLocales { en: "MateOne Team Workflow Orchestrator".into(), zh_cn: Some("多智能体协同与 DAG 编排器".into()), ja: None, es: None, ko: None }),
-                    panel: None,
-                    main_view: None,
-                    task_view: None,
-                    tools: Some(vec![
-                        tool("team_list", "List active multi-agent teams and approval gates"),
-                        tool("team_create", "Create a persistent multi-agent team"),
-                        tool("team_spawn_worker", "Spawn a specialized worker inside a team"),
-                        tool("team_post_message", "Post a coordination message or approval gate"),
-                        tool("team_resolve_gate", "Approve or reject a pending approval gate"),
-                    ]),
-                    agent_settings: None,
-                    host_tools: None,
-                },
-                "# MateOne Team Workflow Orchestrator\n\nCoordinate persistent multi-agent squads using `team_list`, `team_create`, `team_spawn_worker`, `team_post_message`, and `team_resolve_gate`.",
-            ),
-            (
-                GhostManifest {
                     id: "mateone-browser".to_string(),
                     schema_version: GHOST_MANIFEST_SCHEMA_VERSION,
                     name: "MateOne Browser Automation".to_string(),
@@ -552,7 +528,8 @@ mod tests {
         let registry = GhostPluginRegistry::new();
         registry.register_builtin_plugins();
         let enabled = registry.list_plugins(true);
-        assert_eq!(enabled.len(), 7);
+        assert_eq!(enabled.len(), 6);
+        assert!(registry.get_plugin("mateone-teams").is_none());
         assert!(registry.get_plugin("mateone-computer").is_some());
         assert!(registry.get_plugin("mateone-android").is_some());
         let proj = registry

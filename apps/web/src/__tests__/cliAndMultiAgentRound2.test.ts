@@ -83,9 +83,11 @@ describe('Round 2: CLI readiness, /team, and Orca path/session guards', () => {
     ).toBe('/tmp/wt-abs');
   });
 
-  it('exposes /team built-in slash command', () => {
-    const teamCmd = BUILTIN_SLASH_COMMANDS.find((c) => c.name === 'team');
-    expect(teamCmd).toBeDefined();
-    expect(teamCmd?.actionKind).toBe('action');
+  it('exposes /goal built-in slash command and removes /team', () => {
+    const goalCmd = BUILTIN_SLASH_COMMANDS.find((c) => c.name === 'goal');
+    expect(goalCmd).toBeDefined();
+    expect(goalCmd?.actionKind).toBe('template');
+    expect(goalCmd?.template).toBe('/goal ');
+    expect(BUILTIN_SLASH_COMMANDS.find((c) => c.name === 'team')).toBeUndefined();
   });
 });

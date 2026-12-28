@@ -19,9 +19,7 @@ import {
   Search,
   Settings,
   Shield,
-  Target,
   Terminal,
-  Users,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { apiRequest, type AccountProfile } from '../lib/api';
@@ -163,8 +161,6 @@ export function AppShell({
     { id: 'skills', label: t('nav.plugins'), icon: Puzzle },
     { id: 'bots', label: t('sidebar.companions'), icon: Bot },
     { id: 'inbox', label: t('nav.inbox'), icon: Inbox },
-    { id: 'goals', label: t('nav.goals'), icon: Target },
-    { id: 'orca', label: t('nav.orca'), icon: Users },
     { id: 'prs', label: t('nav.prs'), icon: GitPullRequest },
     { id: 'workflows', label: t('nav.workflows'), icon: GitFork },
     { id: 'models', label: t('nav.models'), icon: Cpu },

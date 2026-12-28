@@ -44,10 +44,10 @@ describe('Round 6 closed-loop UX helpers', () => {
     expect(deriveNextStepSuggestions({ content: '<think>' + 't'.repeat(300) + '</think>Short.', isZh: false })).toEqual([]);
   });
 
-  it('maps teams route cleanly while staying backward compatible with /orca', () => {
-    expect(sectionToPath('orca')).toBe('/teams');
-    expect(parseSectionFromPath('/teams')).toBe('orca');
-    expect(parseSectionFromPath('/orca')).toBe('orca');
+  it('safely redirects legacy /teams, /orca, and /goals routes back to chat', () => {
+    expect(parseSectionFromPath('/teams')).toBe('chat');
+    expect(parseSectionFromPath('/orca')).toBe('chat');
+    expect(parseSectionFromPath('/goals')).toBe('chat');
     expect(sectionToPath('chat', 'abc')).toBe('/chat?session=abc');
   });
 

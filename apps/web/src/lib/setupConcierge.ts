@@ -48,6 +48,7 @@ export type SetupActionKind =
   | 'bot_memory_add'
   | 'bot_delete'
   | 'goal_create'
+  | 'goal_list'
   | 'task_create'
   | 'help';
 
@@ -530,13 +531,27 @@ export function parseSetupIntent(
     };
   }
 
-  // 0B. Conversational Long-Horizon Goal Creation (/goal)
-  const isGoalCommand = /^\/goal\b/i.test(rawInput.trim());
+  // 0B. Conversational Long-Horizon Goal Listing or Creation (/goal)
+  const trimmedRaw = rawInput.trim();
+  const isGoalListCommand =
+    /^\/goal(?:\s+(?:list|ls|status|all|查看|列表|进度))?\s*$/i.test(trimmedRaw);
+  if (isGoalListCommand) {
+    return {
+      id,
+      kind: 'goal_list',
+      autoExecutable: true,
+      title: translate(loc, 'concierge.plan.goalList.title'),
+      summary: translate(loc, 'concierge.plan.goalList.summary'),
+      fields: [],
+      payload: {},
+    };
+  }
+  const isGoalCommand = /^\/goal\b/i.test(trimmedRaw);
   const isGoalNatural =
     /(创建|新建|设立|添加|作成|追加|create|add|crear|añadir|생성|추가)/i.test(text) &&
     /(长期目标|目标|長期目標|目標|goal|objetivo|장기\s*목표|목표)/i.test(text);
   if (isGoalCommand || isGoalNatural) {
-    const parsed = parseGoalDraft(rawInput.trim());
+    const parsed = parseGoalDraft(trimmedRaw);
     return {
       id,
       kind: 'goal_create',
@@ -1211,6 +1226,41 @@ export async function executeSetupPlan(
         `Harness: ${created.session.harnessKind}`,
         ...(workingDir !== '.' ? [`Dir: ${workingDir}`] : []),
       ],
+    };
+  }
+
+  if (plan.kind === 'goal_list') {
+    const rawList = await apiRequest<
+      Array<{
+        id: string;
+        title: string;
+        status?: string;
+        checkIntervalMs?: number;
+        progressPct?: number;
+        objective?: string;
+      }>
+    >('/api/v1/goals');
+    const list = Array.isArray(rawList) ? rawList : [];
+    if (list.length === 0) {
+      return {
+        ok: true,
+        kind: 'goal_list',
+        message: translate(loc, 'concierge.exec.goalListEmpty'),
+        details: [translate(loc, 'concierge.exec.goalListHint')],
+      };
+    }
+    const details = list.map((g) => {
+      const status = g.status || 'active';
+      const mins = g.checkIntervalMs ? Math.max(1, Math.round(g.checkIntervalMs / 60_000)) : null;
+      const pct = typeof g.progressPct === 'number' ? ` · ${g.progressPct}%` : '';
+      const cadence = mins ? ` · ${mins}m` : '';
+      return `[${status}] ${g.title}${pct}${cadence}`;
+    });
+    return {
+      ok: true,
+      kind: 'goal_list',
+      message: translate(loc, 'concierge.exec.goalListCount', { count: list.length }),
+      details,
     };
   }
 

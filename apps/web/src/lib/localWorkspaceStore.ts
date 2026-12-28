@@ -23,7 +23,6 @@ import { handleLocalBotGroupApiRequest } from './localBotGroupStore';
 import { handleLocalImApiRequest } from './localImStore';
 import { handleLocalMarketplaceApiRequest } from './localMarketplaceStore';
 import { handleLocalMemoryApiRequest } from './localMemoryStore';
-import { handleLocalOrcaApiRequest } from './localOrcaStore';
 import { handleLocalScheduleApiRequest } from './localScheduleStore';
 import { handleLocalWorkflowApiRequest } from './localWorkflowEngine';
 import { parseBotMarkdownImport } from '../features/bots/companionTypes';
@@ -777,11 +776,6 @@ async function dispatchLocalOfflineApiRequest(
   const botGroupRes = await handleLocalBotGroupApiRequest(path, method, body, rawQuery);
   if (botGroupRes.handled) {
     return botGroupRes.data;
-  }
-
-  const orcaRes = await handleLocalOrcaApiRequest(path, method, body);
-  if (orcaRes.handled) {
-    return orcaRes.data;
   }
 
   // ---- Model Catalog, Custom BYOK Providers & Favorites ----

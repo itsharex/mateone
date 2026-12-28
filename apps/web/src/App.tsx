@@ -59,9 +59,6 @@ const BotsView = lazy(() =>
 const DevicesView = lazy(() =>
   import('./features/devices/DevicesView').then((m) => ({ default: m.DevicesView })),
 );
-const GoalsView = lazy(() =>
-  import('./features/goals/GoalsView').then((m) => ({ default: m.GoalsView })),
-);
 const ImHubView = lazy(() =>
   import('./features/im/ImHubView').then((m) => ({ default: m.ImHubView })),
 );
@@ -76,9 +73,6 @@ const MemoryView = lazy(() =>
 );
 const ModelsView = lazy(() =>
   import('./features/models/ModelsView').then((m) => ({ default: m.ModelsView })),
-);
-const OrcaTeamsView = lazy(() =>
-  import('./features/orca/OrcaTeamsView').then((m) => ({ default: m.OrcaTeamsView })),
 );
 const SchedulerView = lazy(() =>
   import('./features/scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView })),
@@ -272,8 +266,6 @@ function WorkspaceRoot() {
       window.history.pushState({ section: next, sessionId: targetSession }, '', nextPath);
       if (next === 'bots') {
         window.dispatchEvent(new Event('mateone:bots-route'));
-      } else if (next === 'orca') {
-        window.dispatchEvent(new Event('mateone:orca-route'));
       }
     }
   }, [activeSessionId]);
@@ -540,14 +532,10 @@ function WorkspaceRoot() {
       />
     ) : section === 'devices' ? (
       <DevicesView onNavigateSsh={() => navigateSection('ssh')} />
-    ) : section === 'orca' ? (
-      <OrcaTeamsView onOpenSession={(sid) => navigateSection('chat', sid)} />
     ) : section === 'scheduler' ? (
       <SchedulerView onOpenSession={(sid) => navigateSection('chat', sid)} />
     ) : section === 'ssh' ? (
       <SshOpsWorkbenchView />
-    ) : section === 'goals' ? (
-      <GoalsView />
     ) : section === 'memory' ? (
       <MemoryView />
     ) : section === 'im' ? (
@@ -590,13 +578,6 @@ function WorkspaceRoot() {
         onOpenSession={(sid) => navigateSection('chat', sid)}
         onNavigateSection={(sec) => navigateSection(sec)}
         onOpenBotSettings={(botId) => navigateSection('bots', null, `edit=${encodeURIComponent(botId)}`)}
-        onOpenOrcaTeam={(params) => {
-          const qs = new URLSearchParams();
-          if (params.teamId) qs.set('team', params.teamId);
-          if (params.newTitle) qs.set('newTitle', params.newTitle);
-          if (params.sessionId) qs.set('session', params.sessionId);
-          navigateSection('orca', null, qs.toString());
-        }}
         onSessionChange={(sid) => {
           setActiveSessionId(sid);
           const path = sectionToPath('chat', sid);
