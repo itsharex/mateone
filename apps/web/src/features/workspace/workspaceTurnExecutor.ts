@@ -1,5 +1,5 @@
 import { translate } from '../../i18n/translate';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, getStoredToken, resolveApiUrl } from '../../lib/api';
 
 function activeUiLocale(): string {
   try {
@@ -33,6 +33,11 @@ import {
   stripImageDataUrlsForCli,
 } from './composerImages';
 import { createTurnNarrationTracker } from './turnProcessNotes';
+import {
+  fetchActiveLocalAutomationTools,
+  runOpenAiChatWithLocalMcpTools,
+  ToolsUnsupportedError,
+} from './mcpToolLoop';
 import {
   buildPromptWithHistoryPure,
   runCustomProviderViaLocalBridgePure,
@@ -1031,7 +1036,13 @@ export async function executeCloudTurnAndPersist(params: {
   composedPrompt: string;
   systemPrompt?: string;
   overrides: ResolvedRoute;
+  activeHarness?: string;
+  priorMessages?: SessionMessage[];
   signal: AbortSignal;
+  cliThinkingRef?: React.MutableRefObject<string>;
+  onThinking?: (delta: string) => void;
+  onToolCall?: (ev: CliToolCallEvent) => void;
+  onToolResult?: (ev: CliToolResultEvent) => void;
   onDelta: (delta: string) => void;
   skipUserPersistence: boolean;
   flushPendingStream: () => void;
@@ -1046,7 +1057,13 @@ export async function executeCloudTurnAndPersist(params: {
     composedPrompt,
     systemPrompt,
     overrides,
+    activeHarness = 'mateone-cloud',
+    priorMessages = [],
     signal,
+    cliThinkingRef,
+    onThinking,
+    onToolCall,
+    onToolResult,
     onDelta,
     skipUserPersistence,
     flushPendingStream,
@@ -1056,6 +1073,141 @@ export async function executeCloudTurnAndPersist(params: {
     setWallet,
     onSessionsMutated,
   } = params;
+
+  const token = getStoredToken();
+  if (overrides.route === 'cloud' && overrides.modelId && token) {
+    const toolBundle = await fetchActiveLocalAutomationTools(signal);
+    if (toolBundle && toolBundle.tools.length > 0) {
+      let streamedCloudText = '';
+      const capturedCloudTools: PersistedToolCallItem[] = [];
+      try {
+        const history = priorMessages
+          .filter((m) => m.contentText?.trim())
+          .slice(-16)
+          .map((m) => ({
+            role: m.role === 'assistant' ? 'assistant' : 'user',
+            content: stripImageDataUrlsForCli(
+              stripCompanionXmlTags(stripThinkingTags(m.contentText ?? '')),
+            ),
+          }));
+        const cleanUserContent = systemPrompt?.trim()
+          ? stripCompanionXmlTags(composedPrompt) || composedPrompt
+          : composedPrompt;
+        const messages = [
+          ...(systemPrompt?.trim() ? [{ role: 'system', content: systemPrompt.trim() }] : []),
+          ...history,
+          { role: 'user', content: buildMultimodalChatContent(cleanUserContent) },
+        ];
+        const loopRes = await runOpenAiChatWithLocalMcpTools({
+          endpointUrl: resolveApiUrl('/v1/chat/completions'),
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          model: overrides.modelId,
+          messages,
+          tools: toolBundle.tools,
+          systemToolAddendum: toolBundle.systemAddendum,
+          engine: 'openai-chat',
+          signal,
+          onThinking,
+          onToolCall: (ev) => {
+            capturedCloudTools.push({
+              toolCallId: ev.toolCallId,
+              toolName: ev.toolName,
+              inputPreview: ev.inputPreview,
+              status: 'done',
+            });
+            onToolCall?.(ev);
+          },
+          onToolResult: (ev) => {
+            const idx = capturedCloudTools.findIndex((t) => t.toolCallId === ev.toolCallId);
+            if (idx >= 0) {
+              capturedCloudTools[idx] = {
+                ...capturedCloudTools[idx],
+                outputPreview: ev.outputPreview,
+                status: ev.isError ? 'error' : 'done',
+              };
+            }
+            onToolResult?.(ev);
+          },
+          onDelta: (delta) => {
+            streamedCloudText += delta;
+            onDelta(delta);
+          },
+        });
+        flushPendingStream();
+        await persistUserAndAssistantTurn({
+          targetSessionId,
+          harnessKind: activeHarness,
+          senderName: overrides.modelId,
+          composedPrompt,
+          skipUserPersistence,
+          assistantContent: mergeThinkingIntoContent(
+            cliThinkingRef?.current ?? '',
+            loopRes.content,
+          ),
+          toolCallsJson:
+            loopRes.toolCalls.length > 0 ? JSON.stringify(loopRes.toolCalls) : undefined,
+          usageJson: JSON.stringify({
+            inputTokens: loopRes.inputTokens,
+            outputTokens: loopRes.outputTokens,
+            engine: 'openai-chat',
+            model: overrides.modelId,
+            live: true,
+          }),
+          fetchSessionDetail,
+          applySessionDetail,
+          resetStreamingState,
+          onSessionsMutated,
+        });
+        window.dispatchEvent(new Event('mateone:wallet-updated'));
+        void apiRequest<AccountWalletView>('/api/v1/billing/wallet')
+          .then(setWallet)
+          .catch(() => {});
+        return;
+      } catch (err) {
+        if (err instanceof ToolsUnsupportedError) {
+          // Fall through cleanly to legacy /turns/stream endpoint
+        } else {
+          const isAborted = (err as Error)?.name === 'AbortError' || signal.aborted;
+          if (isAborted) {
+            flushPendingStream();
+            const partialAssistant = mergeThinkingIntoContent(
+              cliThinkingRef?.current ?? '',
+              streamedCloudText,
+            );
+            if (partialAssistant.trim() || capturedCloudTools.length > 0) {
+              await persistUserAndAssistantTurn({
+                targetSessionId,
+                harnessKind: activeHarness,
+                senderName: overrides.modelId,
+                composedPrompt,
+                skipUserPersistence,
+                assistantContent: partialAssistant,
+                toolCallsJson:
+                  capturedCloudTools.length > 0
+                    ? JSON.stringify(capturedCloudTools)
+                    : undefined,
+                usageJson: JSON.stringify({
+                  engine: 'openai-chat',
+                  model: overrides.modelId,
+                  live: true,
+                  stopped: true,
+                }),
+                fetchSessionDetail,
+                applySessionDetail,
+                resetStreamingState,
+                onSessionsMutated,
+              }).catch(() => null);
+              return;
+            }
+          }
+          throw err;
+        }
+      }
+    }
+  }
 
   await streamBootEndpoint(
     targetSessionId,
@@ -1085,6 +1237,7 @@ async function persistUserAndAssistantTurn(params: {
   composedPrompt: string;
   skipUserPersistence: boolean;
   assistantContent: string;
+  toolCallsJson?: string;
   usageJson: string;
   fetchSessionDetail: (id: string) => Promise<SessionDetailView>;
   applySessionDetail: (d: SessionDetailView) => void;
@@ -1109,6 +1262,7 @@ async function persistUserAndAssistantTurn(params: {
       harnessKind: params.harnessKind,
       senderName: params.senderName,
       contentText: params.assistantContent,
+      toolCallsJson: params.toolCallsJson,
       usageJson: params.usageJson,
     }),
   });
@@ -1174,6 +1328,8 @@ export async function executeLocalModelTurnAndPersist(params: {
   signal: AbortSignal;
   cliThinkingRef: React.MutableRefObject<string>;
   onThinking: (delta: string) => void;
+  onToolCall?: (ev: CliToolCallEvent) => void;
+  onToolResult?: (ev: CliToolResultEvent) => void;
   onDelta: (delta: string) => void;
   flushPendingStream: () => void;
   fetchSessionDetail: (id: string) => Promise<SessionDetailView>;
@@ -1200,21 +1356,65 @@ export async function executeLocalModelTurnAndPersist(params: {
       ...history,
       { role: 'user', content: buildMultimodalChatContent(finalUserContent) },
     ];
-    const localRes = await streamLocalModelChat({
-      baseUrl: params.localBaseUrl,
-      model: params.modelId,
-      apiKey: isMagpieModel(params.localModelMeta) ? 'mateone-magpie-local' : undefined,
-      reasoningEffort: params.reasoningEffort,
-      messages,
-      signal: params.signal,
-      onThinking: params.onThinking,
-      onDelta: (delta) => {
-        streamedLocalText += delta;
-        params.onDelta(delta);
-      },
-    });
+    let localRes: {
+      content: string;
+      inputTokens: number;
+      outputTokens: number;
+      engine: string;
+      toolCalls?: PersistedToolCallItem[];
+    } | null = null;
+    const toolBundle = await fetchActiveLocalAutomationTools(params.signal);
+    if (toolBundle && toolBundle.tools.length > 0) {
+      const cleanBase = params.localBaseUrl.trim().replace(/\/+$/, '');
+      const upstreamBase = cleanBase.endsWith('/v1') ? cleanBase.slice(0, -3) : cleanBase;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-mateone-upstream-url': upstreamBase,
+        'x-mateone-target-protocol': 'openai-chat',
+      };
+      if (isMagpieModel(params.localModelMeta)) {
+        headers.Authorization = 'Bearer mateone-magpie-local';
+      }
+      try {
+        localRes = await runOpenAiChatWithLocalMcpTools({
+          endpointUrl: `${getConnectionConfig().localBridgeUrl}/v1/chat/completions`,
+          headers,
+          model: params.modelId,
+          messages,
+          tools: toolBundle.tools,
+          systemToolAddendum: toolBundle.systemAddendum,
+          reasoningEffort: params.reasoningEffort,
+          engine: 'rust-llm-bridge/local',
+          signal: params.signal,
+          onThinking: params.onThinking,
+          onToolCall: params.onToolCall,
+          onToolResult: params.onToolResult,
+          onDelta: (delta) => {
+            streamedLocalText += delta;
+            params.onDelta(delta);
+          },
+        });
+      } catch (err) {
+        if (!(err instanceof ToolsUnsupportedError)) throw err;
+      }
+    }
+    if (!localRes) {
+      localRes = await streamLocalModelChat({
+        baseUrl: params.localBaseUrl,
+        model: params.modelId,
+        apiKey: isMagpieModel(params.localModelMeta) ? 'mateone-magpie-local' : undefined,
+        reasoningEffort: params.reasoningEffort,
+        messages,
+        signal: params.signal,
+        onThinking: params.onThinking,
+        onDelta: (delta) => {
+          streamedLocalText += delta;
+          params.onDelta(delta);
+        },
+      });
+    }
     params.flushPendingStream();
-    if (!localRes.content.trim()) {
+    if (!localRes.content.trim() && !localRes.toolCalls?.length) {
       throw new Error(
         translate(activeUiLocale(), 'ws.turn.emptyLocalResp', { model: params.modelId }),
       );
@@ -1237,6 +1437,10 @@ export async function executeLocalModelTurnAndPersist(params: {
       composedPrompt: params.composedPrompt,
       skipUserPersistence: params.skipUserPersistence,
       assistantContent: mergeThinkingIntoContent(params.cliThinkingRef.current, localRes.content),
+      toolCallsJson:
+        localRes.toolCalls && localRes.toolCalls.length > 0
+          ? JSON.stringify(localRes.toolCalls)
+          : undefined,
       usageJson: JSON.stringify({
         inputTokens: localRes.inputTokens,
         outputTokens: localRes.outputTokens,
@@ -1338,6 +1542,8 @@ export async function executeCustomBridgeTurnAndPersist(params: {
   signal: AbortSignal;
   cliThinkingRef: React.MutableRefObject<string>;
   onThinking: (delta: string) => void;
+  onToolCall?: (ev: CliToolCallEvent) => void;
+  onToolResult?: (ev: CliToolResultEvent) => void;
   onDelta: (delta: string) => void;
   flushPendingStream: () => void;
   fetchSessionDetail: (id: string) => Promise<SessionDetailView>;
@@ -1357,6 +1563,8 @@ export async function executeCustomBridgeTurnAndPersist(params: {
       signal: params.signal,
       callbacks: {
         onThinking: params.onThinking,
+        onToolCall: params.onToolCall,
+        onToolResult: params.onToolResult,
         onDelta: (delta) => {
           streamedCustomText += delta;
           params.onDelta(delta);
@@ -1364,7 +1572,7 @@ export async function executeCustomBridgeTurnAndPersist(params: {
       },
     });
     params.flushPendingStream();
-    if (!customRes.content.trim()) {
+    if (!customRes.content.trim() && !customRes.toolCalls?.length) {
       throw new Error(
         translate(activeUiLocale(), 'ws.turn.emptyCustomResp', { model: customRes.modelId }),
       );
@@ -1376,6 +1584,10 @@ export async function executeCustomBridgeTurnAndPersist(params: {
       composedPrompt: params.composedPrompt,
       skipUserPersistence: params.skipUserPersistence,
       assistantContent: mergeThinkingIntoContent(params.cliThinkingRef.current, customRes.content),
+      toolCallsJson:
+        customRes.toolCalls && customRes.toolCalls.length > 0
+          ? JSON.stringify(customRes.toolCalls)
+          : undefined,
       usageJson: JSON.stringify({
         inputTokens: customRes.inputTokens,
         outputTokens: customRes.outputTokens,

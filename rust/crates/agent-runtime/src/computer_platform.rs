@@ -77,6 +77,56 @@ pub fn validate_app_arg(value: &str) -> Result<&str, String> {
     Ok(trimmed)
 }
 
+/// Maps common localized app names to canonical OS app/binary names.
+pub fn resolve_localized_app_alias(name: &str) -> Option<&'static str> {
+    let key = name.trim().to_ascii_lowercase();
+    #[cfg(target_os = "macos")]
+    {
+        match key.as_str() {
+            "计算器" | "calc" => Some("Calculator"),
+            "备忘录" | "记事本" => Some("Notes"),
+            "终端" | "terminal" => Some("Terminal"),
+            "访达" | "文件管理器" => Some("Finder"),
+            "日历" => Some("Calendar"),
+            "提醒事项" => Some("Reminders"),
+            "邮件" => Some("Mail"),
+            "照片" => Some("Photos"),
+            "音乐" => Some("Music"),
+            "系统设置" | "设置" | "系统偏好设置" => Some("System Settings"),
+            "活动监视器" => Some("Activity Monitor"),
+            "谷歌浏览器" | "浏览器" | "chrome" => Some("Google Chrome"),
+            "safari" | "safari浏览器" => Some("Safari"),
+            "微信" => Some("WeChat"),
+            "企业微信" => Some("WeCom"),
+            "钉钉" => Some("DingTalk"),
+            "飞书" => Some("Lark"),
+            _ => None,
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        match key.as_str() {
+            "计算器" | "calculator" => Some("calc"),
+            "记事本" | "备忘录" => Some("notepad"),
+            "终端" | "命令行" => Some("cmd"),
+            "画图" => Some("mspaint"),
+            "文件资源管理器" | "资源管理器" => Some("explorer"),
+            "谷歌浏览器" | "浏览器" | "chrome" => Some("chrome"),
+            "edge" | "微软浏览器" => Some("msedge"),
+            _ => None,
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        match key.as_str() {
+            "计算器" | "calculator" => Some("gnome-calculator"),
+            "终端" => Some("x-terminal-emulator"),
+            "谷歌浏览器" | "浏览器" | "chrome" => Some("google-chrome"),
+            _ => None,
+        }
+    }
+}
+
 /// Escapes special `System.Windows.Forms.SendKeys` metacharacters so literal text
 /// is never misinterpreted as modifiers (`+`, `^`, `%`, `~`) or key groups (`()`, `{}`, `[]`).
 pub fn escape_windows_sendkeys(text: &str) -> String {
@@ -195,5 +245,29 @@ mod tests {
         assert!(validate_app_arg("Notepad").is_ok());
 
         assert!(find_in_path("definitely-not-a-real-mateone-binary-xyz").is_none());
+    }
+
+    #[test]
+    fn resolves_localized_app_aliases_for_current_os() {
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(resolve_localized_app_alias("计算器"), Some("Calculator"));
+            assert_eq!(resolve_localized_app_alias("calc"), Some("Calculator"));
+            assert_eq!(resolve_localized_app_alias("谷歌浏览器"), Some("Google Chrome"));
+            assert_eq!(resolve_localized_app_alias("CHROME"), Some("Google Chrome"));
+            assert_eq!(resolve_localized_app_alias("微信"), Some("WeChat"));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(resolve_localized_app_alias("计算器"), Some("calc"));
+            assert_eq!(resolve_localized_app_alias("记事本"), Some("notepad"));
+            assert_eq!(resolve_localized_app_alias("谷歌浏览器"), Some("chrome"));
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            assert_eq!(resolve_localized_app_alias("计算器"), Some("gnome-calculator"));
+            assert_eq!(resolve_localized_app_alias("谷歌浏览器"), Some("google-chrome"));
+        }
+        assert_eq!(resolve_localized_app_alias("definitely-not-an-alias"), None);
     }
 }

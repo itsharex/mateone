@@ -994,7 +994,7 @@ export function WorkspaceIdeView({
           targetSessionId, activeHarness, localBaseUrl: bridgeBaseUrl, modelId: overrides.modelId, reasoningEffort: effortCtrl.effort, localModelMeta: overrides.localModelMeta,
           composedPrompt, executionPromptOverride: singleCompanionExec ? cleanExecPrompt : undefined, systemPrompt: cliSystemPrompt,
           companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence, signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
-          onThinking: handle.appendThinking, onDelta: handle.appendDelta,
+          onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
@@ -1015,7 +1015,7 @@ export function WorkspaceIdeView({
           targetSessionId, activeHarness, providerId: overrides.providerId, providers, explicitModelId: overrides.modelId,
           composedPrompt, executionPromptOverride: singleCompanionExec ? cleanExecPrompt : undefined, systemPrompt: cliSystemPrompt,
           companionMeta, priorMessages, skipUserPersistence: effectiveSkipUserPersistence, signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
-          onThinking: handle.appendThinking, onDelta: handle.appendDelta,
+          onThinking: handle.appendThinking, onToolCall: handle.upsertTool, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
           flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
@@ -1034,7 +1034,13 @@ export function WorkspaceIdeView({
         composedPrompt,
         systemPrompt: cliSystemPrompt,
         overrides,
+        activeHarness,
+        priorMessages,
         signal: handle.abortController.signal,
+        cliThinkingRef: handle.cliThinkingRef,
+        onThinking: handle.appendThinking,
+        onToolCall: handle.upsertTool,
+        onToolResult: handle.completeTool,
         onDelta: handle.appendDelta,
         skipUserPersistence: effectiveSkipUserPersistence,
         flushPendingStream: handle.flush,

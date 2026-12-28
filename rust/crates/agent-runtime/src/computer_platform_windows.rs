@@ -222,11 +222,24 @@ pub fn launch_os_app(name: Option<&str>, bundle_id: Option<&str>) -> Result<Valu
         .or(name)
         .ok_or_else(|| "INVALID_REQUEST: provide 'name' or 'bundleId'.".to_string())?;
     let safe = validate_app_arg(target)?;
-    let _ = run_ps(
+    if run_ps(
         "Start-Process -FilePath $env:MATEONE_APP_NAME",
         &[("MATEONE_APP_NAME", safe.to_string())],
-    )?;
-    Ok(json!({ "ok": true, "name": safe }))
+    )
+    .is_ok()
+    {
+        return Ok(json!({ "ok": true, "name": safe }));
+    }
+    if let Some(alias) = super::resolve_localized_app_alias(safe) {
+        if alias != safe {
+            let _ = run_ps(
+                "Start-Process -FilePath $env:MATEONE_APP_NAME",
+                &[("MATEONE_APP_NAME", alias.to_string())],
+            )?;
+            return Ok(json!({ "ok": true, "name": alias }));
+        }
+    }
+    Err(format!("Failed to launch app '{safe}'."))
 }
 
 pub fn perform_os_pointer(action: &str, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<Value, String> {

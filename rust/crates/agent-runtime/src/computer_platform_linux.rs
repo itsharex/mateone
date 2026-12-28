@@ -159,12 +159,20 @@ pub fn launch_os_app(name: Option<&str>, bundle_id: Option<&str>) -> Result<Valu
         .or(name)
         .ok_or_else(|| "INVALID_REQUEST: provide 'name' or 'bundleId'.".to_string())?;
     let safe = validate_app_arg(target)?;
-    let ok = (find_in_path("gtk-launch").is_some() && Command::new("gtk-launch").arg(safe).spawn().is_ok())
-        || (find_in_path("xdg-open").is_some() && Command::new("xdg-open").arg(safe).spawn().is_ok());
-    if !ok {
-        return Err(format!("UNAVAILABLE: Could not launch '{safe}' via gtk-launch or xdg-open."));
+    let try_launch = |app: &str| -> bool {
+        (find_in_path("gtk-launch").is_some() && Command::new("gtk-launch").arg(app).spawn().is_ok())
+            || (find_in_path("xdg-open").is_some() && Command::new("xdg-open").arg(app).spawn().is_ok())
+            || (find_in_path(app).is_some() && Command::new(app).spawn().is_ok())
+    };
+    if let Some(alias) = super::resolve_localized_app_alias(safe) {
+        if try_launch(alias) {
+            return Ok(json!({ "ok": true, "name": alias }));
+        }
     }
-    Ok(json!({ "ok": true, "name": safe }))
+    if try_launch(safe) {
+        return Ok(json!({ "ok": true, "name": safe }));
+    }
+    Err(format!("UNAVAILABLE: Could not launch '{safe}' via gtk-launch or xdg-open."))
 }
 
 pub fn perform_os_pointer(action: &str, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<Value, String> {

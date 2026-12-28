@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import type { UiSelectOption } from '../../components/ui';
 import { translate } from '../../i18n';
 import { getStoredToken, resolveApiUrl } from '../../lib/api';
+import { getConnectionConfig } from '../../lib/connection';
 import {
   fetchGitDiff,
   readWorkspaceFile,
@@ -41,10 +42,18 @@ import {
 } from '../models/magpieSource';
 import { formatModelShort } from './usageDisplay';
 import {
+  fetchActiveLocalAutomationTools,
+  runOpenAiChatWithLocalMcpTools,
+  ToolsUnsupportedError,
+  type ToolLoopCallEvent,
+  type ToolLoopResultEvent,
+} from './mcpToolLoop';
+import {
   formatFallbackSelectionLabel,
   stripThinkingTags,
   type CustomProviderOption,
   type DiscoveredLocalModel,
+  type PersistedToolCallItem,
   type ResolvedRoute,
   type SessionMessage,
 } from './workspaceTypes';
@@ -722,8 +731,17 @@ export async function runCustomProviderViaLocalBridgePure(params: {
   callbacks: {
     onThinking?: (delta: string) => void;
     onDelta?: (delta: string) => void;
+    onToolCall?: (ev: ToolLoopCallEvent) => void;
+    onToolResult?: (ev: ToolLoopResultEvent) => void;
   };
-}) {
+}): Promise<{
+  content: string;
+  inputTokens: number;
+  outputTokens: number;
+  engine: string;
+  modelId: string;
+  toolCalls?: PersistedToolCallItem[];
+}> {
   const {
     providerId,
     providers,
@@ -759,6 +777,49 @@ export async function runCustomProviderViaLocalBridgePure(params: {
     ...history,
     { role: 'user', content: buildMultimodalChatContent(cleanUserContent) },
   ];
+  const toolBundle = await fetchActiveLocalAutomationTools(signal);
+  if (toolBundle && toolBundle.tools.length > 0) {
+    const cleanBase = runtime.baseUrl.trim().replace(/\/+$/, '');
+    const upstreamBase = cleanBase.endsWith('/v1') ? cleanBase.slice(0, -3) : cleanBase;
+    const targetProto =
+      runtime.protocolType === 'anthropic'
+        ? 'anthropic'
+        : runtime.protocolType === 'openai-responses' || runtime.protocolType === 'responses'
+          ? 'openai-responses'
+          : 'openai-chat';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-mateone-upstream-url': upstreamBase,
+      'x-mateone-target-protocol': targetProto,
+    };
+    if (runtime.apiKey?.trim()) {
+      const key = runtime.apiKey.trim();
+      headers.Authorization = `Bearer ${key}`;
+      if (targetProto === 'anthropic') {
+        headers['x-api-key'] = key;
+        headers['anthropic-version'] = '2023-06-01';
+      }
+    }
+    try {
+      const loopRes = await runOpenAiChatWithLocalMcpTools({
+        endpointUrl: `${getConnectionConfig().localBridgeUrl}/v1/chat/completions`,
+        headers,
+        model: targetModel,
+        messages,
+        tools: toolBundle.tools,
+        systemToolAddendum: toolBundle.systemAddendum,
+        engine: 'rust-llm-bridge/local',
+        signal,
+        onThinking: callbacks.onThinking,
+        onDelta: callbacks.onDelta,
+        onToolCall: callbacks.onToolCall,
+        onToolResult: callbacks.onToolResult,
+      });
+      return { ...loopRes, modelId: targetModel };
+    } catch (err) {
+      if (!(err instanceof ToolsUnsupportedError)) throw err;
+    }
+  }
   const res = await streamLocalModelChat({
     baseUrl: runtime.baseUrl,
     model: targetModel,

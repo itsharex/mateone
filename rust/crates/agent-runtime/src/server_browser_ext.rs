@@ -204,11 +204,89 @@ fn dispatch_err_response(err: DispatchError) -> (StatusCode, Json<Value>) {
     )
 }
 
+fn normalize_web_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed.contains('.')
+        || trimmed.chars().any(char::is_whitespace)
+        || trimmed.contains("://")
+        || trimmed.contains(':')
+    {
+        return trimmed.to_string();
+    }
+    format!("https://{trimmed}")
+}
+
+fn normalize_browser_action_urls(action: &str, payload: &mut Value) {
+    if !matches!(action, "open" | "navigate" | "read" | "batch") {
+        return;
+    }
+    if let Some(obj) = payload.as_object_mut() {
+        if let Some(u) = obj.get("url").and_then(Value::as_str).map(normalize_web_url) {
+            obj.insert("url".to_string(), Value::String(u));
+        }
+        if action == "read" {
+            if let Some(arr) = obj.get_mut("urls").and_then(Value::as_array_mut) {
+                for item in arr {
+                    if let Some(u) = item.as_str().map(normalize_web_url) {
+                        *item = Value::String(u);
+                    }
+                }
+            }
+        }
+        if action == "batch" {
+            if let Some(steps) = obj.get_mut("steps").and_then(Value::as_array_mut) {
+                for step in steps {
+                    let step_act = step
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if matches!(step_act.as_str(), "open" | "navigate" | "read") {
+                        if let Some(sp) = step.get_mut("payload") {
+                            normalize_browser_action_urls(&step_act, sp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn dispatch_isolated_with_fallback(
+    state: &RuntimeAppState,
+    action: &str,
+    payload: Value,
+    policy: &crate::browser_ext::BrowserExtPolicy,
+    timeout_ms: u64,
+    fallback_from: Option<&str>,
+) -> (StatusCode, Json<Value>) {
+    match state
+        .browser_isolated
+        .dispatch_action(action, payload, policy, timeout_ms)
+        .await
+    {
+        Ok(mut res) => {
+            if let Some(from) = fallback_from {
+                if let Some(obj) = res.as_object_mut() {
+                    obj.insert("fallbackFrom".to_string(), Value::String(from.to_string()));
+                }
+            }
+            (StatusCode::OK, Json(res))
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": "ISOLATED_BROWSER_ERROR", "message": err })),
+        ),
+    }
+}
+
 async fn dispatch_action(
     State(state): State<RuntimeAppState>,
     Json(req): Json<ActionRequest>,
 ) -> impl IntoResponse {
-    let payload = if req.payload.is_null() { json!({}) } else { req.payload };
+    let mut payload = if req.payload.is_null() { json!({}) } else { req.payload };
+    normalize_browser_action_urls(&req.action, &mut payload);
     let timeout_ms = req.timeout_ms.unwrap_or(20_000);
     let ext_status = state.browser_ext.get_status(None, false).await;
     if !ext_status.enabled {
@@ -222,7 +300,12 @@ async fn dispatch_action(
         );
     }
 
-    let selected_target = match req.backend.as_deref().map(str::trim) {
+    let explicit_backend = req
+        .backend
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let selected_target = match explicit_backend {
         Some("isolated") => BrowserAutomationTarget::Isolated,
         Some("my_browser") => BrowserAutomationTarget::MyBrowser,
         Some("sidebar") => BrowserAutomationTarget::Sidebar,
@@ -232,28 +315,53 @@ async fn dispatch_action(
     if matches!(req.action.as_str(), "start" | "stop" | "pdf")
         || selected_target == BrowserAutomationTarget::Isolated
     {
-        return match state
-            .browser_isolated
-            .dispatch_action(&req.action, payload, &ext_status.policy, timeout_ms)
-            .await
-        {
-            Ok(res) => (StatusCode::OK, Json(res)),
-            Err(err) => (
-                StatusCode::BAD_GATEWAY,
-                Json(json!({ "ok": false, "error": "ISOLATED_BROWSER_ERROR", "message": err })),
-            ),
-        };
+        return dispatch_isolated_with_fallback(
+            &state,
+            &req.action,
+            payload,
+            &ext_status.policy,
+            timeout_ms,
+            None,
+        )
+        .await;
     }
 
     if selected_target == BrowserAutomationTarget::Sidebar {
-        return (
-            StatusCode::NOT_IMPLEMENTED,
-            Json(json!({
-                "ok": false,
-                "error": "SIDEBAR_WEBVIEW_UI_ONLY",
-                "message": "Sidebar browser operates inside the desktop workspace side panel. Switch target to 'isolated' or 'my_browser' for headless/agent automation."
-            })),
-        );
+        if explicit_backend == Some("sidebar") {
+            return (
+                StatusCode::NOT_IMPLEMENTED,
+                Json(json!({
+                    "ok": false,
+                    "error": "SIDEBAR_WEBVIEW_UI_ONLY",
+                    "message": "Sidebar browser operates inside the desktop workspace side panel. Switch target to 'isolated' or 'my_browser' for headless/agent automation."
+                })),
+            );
+        }
+        return dispatch_isolated_with_fallback(
+            &state,
+            &req.action,
+            payload,
+            &ext_status.policy,
+            timeout_ms,
+            Some("sidebar"),
+        )
+        .await;
+    }
+
+    if selected_target == BrowserAutomationTarget::MyBrowser
+        && explicit_backend.is_none()
+        && ext_status.connected_count == 0
+        && state.browser_isolated.status().await.installed
+    {
+        return dispatch_isolated_with_fallback(
+            &state,
+            &req.action,
+            payload,
+            &ext_status.policy,
+            timeout_ms,
+            Some("my_browser"),
+        )
+        .await;
     }
 
     if req.action == "batch" {

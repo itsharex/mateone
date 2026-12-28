@@ -282,8 +282,8 @@ impl IsolatedBrowserManager {
         let target_url = payload.get("url").and_then(|v| v.as_str());
         validate_action_and_url(action, target_url, policy)?;
 
-        if matches!(action, "open" | "tabs") && !self.is_cdp_alive().await {
-            if action == "open" {
+        if matches!(action, "open" | "navigate" | "tabs") && !self.is_cdp_alive().await {
+            if matches!(action, "open" | "navigate") {
                 let _ = self.start(false).await?;
             } else {
                 return Ok(json!({ "ok": true, "backend": "isolated", "tabs": [] }));
@@ -324,7 +324,11 @@ impl IsolatedBrowserManager {
             }
             "navigate" => {
                 let url = target_url.unwrap_or("");
-                let tab = self.resolve_target(tab_id_ref).await?;
+                let tab = match self.resolve_target(tab_id_ref).await {
+                    Ok(t) => t,
+                    Err(_) if tab_id_ref.is_none() => self.create_blank_target().await?,
+                    Err(e) => return Err(e),
+                };
                 let (final_url, final_title) = navigate_and_wait_ready(&tab.ws_url, url, timeout_ms).await?;
                 json!({ "ok": true, "backend": "isolated", "tabId": tab.id, "url": final_url, "title": final_title })
             }

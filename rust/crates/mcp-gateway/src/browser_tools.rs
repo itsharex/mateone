@@ -103,7 +103,7 @@ impl BrowserMcpBridge {
             },
             McpToolDefinition {
                 name: "browser_open".to_string(),
-                description: "Open an allowlisted http/https URL in a dedicated background MateOne automation window (reusing user login state).".to_string(),
+                description: "Open an http/https URL (e.g. 'https://www.baidu.com') in the user's configured browser or MateOne's isolated Chrome window.".to_string(),
                 input_schema: json!({
                     "type": "object",
                     "properties": {

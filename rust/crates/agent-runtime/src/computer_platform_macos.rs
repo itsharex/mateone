@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    normalize_key_name, prune_old_screenshots, validate_app_arg, AxElementBounds, RawAxElement,
-    INLINE_SCREENSHOT_MAX_BYTES, SCREENSHOT_KEEP_COUNT,
+    normalize_key_name, prune_old_screenshots, resolve_localized_app_alias, validate_app_arg,
+    AxElementBounds, RawAxElement, INLINE_SCREENSHOT_MAX_BYTES, SCREENSHOT_KEEP_COUNT,
 };
 
 fn run_jxa(script: &str, envs: &[(&str, String)]) -> Result<String, String> {
@@ -186,7 +186,7 @@ pub fn launch_os_app(name: Option<&str>, bundle_id: Option<&str>) -> Result<Valu
     if let Some(bid) = bundle_id {
         let safe = validate_app_arg(bid)?;
         let status = Command::new("open")
-            .args(["-g", "-b", safe])
+            .args(["-b", safe])
             .status()
             .map_err(|e| format!("open -b failed: {e}"))?;
         if !status.success() {
@@ -197,13 +197,24 @@ pub fn launch_os_app(name: Option<&str>, bundle_id: Option<&str>) -> Result<Valu
     if let Some(n) = name {
         let safe = validate_app_arg(n)?;
         let status = Command::new("open")
-            .args(["-g", "-a", safe])
+            .args(["-a", safe])
             .status()
             .map_err(|e| format!("open -a failed: {e}"))?;
-        if !status.success() {
-            return Err(format!("Failed to launch app '{safe}'."));
+        if status.success() {
+            return Ok(json!({ "ok": true, "name": safe }));
         }
-        return Ok(json!({ "ok": true, "name": safe }));
+        if let Some(alias) = resolve_localized_app_alias(safe) {
+            if alias != safe {
+                let retry = Command::new("open")
+                    .args(["-a", alias])
+                    .status()
+                    .map_err(|e| format!("open -a failed: {e}"))?;
+                if retry.success() {
+                    return Ok(json!({ "ok": true, "name": alias }));
+                }
+            }
+        }
+        return Err(format!("Failed to launch app '{safe}'."));
     }
     Err("INVALID_REQUEST: provide 'name' or 'bundleId'.".to_string())
 }

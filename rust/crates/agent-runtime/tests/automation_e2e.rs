@@ -483,3 +483,45 @@ async fn computer_use_and_android_use_http_safety_guards_e2e() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn browser_ext_sidebar_explicit_501_and_url_normalization_guards() {
+    let (base, dir) = spawn_test_runtime().await;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+
+    // Enable browser automation with sidebar target
+    let _ = client
+        .put(format!("{base}/api/local/browser-ext/config"))
+        .json(&json!({ "enabled": true, "target": "sidebar" }))
+        .send()
+        .await
+        .unwrap();
+
+    // Explicit backend: "sidebar" MUST keep returning 501 SIDEBAR_WEBVIEW_UI_ONLY
+    let explicit_sidebar = client
+        .post(format!("{base}/api/local/browser-ext/actions"))
+        .json(&json!({ "action": "open", "backend": "sidebar", "payload": { "url": "baidu.com" } }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(explicit_sidebar.status(), 501);
+    let body: Value = explicit_sidebar.json().await.unwrap();
+    assert_eq!(body["error"], "SIDEBAR_WEBVIEW_UI_ONLY");
+
+    // Dangerous schemes MUST remain rejected even after URL normalization
+    for bad_url in ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi"] {
+        let res = client
+            .post(format!("{base}/api/local/browser-ext/actions"))
+            .json(&json!({ "action": "open", "backend": "isolated", "payload": { "url": bad_url } }))
+            .send()
+            .await
+            .unwrap();
+        let json: Value = res.json().await.unwrap();
+        assert_eq!(json["ok"], false, "expected {bad_url} to be blocked, got {json}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
