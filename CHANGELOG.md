@@ -5,6 +5,10 @@ All notable changes to MateOne are documented per version in dedicated Markdown 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] (0.3.2-SNAPSHOT)
+
+- Development cycle opened after `v0.3.1`.
+
 ## [0.3.1] - 2026-12-27
 
 Full notes: [中文 (0.3.1.md)](docs/releases/zh-CN/0.3.1.md) · [English (0.3.1.md)](docs/releases/en/0.3.1.md)

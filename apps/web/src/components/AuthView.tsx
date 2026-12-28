@@ -86,7 +86,7 @@ export function buildLocalOfflineProfile(displayName = 'Local Mode (Offline)'): 
         id: 'local-workstation',
         deviceName: 'Local Desktop',
         platform: typeof navigator !== 'undefined' ? navigator.platform : 'desktop',
-        appVersion: '0.3.1',
+        appVersion: '0.3.2-SNAPSHOT',
         online: true,
       },
     ],
