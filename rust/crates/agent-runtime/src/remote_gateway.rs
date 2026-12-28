@@ -479,13 +479,23 @@ async fn gw_remote_terminal_ws(
     uri: Uri,
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Response {
-    let (_peer, transport) = match authenticate_request(&state.access, &headers, uri.query()) {
+    let (peer, transport) = match authenticate_request(&state.access, &headers, uri.query()) {
         Ok(ok) => ok,
         Err(resp) => return resp,
     };
-    crate::server_remote::remote_terminal_ws_with_transport(state.runtime_state, ws, transport)
-        .await
-        .into_response()
+    let peer_id = if peer.peer_id == "master_token" {
+        None
+    } else {
+        Some(peer.peer_id)
+    };
+    crate::server_remote::remote_terminal_ws_with_transport(
+        state.runtime_state,
+        ws,
+        transport,
+        peer_id,
+    )
+    .await
+    .into_response()
 }
 
 async fn proxy_bridge(
@@ -531,7 +541,7 @@ async fn proxy_to_local(
     req: Request<Body>,
 ) -> Response {
     let query = req.uri().query().map(str::to_string);
-    let (_peer, transport) =
+    let (peer, transport) =
         match authenticate_request(&state.access, req.headers(), query.as_deref()) {
             Ok(ok) => ok,
             Err(resp) => return resp,
@@ -566,11 +576,20 @@ async fn proxy_to_local(
         let lower = name.as_str().to_ascii_lowercase();
         if matches!(
             lower.as_str(),
-            "host" | "connection" | "content-length" | "origin" | "cookie" | "accept-encoding"
+            "host"
+                | "connection"
+                | "content-length"
+                | "origin"
+                | "cookie"
+                | "accept-encoding"
+                | "x-mateone-peer-id"
         ) {
             continue;
         }
         out_req = out_req.header(name.as_str(), val.as_bytes());
+    }
+    if peer.peer_id != "master_token" {
+        out_req = out_req.header("x-mateone-peer-id", peer.peer_id.as_str());
     }
 
     if has_body {

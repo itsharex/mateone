@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,7 @@ struct DynamicNetProbe {
 
 static STATIC_HW: OnceLock<StaticHardwareFacts> = OnceLock::new();
 static NET_PROBE_CACHE: OnceLock<RwLock<Option<(Instant, DynamicNetProbe)>>> = OnceLock::new();
+static NET_REFRESHING: AtomicBool = AtomicBool::new(false);
 
 fn net_cache() -> &'static RwLock<Option<(Instant, DynamicNetProbe)>> {
     NET_PROBE_CACHE.get_or_init(|| RwLock::new(None))
@@ -275,17 +277,21 @@ fn probe_dynamic_network() -> DynamicNetProbe {
     let tailscale_ip = run_cmd_trimmed("tailscale", &["ip", "-4"])
         .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
         .filter(|s| !s.is_empty());
-    let tailscale_dns = run_cmd_trimmed("tailscale", &["status", "--json"]).and_then(|txt| {
-        serde_json::from_str::<serde_json::Value>(&txt)
-            .ok()
-            .and_then(|v| {
-                v.get("Self")
-                    .and_then(|s| s.get("DNSName"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s.trim_end_matches('.').to_string())
-            })
-            .filter(|s| !s.is_empty())
-    });
+    let tailscale_dns = if tailscale_ip.is_some() {
+        run_cmd_trimmed("tailscale", &["status", "--json"]).and_then(|txt| {
+            serde_json::from_str::<serde_json::Value>(&txt)
+                .ok()
+                .and_then(|v| {
+                    v.get("Self")
+                        .and_then(|s| s.get("DNSName"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(|s| s.trim_end_matches('.').to_string())
+                })
+                .filter(|s| !s.is_empty())
+        })
+    } else {
+        None
+    };
     let cloudflared_available = Command::new("cloudflared")
         .arg("--version")
         .stdout(Stdio::null())
@@ -335,14 +341,37 @@ pub fn probe_local_hardware() -> LocalHardwareInfo {
     build_hw_info(facts, &fresh)
 }
 
-/// Non-blocking cached hardware probe for async Tokio handlers: serves warm cache in
-/// sub-microsecond time and runs OS network probes inside `spawn_blocking` on cache miss.
+fn refresh_net_cache_blocking() -> DynamicNetProbe {
+    let fresh = probe_dynamic_network();
+    *net_cache().write() = Some((Instant::now(), fresh.clone()));
+    fresh
+}
+
+pub fn warm_local_hardware_cache() {
+    if NET_REFRESHING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    tokio::task::spawn_blocking(|| {
+        let _ = static_hardware_facts();
+        let _ = refresh_net_cache_blocking();
+        NET_REFRESHING.store(false, Ordering::Release);
+    });
+}
+
+/// Non-blocking Stale-While-Revalidate hardware probe for async Tokio handlers:
+/// once warmed, ALWAYS returns immediately (<10us) while refreshing stale network
+/// facts on a deduplicated background blocking task.
 pub async fn probe_local_hardware_cached() -> LocalHardwareInfo {
     if let Some(facts) = STATIC_HW.get() {
         if let Some((ts, ref cached)) = *net_cache().read() {
-            if ts.elapsed() < NET_PROBE_TTL {
-                return build_hw_info(facts, cached);
+            let info = build_hw_info(facts, cached);
+            if ts.elapsed() >= NET_PROBE_TTL {
+                warm_local_hardware_cache();
             }
+            return info;
         }
     }
     tokio::task::spawn_blocking(probe_local_hardware)

@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,8 +10,11 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path as AxumPath, Query, State,
     },
-    http::StatusCode,
-    response::IntoResponse,
+    http::{HeaderMap, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse,
+    },
     routing::{delete, get, patch, post, put},
     Json, Router,
 };
@@ -36,7 +40,7 @@ use crate::server::RuntimeAppState;
 pub struct RemoteAccessRuntime {
     pub access: Arc<RemoteAccessManager>,
     pub gateway: Arc<RemoteGatewayManager>,
-    term_kill_tx: broadcast::Sender<()>,
+    term_kill_tx: broadcast::Sender<Option<String>>,
     active_terminal_count: Arc<AtomicUsize>,
 }
 
@@ -69,10 +73,14 @@ impl RemoteAccessRuntime {
     }
 
     pub fn kill_all_terminals(&self) {
-        let _ = self.term_kill_tx.send(());
+        let _ = self.term_kill_tx.send(None);
     }
 
-    pub fn subscribe_terminal_kill(&self) -> broadcast::Receiver<()> {
+    pub fn kill_peer_terminals(&self, peer_id: &str) {
+        let _ = self.term_kill_tx.send(Some(peer_id.to_string()));
+    }
+
+    pub fn subscribe_terminal_kill(&self) -> broadcast::Receiver<Option<String>> {
         self.term_kill_tx.subscribe()
     }
 
@@ -197,6 +205,7 @@ struct AuthorizeKeyBody {
 pub fn remote_routes() -> Router<RuntimeAppState> {
     Router::new()
         .route("/v1/remote/overview", get(get_overview))
+        .route("/v1/remote/stream", get(stream_remote_events))
         .route("/v1/remote/events", get(get_events))
         .route("/v1/remote/probe", get(get_probe))
         .route("/v1/remote/config", put(update_config))
@@ -275,6 +284,7 @@ async fn build_overview(state: &RuntimeAppState) -> RemoteOverviewResponse {
 /// Automatically resumes the single-port home remote access gateway on daemon startup
 /// whenever the user previously enabled it (e.g., unattended reboot recovery).
 pub fn spawn_gateway_autostart_if_enabled(state: RuntimeAppState) {
+    crate::remote_platform::warm_local_hardware_cache();
     let cfg = state.remote_access.access.config();
     if !cfg.gateway_enabled {
         return;
@@ -332,6 +342,24 @@ async fn get_overview(State(state): State<RuntimeAppState>) -> impl IntoResponse
 
 async fn get_events(State(state): State<RuntimeAppState>) -> impl IntoResponse {
     Json(json!({ "events": state.remote_access.access.recent_events() }))
+}
+
+async fn stream_remote_events(
+    State(state): State<RuntimeAppState>,
+) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.remote_access.access.subscribe_stream();
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(payload) => {
+                    return Some((Ok(Event::default().event("remote_update").data(payload)), rx));
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"))
 }
 
 async fn get_probe(State(state): State<RuntimeAppState>) -> impl IntoResponse {
@@ -464,7 +492,7 @@ async fn disconnect_peer(
 ) -> impl IntoResponse {
     match state.remote_access.access.disconnect_peer(&peer_id) {
         Ok(Some(peer)) => {
-            state.remote_access.kill_all_terminals();
+            state.remote_access.kill_peer_terminals(&peer_id);
             Json(json!({ "disconnected": true, "peer": peer })).into_response()
         }
         Ok(None) => (
@@ -503,7 +531,7 @@ async fn delete_peer(
     match state.remote_access.access.delete_peer(&peer_id) {
         Ok(deleted) => {
             if deleted {
-                state.remote_access.kill_all_terminals();
+                state.remote_access.kill_peer_terminals(&peer_id);
             }
             Json(json!({ "deleted": deleted })).into_response()
         }
@@ -518,7 +546,7 @@ async fn revoke_peer(
     match state.remote_access.access.revoke_peer(&peer_id) {
         Ok(revoked) => {
             if revoked {
-                state.remote_access.kill_all_terminals();
+                state.remote_access.kill_peer_terminals(&peer_id);
             }
             Json(json!({ "revoked": revoked })).into_response()
         }
@@ -588,9 +616,19 @@ async fn get_traffic(
     }))
 }
 
-async fn get_desktop_snapshot(State(state): State<RuntimeAppState>) -> impl IntoResponse {
+async fn get_desktop_snapshot(
+    State(state): State<RuntimeAppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let access = Arc::clone(&state.remote_access.access);
-    access.mark_peer_activity(None, "viewing");
+    if let Some(pid) = headers
+        .get("x-mateone-peer-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        access.mark_peer_activity(Some(pid), "viewing");
+    }
     match tokio::task::spawn_blocking(move || capture_desktop_snapshot(&access)).await {
         Ok(Ok(snap)) => Json(snap).into_response(),
         Ok(Err(e)) => {
@@ -705,15 +743,23 @@ async fn revoke_ssh_key(
 
 pub(crate) async fn remote_terminal_ws(
     State(state): State<RuntimeAppState>,
+    headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
-    remote_terminal_ws_with_transport(state, ws, "lan").await
+    let peer_id = headers
+        .get("x-mateone-peer-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    remote_terminal_ws_with_transport(state, ws, "lan", peer_id).await
 }
 
 pub(crate) async fn remote_terminal_ws_with_transport(
     state: RuntimeAppState,
     ws: WebSocketUpgrade,
     transport: &'static str,
+    peer_id: Option<String>,
 ) -> impl IntoResponse {
     if !state.remote_access.access.is_remote_control_enabled_fast()
         || !state.remote_access.access.is_remote_terminal_enabled_fast()
@@ -724,17 +770,37 @@ pub(crate) async fn remote_terminal_ws_with_transport(
         )
             .into_response();
     }
-    ws.on_upgrade(move |socket| handle_remote_terminal(state, socket, transport))
+    ws.on_upgrade(move |socket| handle_remote_terminal(state, socket, transport, peer_id))
         .into_response()
+}
+
+struct PeerActivityGuard {
+    access: Arc<RemoteAccessManager>,
+    peer_id: Option<String>,
+}
+
+impl Drop for PeerActivityGuard {
+    fn drop(&mut self) {
+        if let Some(ref pid) = self.peer_id {
+            self.access.mark_peer_activity(Some(pid), "idle");
+        }
+    }
 }
 
 async fn handle_remote_terminal(
     state: RuntimeAppState,
     socket: WebSocket,
     transport: &'static str,
+    peer_id: Option<String>,
 ) {
     let _active_guard = ActiveTerminalGuard::acquire(&state.remote_access.active_terminal_count);
-    state.remote_access.access.mark_peer_activity(None, "executing");
+    let _activity_guard = PeerActivityGuard {
+        access: Arc::clone(&state.remote_access.access),
+        peer_id: peer_id.clone(),
+    };
+    if let Some(ref pid) = peer_id {
+        state.remote_access.access.mark_peer_activity(Some(pid), "executing");
+    }
     let (mut ws_tx, mut ws_rx) = socket.split();
     let mut kill_rx = state.remote_access.subscribe_terminal_kill();
     let telemetry = Arc::clone(&state.remote_access.access.telemetry);
@@ -821,9 +887,19 @@ async fn handle_remote_terminal(
 
     loop {
         tokio::select! {
-            _ = kill_rx.recv() => {
-                let _ = ws_tx.send(Message::Text(json!({ "type": "closed", "reason": "disabled" }).to_string().into())).await;
-                break;
+            kill_target = kill_rx.recv() => {
+                match kill_target {
+                    Ok(None) => {
+                        let _ = ws_tx.send(Message::Text(json!({ "type": "closed", "reason": "disabled" }).to_string().into())).await;
+                        break;
+                    }
+                    Ok(Some(ref target_id)) if peer_id.as_deref() == Some(target_id.as_str()) => {
+                        let _ = ws_tx.send(Message::Text(json!({ "type": "closed", "reason": "revoked" }).to_string().into())).await;
+                        break;
+                    }
+                    Ok(Some(_)) => continue,
+                    Err(_) => break,
+                }
             }
             out = out_rx.recv() => {
                 match out {

@@ -10,6 +10,7 @@ use mateone_collections::{FxHashMap, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 pub use crate::remote_platform::{
@@ -531,6 +532,7 @@ pub struct RemoteAccessManager {
     pair_code: Mutex<Option<PairingCodeRecord>>,
     challenges: Mutex<FxHashMap<String, PowerChallenge>>,
     events: Mutex<VecDeque<RemotePresenceEvent>>,
+    stream_tx: broadcast::Sender<String>,
     pub auth_limiter: Arc<AuthRateLimiter>,
     pub telemetry: Arc<TrafficTelemetry>,
     pub tunnel: Arc<TunnelSupervisor>,
@@ -550,6 +552,7 @@ impl RemoteAccessManager {
                 hot.insert(p.token_hash.clone(), PeerHotEntry::from_record(p));
             }
         }
+        let (stream_tx, _) = broadcast::channel(64);
         let mgr = Self {
             state_path: path,
             last_mtime: Mutex::new(mtime),
@@ -562,6 +565,7 @@ impl RemoteAccessManager {
             pair_code: Mutex::new(None),
             challenges: Mutex::new(FxHashMap::default()),
             events: Mutex::new(VecDeque::with_capacity(MAX_PRESENCE_EVENTS)),
+            stream_tx,
             auth_limiter: Arc::new(AuthRateLimiter::new()),
             telemetry: Arc::new(TrafficTelemetry::new()),
             tunnel: Arc::new(TunnelSupervisor::new()),
@@ -570,6 +574,19 @@ impl RemoteAccessManager {
             let _ = mgr.persist_locked(&mgr.state.read());
         }
         mgr
+    }
+
+    pub fn subscribe_stream(&self) -> broadcast::Receiver<String> {
+        self.stream_tx.subscribe()
+    }
+
+    pub fn notify_stream(&self, kind: &str) {
+        let payload = serde_json::json!({
+            "kind": kind,
+            "atMs": Utc::now().timestamp_millis(),
+        })
+        .to_string();
+        let _ = self.stream_tx.send(payload);
     }
 
     pub fn record_event(
@@ -591,6 +608,8 @@ impl RemoteAccessManager {
             detail: detail.map(str::to_string),
             at_ms: Utc::now().timestamp_millis(),
         });
+        drop(guard);
+        self.notify_stream(kind);
     }
 
     pub fn recent_events(&self) -> Vec<RemotePresenceEvent> {
@@ -604,18 +623,23 @@ impl RemoteAccessManager {
             _ => "idle",
         };
         let hot = self.hot_peers.read();
+        let mut changed = false;
         for entry in hot.values() {
             let matches = match peer_id {
                 Some(pid) => entry.peer_id == pid,
-                None => entry.online.load(Ordering::Relaxed)
-                    && now.saturating_sub(entry.last_seen_at_ms.load(Ordering::Relaxed))
-                        <= PEER_ONLINE_WINDOW_MS,
+                None => false,
             };
             if matches {
                 *entry.activity.write() = norm.to_string();
-                entry.activity_at_ms.store(now, Ordering::Relaxed);
+                let ts = if norm == "idle" { 0 } else { now };
+                entry.activity_at_ms.store(ts, Ordering::Relaxed);
                 entry.last_seen_at_ms.store(now, Ordering::Relaxed);
+                changed = true;
             }
+        }
+        drop(hot);
+        if changed {
+            self.notify_stream("activity");
         }
     }
 
@@ -756,6 +780,8 @@ impl RemoteAccessManager {
         }
         let updated = guard.config.clone();
         self.persist_locked(&guard)?;
+        drop(guard);
+        self.notify_stream("config");
         Ok(updated)
     }
 
@@ -764,6 +790,8 @@ impl RemoteAccessManager {
         guard.config.gateway_enabled = enabled;
         let updated = guard.config.clone();
         self.persist_locked(&guard)?;
+        drop(guard);
+        self.notify_stream(if enabled { "gateway_started" } else { "gateway_stopped" });
         Ok(updated)
     }
 
@@ -800,6 +828,7 @@ impl RemoteAccessManager {
             used: false,
         };
         *self.pair_code.lock() = Some(rec.clone());
+        self.notify_stream("pair_code");
         rec
     }
 
@@ -1412,6 +1441,50 @@ mod tests {
         assert!(kinds.contains(&"disconnected".to_string()));
         assert!(kinds.contains(&"revoked".to_string()));
         assert!(kinds.contains(&"deleted".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn per_peer_activity_isolation_and_stream_notifications() {
+        let dir = temp_dir("iso");
+        let mgr = RemoteAccessManager::open_at(dir.join("remote-access.json"));
+        let mut rx = mgr.subscribe_stream();
+
+        let code_a = mgr.issue_fresh_pair_code();
+        let peer_a = mgr
+            .claim_auth(Some(&code_a.code), None, "Peer-A", "ios", "10.0.0.10", "lan")
+            .unwrap()
+            .peer;
+        let code_b = mgr.issue_fresh_pair_code();
+        let peer_b = mgr
+            .claim_auth(Some(&code_b.code), None, "Peer-B", "macos", "10.0.0.11", "lan")
+            .unwrap()
+            .peer;
+
+        // Marking Peer-A as viewing must leave Peer-B idle
+        mgr.mark_peer_activity(Some(&peer_a.peer_id), "viewing");
+        let peers = mgr.list_peers();
+        let a_view = peers.iter().find(|p| p.peer_id == peer_a.peer_id).unwrap();
+        let b_view = peers.iter().find(|p| p.peer_id == peer_b.peer_id).unwrap();
+        assert_eq!(a_view.activity, "viewing");
+        assert_eq!(b_view.activity, "idle");
+
+        // None target must NOT broadcast viewing to any peer
+        mgr.mark_peer_activity(None, "executing");
+        let peers_after = mgr.list_peers();
+        assert_eq!(
+            peers_after.iter().find(|p| p.peer_id == peer_b.peer_id).unwrap().activity,
+            "idle"
+        );
+
+        // Stream receiver received immediate notifications
+        let mut seen = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            seen.push(msg);
+        }
+        assert!(seen.iter().any(|m| m.contains("\"pair_code\"")));
+        assert!(seen.iter().any(|m| m.contains("\"paired\"")));
+        assert!(seen.iter().any(|m| m.contains("\"activity\"")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
