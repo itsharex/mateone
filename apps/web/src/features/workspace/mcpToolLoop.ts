@@ -1,6 +1,12 @@
 import { getConnectionConfig } from '../../lib/connection';
 import type { ChatMessageContent } from '../../lib/localRuntime';
 import {
+  evaluateAutoPermissionViaRuntime,
+  isReadOnlyToolName,
+  type WorkspacePermissionMode,
+} from './permissionModes';
+import { getStoredWorkspaceRoot, readSavedPermissionMode } from './workspaceTypes';
+import {
   TOOL_INPUT_PREVIEW_MAX_CHARS,
   TOOL_OUTPUT_PREVIEW_MAX_CHARS,
   type PersistedToolCallItem,
@@ -406,6 +412,9 @@ export async function runOpenAiChatWithLocalMcpTools(params: {
   tools: OpenAiToolDef[];
   systemToolAddendum: string;
   reasoningEffort?: string | null;
+  permissionMode?: WorkspacePermissionMode;
+  workspaceRoot?: string;
+  userIntent?: string;
   engine: string;
   maxRounds?: number;
   signal?: AbortSignal;
@@ -623,6 +632,35 @@ export async function runOpenAiChatWithLocalMcpTools(params: {
         toolName: c.name,
         inputPreview,
       });
+
+      const effPerm = params.permissionMode ?? readSavedPermissionMode();
+      if (effPerm === 'plan' && !isReadOnlyToolName(c.name)) {
+        const msg = `[Plan only] Blocked mutating tool '${c.name}'. Provide a read-only plan instead.`;
+        persisted.outputPreview = msg;
+        persisted.status = 'error';
+        params.onToolResult?.({ toolCallId: c.id, toolName: c.name, outputPreview: msg, isError: true });
+        messages.push({ role: 'tool', tool_call_id: c.id, name: c.name, content: msg });
+        continue;
+      }
+      if (effPerm === 'auto' && !isReadOnlyToolName(c.name)) {
+        const review = await evaluateAutoPermissionViaRuntime({
+          kind: c.name,
+          title: c.name,
+          detail: c.arguments || '',
+          workspaceRoot: params.workspaceRoot ?? getStoredWorkspaceRoot(),
+          userIntent: params.userIntent,
+          harness: params.engine,
+          signal: params.signal,
+        });
+        if (review.verdict === 'block' || review.verdict === 'ask') {
+          const msg = `[Auto review · ${review.verdict}] Tool '${c.name}' requires confirmation: ${review.reason || 'potentially sensitive action'}`;
+          persisted.outputPreview = msg;
+          persisted.status = 'error';
+          params.onToolResult?.({ toolCallId: c.id, toolName: c.name, outputPreview: msg, isError: true });
+          messages.push({ role: 'tool', tool_call_id: c.id, name: c.name, content: msg });
+          continue;
+        }
+      }
 
       const result = await callLocalMcpTool(c.name, parsedArgs, params.signal);
       const outputPreview = result.text.slice(0, TOOL_OUTPUT_PREVIEW_MAX_CHARS);

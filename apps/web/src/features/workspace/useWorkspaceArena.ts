@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { WorkspacePermissionMode } from './permissionModes';
 import type { UiSelectOption } from '../../components/ui';
 import type { LocalCliPeerPref } from '../models/modelPrefs';
 import type { AccountWalletView } from '../models/types';
@@ -29,7 +30,7 @@ export interface UseWorkspaceArenaParams {
   modelSourceOptions: UiSelectOption[];
   describeSelectionLabel: (sel: string) => string;
   activeHarness: string;
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   workspaceRoot: string;
   providers: CustomProviderOption[];
   cliPrefsMap: Record<string, LocalCliPeerPref>;

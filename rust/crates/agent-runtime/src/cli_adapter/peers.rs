@@ -19,6 +19,7 @@ fn default_stream_caps(resume: bool, plan_mode: bool, effort: bool) -> CliCapabi
     if plan_mode {
         permission_modes.push("plan".to_string());
     }
+    permission_modes.push("auto".to_string());
     permission_modes.push("acceptEdits".to_string());
     permission_modes.push("bypassPermissions".to_string());
     CliCapabilities {

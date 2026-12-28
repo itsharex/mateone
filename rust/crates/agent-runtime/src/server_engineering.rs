@@ -116,6 +116,10 @@ pub fn engineering_router() -> Router<RuntimeAppState> {
             post(resolve_cli_permission),
         )
         .route(
+            "/v1/permissions/evaluate-auto",
+            post(evaluate_auto_permission_route),
+        )
+        .route(
             "/v1/sessions/{id}/change-sets/summary",
             get(get_change_sets_summary),
         )
@@ -163,6 +167,13 @@ async fn list_pending_permissions(
 ) -> impl IntoResponse {
     let tid = q.turn_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
     Json(state.active_cli_turns.permission_gate.list_pending(tid))
+}
+
+async fn evaluate_auto_permission_route(
+    Json(req): Json<crate::auto_reviewer::AutoReviewInput>,
+) -> impl IntoResponse {
+    let decision = crate::auto_reviewer::evaluate_auto_permission(&req).await;
+    (StatusCode::OK, Json(decision))
 }
 
 async fn resolve_cli_permission(

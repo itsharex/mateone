@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import type { WorkspacePermissionMode } from './permissionModes';
 import {
   needsWorkspaceTrustPrompt,
   normalizeWorkspacePath,
@@ -13,8 +14,8 @@ export interface PendingTrustPayload {
 
 export function useWorkspaceTrustGate(params: {
   workspaceRoot: string;
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
-  onSetPermissionMode: (next: 'default' | 'plan' | 'acceptEdits') => void;
+  cliPermissionMode: WorkspacePermissionMode;
+  onSetPermissionMode: (next: WorkspacePermissionMode) => void;
   isCliTurnForSelection: (selection: string) => boolean;
   activeSelection: string;
   onDispatchTurn: (payload: PendingTrustPayload, trustBypass?: boolean) => void;

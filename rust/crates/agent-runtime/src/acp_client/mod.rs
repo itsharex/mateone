@@ -619,11 +619,41 @@ pub async fn run_acp_turn(
                                     .unwrap_or("Tool permission request")
                                     .to_string();
                                 let p_detail = extract_acp_content_preview(tool_call, false);
-                                let (risk, risk_reasons) =
+                                let (risk, mut risk_reasons) =
                                     assess_permission_risk(&p_kind, &p_title, &p_detail);
                                 let fp = build_permission_fingerprint(&p_kind, &p_title, &p_detail);
-                                let prompt_decision =
+                                let mut prompt_decision =
                                     should_prompt_interactively(perm, risk, interactive_perms);
+                                if prompt_decision == PromptDecision::AiReview {
+                                    let review = crate::auto_reviewer::evaluate_auto_permission(
+                                        &crate::auto_reviewer::AutoReviewInput {
+                                            kind: p_kind.clone(),
+                                            title: p_title.clone(),
+                                            detail: p_detail.clone(),
+                                            workspace_root: Some(req.cwd.clone()),
+                                            user_intent: Some(req.prompt.clone()),
+                                            harness: Some(profile.canonical_kind.to_string()),
+                                        },
+                                    )
+                                    .await;
+                                    match review.verdict {
+                                        crate::auto_reviewer::AutoReviewVerdict::Allow => {
+                                            prompt_decision = PromptDecision::AutoAllow;
+                                        }
+                                        crate::auto_reviewer::AutoReviewVerdict::Block => {
+                                            prompt_decision = PromptDecision::AutoReject;
+                                        }
+                                        crate::auto_reviewer::AutoReviewVerdict::Ask => {
+                                            if !review.reason.is_empty() {
+                                                risk_reasons.push(format!(
+                                                    "[AI Auto Review · {}] {}",
+                                                    review.source, review.reason
+                                                ));
+                                            }
+                                            prompt_decision = PromptDecision::PromptUser;
+                                        }
+                                    }
+                                }
 
                                 let chosen_option_id = match prompt_decision {
                                     PromptDecision::AutoReject => select_acp_option_for_decision(
@@ -636,7 +666,7 @@ pub async fn run_acp_turn(
                                         PermissionDecision::AllowOnce,
                                         None,
                                     ),
-                                    PromptDecision::PromptUser => {
+                                    PromptDecision::AiReview | PromptDecision::PromptUser => {
                                         if active_turns
                                             .permission_gate
                                             .is_session_granted(perm_scope, &p_kind, &fp)

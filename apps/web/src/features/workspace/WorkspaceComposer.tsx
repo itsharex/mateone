@@ -66,6 +66,12 @@ import { mergeDictationTranscript } from './useVoiceDictation';
 import { VoiceInputButton } from './VoiceInputButton';
 import { ComposerEffortControl, type ReasoningEffortLevel } from './ComposerEffortControl';
 import { ComposerModesPopover } from './ComposerModesPopover';
+import { ComposerPermissionPopover } from './ComposerPermissionPopover';
+import {
+  cycleWorkspacePermissionMode,
+  normalizeWorkspacePermissionMode,
+  type WorkspacePermissionMode,
+} from './permissionModes';
 import { UnifiedModelPickerPopover } from './UnifiedModelPickerPopover';
 import {
   assessModelSwitchWindow,
@@ -149,8 +155,8 @@ export interface WorkspaceComposerProps {
   onToggleDebateMode: () => void;
   judgeSelection: string;
   onJudgeSelectionChange: (val: string) => void;
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
-  onSetCliPermissionMode: (mode: 'default' | 'plan' | 'acceptEdits') => void;
+  cliPermissionMode: WorkspacePermissionMode;
+  onSetCliPermissionMode: (mode: WorkspacePermissionMode) => void;
   cliCredentialMode: 'native' | 'bridge';
   onSetCliCredentialMode: (mode: 'native' | 'bridge') => void;
   onSetCliPrefsMap: (next: Record<string, LocalCliPeerPref>) => void;
@@ -241,6 +247,7 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
   const dragDepthRef = useRef(0);
   const cwdBtnRef = useRef<HTMLButtonElement | null>(null);
   const suppressBareNewlineUntilRef = useRef(0);
+  const [permHighlightSignal, setPermHighlightSignal] = useState(0);
   const { recordPrompt, resetNavigation, navigateHistory } = useComposerPromptHistory();
   const [squadPreset, setSquadPreset] = useState<InlineSquadPresetId | null>(null);
   const handleSendWithHistory = () => {
@@ -491,12 +498,8 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
       : id === 'model-vs-cli'
         ? t('composer.pkPresetModelVsCli')
         : t('composer.pkPresetCliVsCli');
-  const permShort =
-    cliPermissionMode === 'acceptEdits'
-      ? t('composer.permAutoEditShort')
-      : cliPermissionMode === 'plan'
-        ? 'Plan'
-        : t('composer.permDefaultShort');
+  const normalizedPerm = normalizeWorkspacePermissionMode(cliPermissionMode);
+  const permShort = t(`permissionMode.${normalizedPerm}.label`);
   const credShort =
     cliCredentialMode === 'bridge' ? 'Bridge' : t('composer.credNativeShort');
 
@@ -709,6 +712,20 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
             }
           }}
           onKeyDown={(e) => {
+            if (
+              e.key === 'Tab' &&
+              e.shiftKey &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.nativeEvent.isComposing &&
+              trigger.kind === 'none'
+            ) {
+              e.preventDefault();
+              onSetCliPermissionMode(cycleWorkspacePermissionMode(cliPermissionMode));
+              setPermHighlightSignal((n) => n + 1);
+              return;
+            }
             if (trigger.kind !== 'none' && !e.nativeEvent.isComposing) {
               const activeLen =
                 trigger.kind === 'slash' ? slashItems.length : atItems.length;
@@ -1144,6 +1161,13 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
               />
             </div>
 
+            <ComposerPermissionPopover
+              mode={cliPermissionMode}
+              onChange={onSetCliPermissionMode}
+              disabled={streaming}
+              highlightSignal={permHighlightSignal}
+            />
+
             <ComposerModesPopover
               compareMode={compareMode}
               debateMode={debateMode}
@@ -1353,12 +1377,13 @@ export function WorkspaceComposer(props: WorkspaceComposerProps) {
               >
                 {(
                   [
-                    { id: 'default', label: t('composer.permDefault') },
-                    { id: 'plan', label: t('composer.permPlanOnly') },
-                    { id: 'acceptEdits', label: t('composer.permAutoEdit') },
+                    { id: 'default', label: t('permissionMode.default.label') },
+                    { id: 'auto', label: t('permissionMode.auto.label') },
+                    { id: 'bypassPermissions', label: t('permissionMode.bypassPermissions.label') },
+                    { id: 'plan', label: t('permissionMode.plan.label') },
                   ] as const
                 ).map((opt) => {
-                  const active = cliPermissionMode === opt.id;
+                  const active = normalizedPerm === opt.id;
                   return (
                     <button
                       key={opt.id}

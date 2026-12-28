@@ -38,6 +38,7 @@ import {
   runOpenAiChatWithLocalMcpTools,
   ToolsUnsupportedError,
 } from './mcpToolLoop';
+import type { WorkspacePermissionMode } from './permissionModes';
 import {
   buildPromptWithHistoryPure,
   runCustomProviderViaLocalBridgePure,
@@ -79,13 +80,13 @@ export interface ArenaSlotRunnerParams<TTool> {
   systemPrompt?: string;
   executionPromptOverride?: string;
   modelOverride?: string;
-  permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+  permissionOverride?: WorkspacePermissionMode;
   signal: AbortSignal;
   priorMessages: SessionMessage[];
   resolveRoute: (sel: string) => ResolvedRoute;
   cliPrefsMap: Record<string, LocalCliPeerPref>;
   resolveEffectiveCliCredentialMode: (cliKind: string) => 'native' | 'bridge';
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   workspaceRoot: string;
   activeHarness: string;
   providers: CustomProviderOption[];
@@ -482,7 +483,7 @@ export interface DualArenaSlotSpec {
   executionPromptOverride?: string;
   modelOverride?: string;
   reasoningEffort?: string | null;
-  permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+  permissionOverride?: WorkspacePermissionMode;
   companionName?: string;
   companionHarness?: string;
 }
@@ -500,7 +501,7 @@ export async function executeDualArenaDispatchPure<TTool>(params: {
   resolveRoute: (sel: string) => ResolvedRoute;
   cliPrefsMap: Record<string, LocalCliPeerPref>;
   resolveEffectiveCliCredentialMode: (cliKind: string) => 'native' | 'bridge';
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   workspaceRoot: string;
   providers: CustomProviderOption[];
   locale?: string;
@@ -661,7 +662,7 @@ export async function retryArenaSlotsPure<TTool>(params: {
   resolveRoute: (sel: string) => ResolvedRoute;
   cliPrefsMap: Record<string, LocalCliPeerPref>;
   resolveEffectiveCliCredentialMode: (cliKind: string) => 'native' | 'bridge';
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   workspaceRoot: string;
   activeHarness: string;
   providers: CustomProviderOption[];
@@ -718,7 +719,7 @@ export async function executeCliTurnAndPersist(params: {
   systemPrompt?: string;
   modelOverride?: string;
   reasoningEffort?: string | null;
-  permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+  permissionOverride?: WorkspacePermissionMode;
   companionMeta?: { name: string; harness: string };
   magpieBridge?: {
     baseUrl: string;
@@ -729,7 +730,7 @@ export async function executeCliTurnAndPersist(params: {
   priorMessages: SessionMessage[];
   skipUserPersistence: boolean;
   workspaceRoot: string;
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   effCredentialMode: 'native' | 'bridge';
   pref?: LocalCliPeerPref;
   signal: AbortSignal;

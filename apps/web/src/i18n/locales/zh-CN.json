@@ -4670,5 +4670,16 @@
   "gitStudio.reader.saveToFileEmpty": "请输入要保存的项目相对路径",
   "codeBlock.openInReader": "在阅读器中打开",
   "fileLink.openInCodeReader": "在代码阅读器中打开",
-  "eng.changeset.openWorkbench": "工作台"
+  "eng.changeset.openWorkbench": "工作台",
+  "permissionMode.default.label": "默认权限",
+  "permissionMode.default.desc": "操作按需由你审批。",
+  "permissionMode.auto.label": "自动审批",
+  "permissionMode.auto.desc": "操作由 AI 模型审批，可能需要额外等待；必要时由你确认。",
+  "permissionMode.bypassPermissions.label": "完全访问",
+  "permissionMode.bypassPermissions.desc": "常规操作直接允许，可访问工作区外文件和联网执行命令。",
+  "permissionMode.plan.label": "仅规划",
+  "permissionMode.plan.desc": "仅分析与制定方案，不修改文件或执行写入命令。",
+  "permissionMode.acceptEdits.label": "自动审批",
+  "permissionMode.acceptEdits.desc": "操作由 AI 模型审批，可能需要额外等待；必要时由你确认。",
+  "permissionMode.cycleHint": "Shift+Tab 快速切换权限模式"
 }

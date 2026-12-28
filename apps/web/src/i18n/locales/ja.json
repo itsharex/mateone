@@ -4670,5 +4670,16 @@
   "gitStudio.reader.saveToFileEmpty": "Enter a relative file path to save",
   "codeBlock.openInReader": "Open in Reader",
   "fileLink.openInCodeReader": "Open in Code Reader",
-  "eng.changeset.openWorkbench": "Workbench"
+  "eng.changeset.openWorkbench": "Workbench",
+  "permissionMode.default.label": "Default permissions",
+  "permissionMode.default.desc": "Ask for approval as needed.",
+  "permissionMode.auto.label": "Auto approve",
+  "permissionMode.auto.desc": "Actions are reviewed by an AI model and may take extra time; asks you when needed.",
+  "permissionMode.bypassPermissions.label": "Full access",
+  "permissionMode.bypassPermissions.desc": "Routine actions are allowed automatically, including outside workspace and network commands.",
+  "permissionMode.plan.label": "Plan only",
+  "permissionMode.plan.desc": "Read-only analysis and planning without modifying files or running write commands.",
+  "permissionMode.acceptEdits.label": "Auto approve",
+  "permissionMode.acceptEdits.desc": "Actions are reviewed by an AI model and may take extra time; asks you when needed.",
+  "permissionMode.cycleHint": "Press Shift+Tab to cycle permission modes"
 }

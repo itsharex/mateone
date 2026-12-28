@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { WorkspacePermissionMode } from './permissionModes';
 import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/enterpriseEventStream';
 import { apiRequest } from '../../lib/api';
 import { copyTextToClipboard } from '../../lib/clipboard';
@@ -186,7 +187,7 @@ export function WorkspaceIdeView({
   const [modelSelection, setModelSelection] = useState(() =>
     readModelSelectionStorage(initialSessionId),
   );
-  const [cliPermissionMode, setCliPermissionMode] = useState<'default' | 'plan' | 'acceptEdits'>(
+  const [cliPermissionMode, setCliPermissionMode] = useState<WorkspacePermissionMode>(
     () => readSavedPermissionMode(),
   );
   const [cliCredentialMode, setCliCredentialMode] = useState<'native' | 'bridge'>('native');
@@ -741,7 +742,7 @@ export function WorkspaceIdeView({
       quoteOverride?: string | null;
       selectionOverride?: string;
       failoverAttempted?: boolean;
-      sessionIdOverride?: string | null; permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+      sessionIdOverride?: string | null; permissionOverride?: WorkspacePermissionMode;
       credentialModeOverride?: 'native' | 'bridge'; trustBypass?: boolean;
     },
   ) => {

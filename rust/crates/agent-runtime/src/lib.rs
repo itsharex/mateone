@@ -2,6 +2,7 @@ pub mod acp_client;
 pub mod android_use;
 pub mod apps_store;
 pub mod audit_trace;
+pub mod auto_reviewer;
 pub mod browser_ext;
 pub mod browser_ext_types;
 pub mod browser_isolated;

@@ -532,6 +532,10 @@ pub fn build_cli_command_spec_with_images(
                     args.push("--permission-mode".to_string());
                     args.push("plan".to_string());
                 }
+                "auto" => {
+                    args.push("--permission-mode".to_string());
+                    args.push("auto".to_string());
+                }
                 "acceptEdits" => {
                     args.push("--permission-mode".to_string());
                     args.push("acceptEdits".to_string());
@@ -596,7 +600,7 @@ pub fn build_cli_command_spec_with_images(
                         args.push("--sandbox".to_string());
                         args.push("read-only".to_string());
                     }
-                    "acceptEdits" => {
+                    "auto" | "acceptEdits" => {
                         args.push("--sandbox".to_string());
                         args.push("workspace-write".to_string());
                     }

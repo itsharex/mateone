@@ -1,4 +1,5 @@
 import { translate } from '../../i18n';
+import type { WorkspacePermissionMode } from './permissionModes';
 import { apiRequest } from '../../lib/api';
 import { getConnectionConfig } from '../../lib/connection';
 import { streamLocalCliTurn, streamLocalModelChat } from '../../lib/localRuntime';
@@ -50,7 +51,7 @@ export interface DebateEnvParams {
   resolveRoute: (sel: string) => ResolvedRoute;
   cliPrefsMap: Record<string, LocalCliPeerPref>;
   resolveEffectiveCliCredentialMode: (cliKind: string) => 'native' | 'bridge';
-  cliPermissionMode: 'default' | 'plan' | 'acceptEdits';
+  cliPermissionMode: WorkspacePermissionMode;
   workspaceRoot: string;
   activeHarness: string;
   providers: CustomProviderOption[];
@@ -126,7 +127,7 @@ export async function streamAnyRouteTurnPure(
     systemPrompt: string;
     userPrompt: string;
     modelOverride?: string;
-    permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+    permissionOverride?: WorkspacePermissionMode;
     signal: AbortSignal;
     onThinking?: (delta: string) => void;
     onDelta?: (delta: string) => void;

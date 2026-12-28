@@ -113,6 +113,7 @@ pub(crate) fn resolve_acp_mode_action(
 ) -> Option<ResolvedModeAction> {
     let preferred_candidates: &[&str] = match perm_mode {
         "plan" => &["plan"],
+        "auto" => &["auto", "autoEdit", "auto_edit"],
         "acceptEdits" => &["autoEdit", "auto_edit", "auto"],
         "bypassPermissions" => &["yolo", "auto"],
         _ => return None,

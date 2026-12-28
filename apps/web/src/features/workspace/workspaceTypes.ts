@@ -356,17 +356,27 @@ export function writeSavedHarness(harness: string): void {
   }
 }
 
-export function readSavedPermissionMode(): 'default' | 'plan' | 'acceptEdits' {
+import type { WorkspacePermissionMode } from './permissionModes';
+
+export function readSavedPermissionMode(): WorkspacePermissionMode {
   try {
     const raw = localStorage.getItem(PERMISSION_PREF_KEY);
-    if (raw === 'plan' || raw === 'acceptEdits' || raw === 'default') return raw;
+    if (
+      raw === 'default' ||
+      raw === 'auto' ||
+      raw === 'bypassPermissions' ||
+      raw === 'plan' ||
+      raw === 'acceptEdits'
+    ) {
+      return raw === 'acceptEdits' ? 'auto' : raw;
+    }
     return 'default';
   } catch {
     return 'default';
   }
 }
 
-export function writeSavedPermissionMode(mode: 'default' | 'plan' | 'acceptEdits'): void {
+export function writeSavedPermissionMode(mode: WorkspacePermissionMode): void {
   try {
     localStorage.setItem(PERMISSION_PREF_KEY, mode);
   } catch {
@@ -393,7 +403,7 @@ export interface ArenaSlotState<TTool = LiveToolItem> {
   systemPrompt?: string;
   executionPromptOverride?: string;
   modelOverride?: string;
-  permissionOverride?: 'default' | 'plan' | 'acceptEdits';
+  permissionOverride?: WorkspacePermissionMode;
   companionName?: string;
   companionHarness?: string;
 }

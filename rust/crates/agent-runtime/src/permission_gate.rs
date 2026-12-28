@@ -74,6 +74,7 @@ pub struct PermissionResolution {
 pub enum PromptDecision {
     AutoAllow,
     AutoReject,
+    AiReview,
     PromptUser,
 }
 
@@ -127,6 +128,11 @@ pub fn assess_permission_risk(
         ("secrets", "References secrets configuration"),
         ("npm publish", "Publishes package to registry (npm publish)"),
         ("cargo publish", "Publishes crate to registry (cargo publish)"),
+        ("curl -d", "Sends data over network (curl -d)"),
+        ("curl --data", "Sends data over network (curl --data)"),
+        ("scp ", "Copies files to remote host (scp)"),
+        ("rsync ", "Syncs files to remote host (rsync)"),
+        ("nc ", "Opens raw network socket (nc)"),
     ];
     for (needle, reason) in high_rules {
         if combined.contains(needle) {
@@ -151,15 +157,44 @@ pub fn assess_permission_risk(
         || title_lower.contains("write")
         || title_lower.contains("edit");
 
-    let is_read_only = (kind_lower.contains("read")
-        || kind_lower.contains("search")
-        || kind_lower.contains("list")
-        || kind_lower.contains("grep")
-        || kind_lower.contains("glob"))
-        && !is_write_or_exec;
+    let detail_lower = detail.trim().to_ascii_lowercase();
+    let has_shell_mutation_tokens = detail_lower.contains('>')
+        || detail_lower.contains('|')
+        || detail_lower.contains(';')
+        || detail_lower.contains("&&")
+        || detail_lower.contains("||")
+        || detail_lower.contains("$(");
+    let safe_read_cmd = !has_shell_mutation_tokens
+        && [
+            "git status",
+            "git diff",
+            "git log",
+            "git show",
+            "git branch",
+            "ls",
+            "pwd",
+            "cat ",
+            "head ",
+            "tail ",
+            "rg ",
+            "find ",
+            "grep ",
+        ]
+        .iter()
+        .any(|p| detail_lower == *p || detail_lower.starts_with(p));
+
+    let is_read_only = safe_read_cmd
+        || ((kind_lower.contains("read")
+            || kind_lower.contains("search")
+            || kind_lower.contains("list")
+            || kind_lower.contains("grep")
+            || kind_lower.contains("glob"))
+            && !is_write_or_exec);
 
     if level == PermissionRiskLevel::Low {
-        if is_write_or_exec {
+        if safe_read_cmd {
+            // Keep Low risk for read-only inspection commands.
+        } else if is_write_or_exec {
             level = PermissionRiskLevel::Medium;
             reasons.push("Mutates workspace files or executes shell command".to_string());
         } else if !is_read_only && !combined.trim().is_empty() {
@@ -190,6 +225,11 @@ pub fn should_prompt_interactively(
             _ => PromptDecision::AutoReject,
         },
         "bypassPermissions" => PromptDecision::AutoAllow,
+        "auto" => match risk {
+            PermissionRiskLevel::Low => PromptDecision::AutoAllow,
+            PermissionRiskLevel::Medium | PermissionRiskLevel::High => PromptDecision::AiReview,
+            PermissionRiskLevel::Critical => PromptDecision::PromptUser,
+        },
         "acceptEdits" => match risk {
             PermissionRiskLevel::Low | PermissionRiskLevel::Medium => PromptDecision::AutoAllow,
             PermissionRiskLevel::High | PermissionRiskLevel::Critical => PromptDecision::PromptUser,
@@ -355,6 +395,22 @@ mod tests {
         assert_eq!(
             should_prompt_interactively("bypassPermissions", PermissionRiskLevel::Critical, true),
             PromptDecision::AutoAllow
+        );
+        assert_eq!(
+            should_prompt_interactively("auto", PermissionRiskLevel::Low, true),
+            PromptDecision::AutoAllow
+        );
+        assert_eq!(
+            should_prompt_interactively("auto", PermissionRiskLevel::Medium, true),
+            PromptDecision::AiReview
+        );
+        assert_eq!(
+            should_prompt_interactively("auto", PermissionRiskLevel::High, true),
+            PromptDecision::AiReview
+        );
+        assert_eq!(
+            should_prompt_interactively("auto", PermissionRiskLevel::Critical, true),
+            PromptDecision::PromptUser
         );
         assert_eq!(
             should_prompt_interactively("plan", PermissionRiskLevel::Medium, true),
