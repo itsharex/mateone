@@ -28,6 +28,7 @@ export interface LocalAutomationToolBundle {
   browserEnabled: boolean;
   computerEnabled: boolean;
   androidEnabled: boolean;
+  artifactsEnabled?: boolean;
 }
 
 export interface ToolLoopCallEvent {
@@ -126,6 +127,7 @@ function buildSystemAddendum(
   browserOn: boolean,
   computerOn: boolean,
   androidOn: boolean,
+  artifactsOn: boolean,
 ): string {
   const lines: string[] = [
     'You have live local execution tools attached to this conversation. Never say you cannot open browsers or apps when a relevant tool is available; call the tool directly and report the real result.',
@@ -143,6 +145,11 @@ function buildSystemAddendum(
   if (androidOn) {
     lines.push(
       '- Android automation: use `android_list_devices`, `android_get_state`, `android_tap`, `android_swipe`, or `android_type_text`.',
+    );
+  }
+  if (artifactsOn) {
+    lines.push(
+      '- Artifacts & 3D Studio: when the user asks for an interactive web page, report, chart, dashboard, slides, or 3D/Blender scene, call `artifact_publish` or `artifact_blender_compile` directly instead of dumping raw HTML into chat.',
     );
   }
   return lines.join('\n');
@@ -163,10 +170,6 @@ export async function fetchActiveLocalAutomationTools(
   const computerEnabled = Boolean(computerSt?.enabled && !computerSt?.paused);
   const androidEnabled = Boolean(androidSt?.enabled);
 
-  if (!browserEnabled && !computerEnabled && !androidEnabled) {
-    return null;
-  }
-
   try {
     const res = await fetchWithTimeout(
       `${cfg.localMcpUrl}/mcp`,
@@ -184,14 +187,18 @@ export async function fetchActiveLocalAutomationTools(
     if (!Array.isArray(rawTools) || rawTools.length === 0) return null;
 
     const tools: OpenAiToolDef[] = [];
+    let artifactsEnabled = false;
     for (const t of rawTools) {
       const name = typeof t.name === 'string' ? t.name.trim() : '';
       if (!name) continue;
+      const isArtifact = name.startsWith('artifact_');
       const include =
+        isArtifact ||
         (browserEnabled && name.startsWith('browser_') && name !== 'browser_open_tab') ||
         (computerEnabled && name.startsWith('computer_')) ||
         (androidEnabled && name.startsWith('android_'));
       if (!include) continue;
+      if (isArtifact) artifactsEnabled = true;
       tools.push({
         type: 'function',
         function: {
@@ -207,10 +214,16 @@ export async function fetchActiveLocalAutomationTools(
     if (tools.length === 0) return null;
     return {
       tools,
-      systemAddendum: buildSystemAddendum(browserEnabled, computerEnabled, androidEnabled),
+      systemAddendum: buildSystemAddendum(
+        browserEnabled,
+        computerEnabled,
+        androidEnabled,
+        artifactsEnabled,
+      ),
       browserEnabled,
       computerEnabled,
       androidEnabled,
+      artifactsEnabled,
     };
   } catch {
     return null;
@@ -301,9 +314,20 @@ export async function callLocalMcpTool(
     } else if (!rawText) {
       rawText = JSON.stringify(json.result ?? {});
     }
+    const isError = Boolean(json.result?.isError);
+    if (
+      !isError &&
+      typeof window !== 'undefined' &&
+      (name === 'artifact_publish' ||
+        name === 'artifact_blender_compile' ||
+        name === 'artifact_delete' ||
+        name === 'artifact_share')
+    ) {
+      window.dispatchEvent(new CustomEvent('mateone:artifacts-updated'));
+    }
     return {
       text: sanitizeMcpToolOutput(rawText),
-      isError: Boolean(json.result?.isError),
+      isError,
     };
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;

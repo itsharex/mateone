@@ -3,6 +3,7 @@ export const NAV_SECTIONS = [
   'chat',
   'apps',
   'projects',
+  'artifacts',
   'bots',
   'models',
   'devices',

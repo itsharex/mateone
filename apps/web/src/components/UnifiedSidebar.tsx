@@ -49,6 +49,7 @@ import {
   GitPullRequest,
   Inbox,
   Laptop,
+  Layers,
   LayoutGrid,
   LayoutList,
   Link2,
@@ -607,6 +608,7 @@ export function UnifiedSidebar({
     () => ({
       apps: LayoutGrid,
       projects: FolderKanban,
+      artifacts: Layers,
       scheduler: Timer,
       skills: Plug,
       inbox: Inbox,
@@ -623,6 +625,7 @@ export function UnifiedSidebar({
     () => ({
       apps: t('nav.apps'),
       projects: t('nav.projects'),
+      artifacts: t('nav.artifacts'),
       scheduler: t('nav.automations'),
       skills: t('nav.plugins'),
       inbox: t('nav.inbox'),

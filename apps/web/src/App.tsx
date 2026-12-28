@@ -38,6 +38,9 @@ const AdminConsoleView = lazy(() =>
 const AppsView = lazy(() =>
   import('./features/apps/AppsView').then((m) => ({ default: m.AppsView })),
 );
+const ArtifactsView = lazy(() =>
+  import('./features/artifacts/ArtifactsView').then((m) => ({ default: m.ArtifactsView })),
+);
 const ProjectsView = lazy(() =>
   import('./features/projects/ProjectsView').then((m) => ({ default: m.ProjectsView })),
 );
@@ -431,6 +434,19 @@ function WorkspaceRoot() {
               window.dispatchEvent(new CustomEvent('mateone:attach-context', { detail: { appIds } }));
             }, 60);
           }
+        }}
+      />
+    ) : section === 'artifacts' ? (
+      <ArtifactsView
+        initialArtifactId={
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('id')
+            : null
+        }
+        onLaunchInChat={(prompt) => {
+          setPrefillDraft({ text: prompt, nonce: Date.now() });
+          setNewChatNonce((n) => n + 1);
+          navigateSection('chat', null);
         }}
       />
     ) : section === 'models' ? (

@@ -8,11 +8,13 @@ import {
   FileText,
   FolderCheck,
   Globe,
+  Layers,
   Printer,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { HtmlPreviewLightboxModal } from '../../components/MarkdownHtmlPreviewBlock';
+import { publishArtifact } from '../artifacts/artifactsApi';
 import { saveProjectDeliverable } from '../projects/projectsApi';
 import { extractProjectWorktreeInfo, findProjectByRootPath } from '../projects/projectsStore';
 import { getStoredWorkspaceRoot } from './workspaceTypes';
@@ -31,6 +33,7 @@ export function DeliverableArtifactCard({ content }: { content: string }) {
   const { t } = useI18n();
   const [previewItem, setPreviewItem] = useState<HtmlDeliverable | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [savedArtifactMap, setSavedArtifactMap] = useState<Record<string, string>>({});
   const [archivedMap, setArchivedMap] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
   const currentRoot = getStoredWorkspaceRoot();
   const activeProject = useMemo(
@@ -148,6 +151,43 @@ export function DeliverableArtifactCard({ content }: { content: string }) {
                   >
                     <Download className="h-3 w-3" />
                     <span>{t('deliverable.downloadHtml')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="deliverable-save-artifact-btn"
+                    onClick={async () => {
+                      const existing = savedArtifactMap[item.id];
+                      if (existing) {
+                        window.history.pushState(null, '', `/artifacts?id=${encodeURIComponent(existing)}`);
+                        window.dispatchEvent(new PopStateEvent('popstate'));
+                        return;
+                      }
+                      try {
+                        const res = await publishArtifact({
+                          html: wrapHtmlForSandboxPreview(item.code),
+                          title: item.title,
+                          kind: 'web',
+                          agent: 'chat-deliverable',
+                          label: 'Saved from Chat',
+                        });
+                        setSavedArtifactMap((prev) => ({ ...prev, [item.id]: res.meta.id }));
+                      } catch {
+                        // silent fallback if local runtime unavailable
+                      }
+                    }}
+                    className="mo-hover inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: savedArtifactMap[item.id] ? 'rgba(56,189,248,0.14)' : 'var(--mo-bg-canvas)',
+                      borderColor: savedArtifactMap[item.id] ? 'rgba(56,189,248,0.4)' : 'var(--mo-border-default)',
+                      color: savedArtifactMap[item.id] ? '#38bdf8' : 'var(--mo-fg-primary)',
+                    }}
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span>
+                      {savedArtifactMap[item.id]
+                        ? t('artifacts.openInStudio')
+                        : t('artifacts.saveToHub')}
+                    </span>
                   </button>
                   {activeProject && (
                     <button
