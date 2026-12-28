@@ -1,22 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  Download,
-  FolderOpen,
-  Globe,
-  PauseCircle,
-  Puzzle,
-  RefreshCw,
-  Trash2,
-} from 'lucide-react';
+import { Globe, RefreshCw } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { getConnectionConfig } from '../../lib/connection';
 import { UiButton, UiSegmentedControl } from '../../components/ui';
 import { BrowserIsolatedCard } from './BrowserIsolatedCard';
+import { BrowserExtensionPanel } from './BrowserExtensionPanel';
 import { BrowserClipsPanel } from './BrowserClipsPanel';
 import { BrowserPolicyPanel } from './BrowserPolicyPanel';
 
@@ -120,11 +108,11 @@ export function SettingsBrowserAutomationSection() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(true);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [interactBlockDraft, setInteractBlockDraft] = useState('');
   const [readBlockDraft, setReadBlockDraft] = useState('');
   const [testedTabs, setTestedTabs] = useState<TestedTabPreview[] | null>(null);
+  const [isoScreenshot, setIsoScreenshot] = useState<string | null>(null);
   const [clips, setClips] = useState<BrowserClipItemDto[]>([]);
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
 
@@ -302,15 +290,19 @@ export function SettingsBrowserAutomationSection() {
   }, [interactBlockDraft, patchConfig, readBlockDraft, status]);
 
   const handleIsolatedAction = useCallback(
-    async (action: 'start' | 'stop') => {
+    async (action: 'start' | 'stop', headless = false) => {
       setBusy(true);
       setError(null);
       setNotice(null);
+      if (action === 'stop') {
+        setTestedTabs(null);
+        setIsoScreenshot(null);
+      }
       try {
         const resp = await fetch(buildBrowserExtApiUrl(`/api/local/browser-ext/isolated/${action}`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: action === 'start' ? JSON.stringify({ headless: false }) : undefined,
+          body: action === 'start' ? JSON.stringify({ headless }) : undefined,
         });
         const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; message?: string };
         if (!resp.ok || !data.ok) throw new Error(data.message || `HTTP ${resp.status}`);
@@ -324,6 +316,49 @@ export function SettingsBrowserAutomationSection() {
     [loadStatus],
   );
 
+  const handleIsolatedQuickOpen = useCallback(
+    async (url: string) => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const resp = await fetch(buildBrowserExtApiUrl('/api/local/browser-ext/actions'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'open', backend: 'isolated', payload: { url } }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; url?: string; message?: string };
+        if (!resp.ok || !data.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+        setNotice(t('settings.browserAutomation.quickOpened', { url: data.url || url }));
+        await loadStatus(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadStatus, t],
+  );
+
+  const handleIsolatedScreenshot = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const resp = await fetch(buildBrowserExtApiUrl('/api/local/browser-ext/actions'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'screenshot', backend: 'isolated', payload: {} }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; dataUrl?: string; message?: string };
+      if (!resp.ok || !data.ok || !data.dataUrl) throw new Error(data.message || `HTTP ${resp.status}`);
+      setIsoScreenshot(data.dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const target = status?.target ?? 'isolated';
   const enabled = status?.enabled ?? true;
   const connectedCount = status?.connectedCount ?? 0;
@@ -334,19 +369,53 @@ export function SettingsBrowserAutomationSection() {
         ? 'settings.browserAutomation.targetMyBrowserDesc'
         : 'settings.browserAutomation.targetIsolatedDesc';
 
+  const headerPill = !enabled
+    ? { label: t('settings.browserAutomation.statusOff'), ok: false, warn: false }
+    : target === 'isolated' && status?.isolated?.running
+      ? { label: t('settings.browserAutomation.statusIsoActive'), ok: true, warn: false }
+      : target === 'my_browser' && connectedCount > 0
+        ? { label: t('settings.browserAutomation.statusExtActive'), ok: true, warn: false }
+        : target === 'my_browser'
+          ? { label: t('settings.browserAutomation.statusAwaitingPair'), ok: false, warn: true }
+          : { label: t('settings.browserAutomation.statusReady'), ok: true, warn: false };
+
   return (
     <section
       className="space-y-4 rounded-2xl border p-5"
       style={{ backgroundColor: 'var(--mo-composer-bg)', borderColor: 'var(--mo-composer-border)' }}
     >
-      <div className="space-y-0.5">
-        <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-          <Globe className="h-4 w-4" style={{ color: 'var(--mo-accent-primary)' }} />
-          <span>{t('settings.browserAutomation.title')}</span>
-        </h3>
-        <p className="text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
-          {t('settings.browserAutomation.subtitle')}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-0.5">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+            <Globe className="h-4 w-4" style={{ color: 'var(--mo-accent-primary)' }} />
+            <span>{t('settings.browserAutomation.title')}</span>
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+              style={{
+                backgroundColor: headerPill.ok
+                  ? 'rgba(16,185,129,0.12)'
+                  : headerPill.warn
+                    ? 'rgba(245,158,11,0.14)'
+                    : 'rgba(107,114,128,0.14)',
+                color: headerPill.ok ? '#059669' : headerPill.warn ? '#d97706' : 'var(--mo-fg-muted)',
+              }}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  headerPill.ok ? 'bg-emerald-500' : headerPill.warn ? 'bg-amber-500' : 'bg-zinc-400'
+                }`}
+              />
+              {headerPill.label}
+            </span>
+          </h3>
+          <p className="text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
+            {t('settings.browserAutomation.subtitle')}
+          </p>
+        </div>
+        <UiButton variant="secondary" size="sm" disabled={busy || loading} onClick={() => { void loadStatus(false); void loadClips(); }}>
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>{t('settings.browserAutomation.refreshBtn')}</span>
+        </UiButton>
       </div>
 
       {error && (
@@ -387,7 +456,10 @@ export function SettingsBrowserAutomationSection() {
           </div>
           <UiSegmentedControl
             value={target}
-            onChange={(next) => void patchConfig({ target: next as BrowserAutomationTarget })}
+            onChange={(next) => {
+              setTestedTabs(null);
+              void patchConfig({ target: next as BrowserAutomationTarget });
+            }}
             options={[
               { id: 'sidebar', label: t('settings.browserAutomation.targetSidebar') },
               { id: 'isolated', label: t('settings.browserAutomation.targetIsolated') },
@@ -401,8 +473,13 @@ export function SettingsBrowserAutomationSection() {
             isolated={status?.isolated}
             busy={busy}
             testedTabs={testedTabs}
-            onAction={(a) => void handleIsolatedAction(a)}
+            screenshotDataUrl={isoScreenshot}
+            onAction={(a, hl) => void handleIsolatedAction(a, hl)}
             onTestReadTabs={() => void handleTestReadTabs()}
+            onDismissTabs={() => setTestedTabs(null)}
+            onQuickOpen={(u) => void handleIsolatedQuickOpen(u)}
+            onCaptureScreenshot={() => void handleIsolatedScreenshot()}
+            onDismissScreenshot={() => setIsoScreenshot(null)}
           />
         )}
 
@@ -413,140 +490,18 @@ export function SettingsBrowserAutomationSection() {
         )}
 
         {target === 'my_browser' && (
-          <div className="space-y-3 p-4" style={{ borderColor: 'var(--mo-border-default)' }}>
-            {connectedCount === 0 ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 basis-[260px] items-start gap-2.5">
-                    <Puzzle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--mo-fg-muted)' }} />
-                    <div className="space-y-0.5">
-                      <div className="text-xs font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.browserAutomation.installTitle')}</div>
-                      <p className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>{t('settings.browserAutomation.installDesc')}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <UiButton variant="secondary" size="sm" disabled={!status?.extensionDirExists} onClick={() => void handleOpenExtensionDir()}>
-                      <FolderOpen className="h-3.5 w-3.5" />
-                      <span>{t('settings.browserAutomation.openDirBtn')}</span>
-                    </UiButton>
-                    <a
-                      href={buildBrowserExtApiUrl('/api/local/browser-ext/download.zip')}
-                      download="mateone-chrome-extension.zip"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
-                      style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)', backgroundColor: 'var(--mo-bg-elevated)' }}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>{t('settings.browserAutomation.downloadZipBtn')}</span>
-                    </a>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}>
-                  <div className="space-y-0.5">
-                    <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>{t('settings.browserAutomation.pairCodeLabel')}</div>
-                    <div className="font-mono text-lg font-semibold tracking-[0.22em]" style={{ color: 'var(--mo-fg-primary)' }}>{status?.pairCode?.code ?? '------'}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <UiButton variant="secondary" size="sm" onClick={() => void copyPairCode()}>
-                      {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedCode ? t('settings.browserAutomation.copied') : t('settings.browserAutomation.copyCodeBtn')}</span>
-                    </UiButton>
-                    <UiButton variant="secondary" size="sm" disabled={busy} onClick={() => void rotatePairCode()}>
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>{t('settings.browserAutomation.refreshCodeBtn')}</span>
-                    </UiButton>
-                  </div>
-                </div>
-
-                <button type="button" onClick={() => setGuideOpen((v) => !v)} className="flex cursor-pointer items-center gap-1 text-[11px] font-medium" style={{ color: 'var(--mo-fg-secondary)' }}>
-                  {guideOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                  <span>{t('settings.browserAutomation.guideToggle')}</span>
-                </button>
-                {guideOpen && (
-                  <ol className="list-decimal space-y-1 pl-5 text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                    <li>{t('settings.browserAutomation.guideStep1')}</li>
-                    <li>{t('settings.browserAutomation.guideStep2')}</li>
-                    <li>{t('settings.browserAutomation.guideStep3')}</li>
-                  </ol>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-600">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{t('settings.browserAutomation.connectedBadge', { count: connectedCount })}</span>
-                  </div>
-                  <UiButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleTestReadTabs()}>
-                    <Globe className="h-3.5 w-3.5" />
-                    <span>{t('settings.browserAutomation.testTabsBtn')}</span>
-                  </UiButton>
-                </div>
-
-                <div className="space-y-2">
-                  {(status?.clients ?? []).map((client) => (
-                    <div key={client.clientId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}>
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-2 font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
-                          <span>{client.profileLabel}</span>
-                          <span className="rounded-full px-2 py-0.5 text-[10px] uppercase" style={{ backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-muted)' }}>
-                            {client.browser} v{client.version || '0.3.1'}
-                          </span>
-                          {client.paused && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-600">
-                              <PauseCircle className="h-3 w-3" />
-                              {t('settings.browserAutomation.pausedLabel')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                          {t('settings.browserAutomation.clientMeta', {
-                            status: client.connected ? t('settings.browserAutomation.online') : t('settings.browserAutomation.offline'),
-                            tabs: client.agentTabCount,
-                          })}
-                          {client.connected && client.lastHeartbeatAgeMs != null && (
-                            <span className="ml-2 font-mono text-[10px] opacity-80">· {formatHeartbeatAge(client.lastHeartbeatAgeMs)}</span>
-                          )}
-                        </div>
-                      </div>
-                      <UiButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleRevokeClient(client.clientId)}>
-                        <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                        <span>{t('settings.browserAutomation.revokeBtn')}</span>
-                      </UiButton>
-                    </div>
-                  ))}
-                </div>
-
-                {testedTabs && (
-                  <div className="space-y-1.5 rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-elevated)' }}>
-                    <div className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.browserAutomation.testedTabsHeader', { count: testedTabs.length })}</div>
-                    <ul className="max-h-40 space-y-1 overflow-auto text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                      {testedTabs.slice(0, 10).map((tab) => (
-                        <li key={String(tab.id)} className="truncate">
-                          <span className="font-mono text-[10px] opacity-70">[{tab.owner || 'user'}]</span> {tab.title || tab.url}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {[
-                'settings.browserAutomation.capNoDebugger',
-                'settings.browserAutomation.capBackgroundWin',
-                'settings.browserAutomation.capSnapshot',
-                'settings.browserAutomation.capWaits',
-                'settings.browserAutomation.capUpload',
-                'settings.browserAutomation.capObservability',
-              ].map((key) => (
-                <span key={key} className="rounded-full border px-2 py-0.5 text-[10px]" style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)', backgroundColor: 'var(--mo-bg-elevated)' }}>
-                  {t(key)}
-                </span>
-              ))}
-            </div>
-          </div>
+          <BrowserExtensionPanel
+            status={status}
+            busy={busy}
+            copiedCode={copiedCode}
+            testedTabs={testedTabs}
+            onCopyCode={() => void copyPairCode()}
+            onRotateCode={() => void rotatePairCode()}
+            onOpenDir={() => void handleOpenExtensionDir()}
+            onTestReadTabs={() => void handleTestReadTabs()}
+            onDismissTabs={() => setTestedTabs(null)}
+            onRevokeClient={(id) => void handleRevokeClient(id)}
+          />
         )}
       </div>
 

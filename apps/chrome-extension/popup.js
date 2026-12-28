@@ -81,6 +81,7 @@ function renderState(s) {
     el('pair-panel').classList.remove('hidden');
     el('connected-panel').classList.add('hidden');
     if (s.runtimeUrl) el('runtime-url').value = s.runtimeUrl;
+    setTimeout(() => el('pair-code')?.focus(), 50);
   } else {
     el('pair-panel').classList.add('hidden');
     el('connected-panel').classList.remove('hidden');
@@ -106,6 +107,18 @@ async function send(msg) {
 }
 
 applyI18n();
+
+const pairCodeInput = el('pair-code');
+pairCodeInput.addEventListener('input', () => {
+  const digits = pairCodeInput.value.replace(/\D+/g, '').slice(0, 6);
+  if (pairCodeInput.value !== digits) pairCodeInput.value = digits;
+});
+pairCodeInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    el('pair-btn').click();
+  }
+});
 
 el('pair-btn').addEventListener('click', async () => {
   const btn = el('pair-btn');

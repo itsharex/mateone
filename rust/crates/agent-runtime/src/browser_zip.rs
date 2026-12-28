@@ -26,10 +26,18 @@ pub fn resolve_chrome_extension_dir() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             candidates.push(exe_dir.join("chrome-extension"));
+            candidates.push(exe_dir.join("resources").join("chrome-extension"));
             if let Some(contents) = exe_dir.parent() {
                 candidates.push(contents.join("Resources").join("chrome-extension"));
+                candidates.push(contents.join("lib").join("mateone").join("chrome-extension"));
+                candidates.push(contents.join("lib").join("MateOne").join("chrome-extension"));
+                candidates.push(contents.join("share").join("mateone").join("chrome-extension"));
             }
         }
+    }
+    if cfg!(target_os = "linux") {
+        candidates.push(PathBuf::from("/usr/lib/mateone/chrome-extension"));
+        candidates.push(PathBuf::from("/usr/lib/MateOne/chrome-extension"));
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         let h = PathBuf::from(home);

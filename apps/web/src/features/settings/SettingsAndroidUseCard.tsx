@@ -1,7 +1,8 @@
-import { RefreshCw, Smartphone } from 'lucide-react';
+import { useState } from 'react';
+import { Camera, RefreshCw, Smartphone, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { UiButton, UiInput } from '../../components/ui';
-import type { AndroidUseStatusDto } from './SettingsComputerUseSection';
+import { buildAutomationApiUrl, type AndroidUseStatusDto } from './SettingsComputerUseSection';
 
 interface SettingsAndroidUseCardProps {
   status: AndroidUseStatusDto | null;
@@ -11,6 +12,13 @@ interface SettingsAndroidUseCardProps {
   onAdbDraftChange: (next: string) => void;
   onPatch: (patch: Partial<{ enabled: boolean; adbPath: string; defaultSerial: string }>) => void;
   onRefresh: () => void;
+}
+
+interface AndroidCapturePreview {
+  serial: string;
+  bytes: number;
+  uiNodes: number;
+  dataBase64?: string | null;
 }
 
 function defaultAdbPlaceholder(platform?: string): string {
@@ -30,6 +38,43 @@ export function SettingsAndroidUseCard({
   onRefresh,
 }: SettingsAndroidUseCardProps) {
   const { t } = useI18n();
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AndroidCapturePreview | null>(null);
+
+  const onlineDevice = status?.devices?.find((d) => d.state === 'device');
+
+  const handleTestCapture = async () => {
+    if (!onlineDevice) return;
+    setTesting(true);
+    setTestError(null);
+    try {
+      const resp = await fetch(buildAutomationApiUrl('/api/local/android-use/actions'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'get_state', payload: { serial: onlineDevice.serial } }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        serial?: string;
+        bytes?: number;
+        uiTree?: unknown[];
+        dataBase64?: string | null;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      setPreview({
+        serial: data.serial || onlineDevice.serial,
+        bytes: data.bytes || 0,
+        uiNodes: Array.isArray(data.uiTree) ? data.uiTree.length : 0,
+        dataBase64: data.dataBase64,
+      });
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTesting(false);
+    }
+  };
 
   return (
     <section
@@ -38,9 +83,19 @@ export function SettingsAndroidUseCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
             <Smartphone className="h-4 w-4" style={{ color: 'var(--mo-accent-primary)' }} />
             <span>{t('settings.androidUse.title')}</span>
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+              style={{
+                backgroundColor: onlineDevice ? 'rgba(16,185,129,0.12)' : 'rgba(107,114,128,0.14)',
+                color: onlineDevice ? '#059669' : 'var(--mo-fg-muted)',
+              }}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${onlineDevice ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
+              {onlineDevice ? onlineDevice.model || onlineDevice.serial : t('settings.androidUse.noOnlineBadge')}
+            </span>
           </h3>
           <p className="text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
             {t('settings.androidUse.subtitle')}
@@ -84,7 +139,19 @@ export function SettingsAndroidUseCard({
           <RefreshCw className="h-3 w-3" />
           <span>{t('settings.androidUse.refreshDevicesBtn')}</span>
         </UiButton>
+        {status?.enabled && onlineDevice && (
+          <UiButton variant="secondary" size="sm" disabled={busy || testing} onClick={() => void handleTestCapture()}>
+            <Camera className="h-3 w-3" />
+            <span>{t('settings.androidUse.testCaptureBtn')}</span>
+          </UiButton>
+        )}
       </div>
+
+      {testError && (
+        <div className="rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'rgba(239,68,68,0.35)', color: '#dc2626' }}>
+          {testError}
+        </div>
+      )}
 
       <div
         className="rounded-xl border p-3 text-xs"
@@ -99,7 +166,10 @@ export function SettingsAndroidUseCard({
                 </span>
                 <span
                   className="rounded-full px-2 py-0.5 text-[10px]"
-                  style={{ backgroundColor: 'var(--mo-bg-elevated)', color: 'var(--mo-fg-muted)' }}
+                  style={{
+                    backgroundColor: d.state === 'device' ? 'rgba(16,185,129,0.12)' : 'var(--mo-bg-elevated)',
+                    color: d.state === 'device' ? '#059669' : 'var(--mo-fg-muted)',
+                  }}
                 >
                   {d.state}
                 </span>
@@ -114,6 +184,36 @@ export function SettingsAndroidUseCard({
           </div>
         )}
       </div>
+
+      {preview && (
+        <div
+          className="space-y-2 rounded-xl border p-3 text-xs"
+          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+              {preview.serial} · {preview.bytes} bytes · {t('settings.androidUse.uiNodesBadge', { count: preview.uiNodes })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreview(null)}
+              aria-label={t('settings.browserAutomation.dismissBtn')}
+              className="cursor-pointer rounded p-0.5 hover:opacity-80"
+              style={{ color: 'var(--mo-fg-muted)' }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {preview.dataBase64 && (
+            <img
+              src={`data:image/png;base64,${preview.dataBase64}`}
+              alt="Android capture preview"
+              className="max-h-56 rounded-lg border"
+              style={{ borderColor: 'var(--mo-border-default)' }}
+            />
+          )}
+        </div>
+      )}
     </section>
   );
 }

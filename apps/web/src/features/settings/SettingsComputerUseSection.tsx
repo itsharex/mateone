@@ -10,6 +10,7 @@ import {
   PauseCircle,
   PlayCircle,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { getConnectionConfig } from '../../lib/connection';
@@ -248,11 +249,20 @@ export function SettingsComputerUseSection() {
     }
   };
 
+  const cuPill = !cuStatus?.enabled
+    ? { label: t('settings.computerUse.statusOff'), ok: false, warn: false }
+    : cuStatus.paused
+      ? { label: t('settings.computerUse.statusPaused'), ok: false, warn: true }
+      : { label: t('settings.computerUse.statusActive'), ok: true, warn: false };
+
   return (
     <div className="space-y-4">
       {error && (
-        <div className="rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'rgba(239,68,68,0.35)', color: '#dc2626' }}>
-          {error}
+        <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'rgba(239,68,68,0.35)', color: '#dc2626' }}>
+          <span className="min-w-0 flex-1">{error}</span>
+          <button type="button" onClick={() => setError(null)} aria-label={t('settings.browserAutomation.dismissBtn')} className="cursor-pointer opacity-80 hover:opacity-100">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -265,6 +275,16 @@ export function SettingsComputerUseSection() {
             <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
               <MonitorCog className="h-4 w-4" style={{ color: 'var(--mo-accent-primary)' }} />
               <span>{t('settings.computerUse.title')}</span>
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  backgroundColor: cuPill.ok ? 'rgba(16,185,129,0.12)' : cuPill.warn ? 'rgba(245,158,11,0.14)' : 'rgba(107,114,128,0.14)',
+                  color: cuPill.ok ? '#059669' : cuPill.warn ? '#d97706' : 'var(--mo-fg-muted)',
+                }}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${cuPill.ok ? 'bg-emerald-500' : cuPill.warn ? 'bg-amber-500' : 'bg-zinc-400'}`} />
+                {cuPill.label}
+              </span>
               {platformLabel && (
                 <span
                   className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
@@ -390,7 +410,12 @@ export function SettingsComputerUseSection() {
 
         {windows && (
           <div className="space-y-1 rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}>
-            <div className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.computerUse.windowsHeader', { count: windows.length })}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>{t('settings.computerUse.windowsHeader', { count: windows.length })}</div>
+              <button type="button" onClick={() => setWindows(null)} aria-label={t('settings.browserAutomation.dismissBtn')} className="cursor-pointer rounded p-0.5 hover:opacity-80" style={{ color: 'var(--mo-fg-muted)' }}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
             <ul className="max-h-36 space-y-0.5 overflow-auto text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
               {windows.slice(0, 8).map((w, idx) => (
                 <li key={`${w.pid}-${w.windowId}-${idx}`} className="truncate">
@@ -403,8 +428,13 @@ export function SettingsComputerUseSection() {
 
         {capturePreview && (
           <div className="space-y-2 rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}>
-            <div className="font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-              captureId: {capturePreview.captureId} ({capturePreview.bytes} bytes)
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                captureId: {capturePreview.captureId} ({capturePreview.bytes} bytes)
+              </div>
+              <button type="button" onClick={() => setCapturePreview(null)} aria-label={t('settings.browserAutomation.dismissBtn')} className="cursor-pointer rounded p-0.5 hover:opacity-80" style={{ color: 'var(--mo-fg-muted)' }}>
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
             {capturePreview.dataBase64 && (
               <img
