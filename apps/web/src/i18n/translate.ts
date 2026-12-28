@@ -1,8 +1,5 @@
 import type { LocaleCode } from '../lib/api';
 import enMessages from './locales/en.json';
-import esMessages from './locales/es.json';
-import jaMessages from './locales/ja.json';
-import koMessages from './locales/ko.json';
 import zhCnMessages from './locales/zh-CN.json';
 
 export interface LocaleOption {
@@ -22,13 +19,37 @@ export const SUPPORTED_LOCALES: LocaleOption[] = [
 export type Dictionary = Record<string, string>;
 export type I18nParams = Record<string, string | number>;
 
-export const LOCALE_BUNDLES: Record<LocaleCode, Dictionary> = {
+export const LOCALE_BUNDLES: Partial<Record<LocaleCode, Dictionary>> = {
   en: enMessages,
   'zh-CN': zhCnMessages,
-  ja: jaMessages,
-  es: esMessages,
-  ko: koMessages,
 };
+
+const inFlightLocaleLoads = new Map<LocaleCode, Promise<boolean>>();
+
+const LAZY_LOCALE_LOADERS: Partial<Record<LocaleCode, () => Promise<{ default: Dictionary }>>> = {
+  es: () => import('./locales/es.json'),
+  ja: () => import('./locales/ja.json'),
+  ko: () => import('./locales/ko.json'),
+};
+
+export async function ensureLocaleLoaded(locale: LocaleCode): Promise<boolean> {
+  if (LOCALE_BUNDLES[locale]) return false;
+  const loader = LAZY_LOCALE_LOADERS[locale];
+  if (!loader) return false;
+  const existing = inFlightLocaleLoads.get(locale);
+  if (existing) return existing;
+  const promise = loader()
+    .then((mod) => {
+      LOCALE_BUNDLES[locale] = mod.default;
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => {
+      inFlightLocaleLoads.delete(locale);
+    });
+  inFlightLocaleLoads.set(locale, promise);
+  return promise;
+}
 
 export function interpolate(template: string, params?: I18nParams): string {
   if (!params) return template;
@@ -57,6 +78,6 @@ export function translate(
   params?: I18nParams,
 ): string {
   const normalized = normalizeSupportedLocale(locale ?? 'en') ?? 'en';
-  const raw = LOCALE_BUNDLES[normalized]?.[key] ?? LOCALE_BUNDLES.en[key] ?? key;
+  const raw = LOCALE_BUNDLES[normalized]?.[key] ?? LOCALE_BUNDLES.en?.[key] ?? key;
   return interpolate(raw, params);
 }

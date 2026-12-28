@@ -18,8 +18,8 @@ import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
+import { highlightCodeBlockHtml } from '../features/git-studio/syntaxHighlight';
 import { copyTextToClipboard } from '../lib/clipboard';
 import {
   openArtifactInStudio,
@@ -545,15 +545,10 @@ class MarkdownErrorBoundary extends Component<
   }
 }
 
-const STREAM_REMARK_PLUGINS = [remarkGfm, remarkCjkFriendly, remarkMath];
-const STATIC_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [
-  rehypeKatex,
-  [rehypeHighlight, { detect: true, ignoreMissing: true }],
-];
-const TAIL_STREAM_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [
-  rehypeKatex,
-  [rehypeHighlight, { detect: false, ignoreMissing: true }],
-];
+const BASE_REMARK_PLUGINS = [remarkGfm, remarkCjkFriendly];
+const MATH_REMARK_PLUGINS = [remarkGfm, remarkCjkFriendly, remarkMath];
+const EMPTY_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [];
+const MATH_REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [rehypeKatex];
 
 const MarkdownChunkView = memo(function MarkdownChunkView({
   chunk,
@@ -569,12 +564,13 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
       protectCurrencyAndShellDollars(normalizeInlineMarkdownHeadings(base)),
     );
   }, [chunk, isTailStreaming]);
+  const hasMath = useMemo(() => /\$|\\\(|\\\[/.test(effective), [effective]);
 
   return (
     <div className={isTailStreaming ? 'mo-md-chunk mo-stream-tail' : 'mo-md-chunk'}>
       <ReactMarkdown
-        remarkPlugins={STREAM_REMARK_PLUGINS}
-        rehypePlugins={isTailStreaming ? TAIL_STREAM_REHYPE_PLUGINS : STATIC_REHYPE_PLUGINS}
+        remarkPlugins={hasMath ? MATH_REMARK_PLUGINS : BASE_REMARK_PLUGINS}
+        rehypePlugins={hasMath ? MATH_REHYPE_PLUGINS : EMPTY_REHYPE_PLUGINS}
         components={{
           pre({ children }) {
             const arr = Children.toArray(children);
@@ -660,6 +656,10 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
               }
             }
 
+            const highlightedHtml =
+              isTailStreaming && rawText.length > 8_000
+                ? null
+                : highlightCodeBlockHtml(rawText, lang);
             return (
               <CodeBlockCard
                 lang={lang}
@@ -668,7 +668,14 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
                 copyButton={<CopyButton text={rawText} />}
               >
                 <FencedCodeContext.Provider value={true}>
-                  {children}
+                  {highlightedHtml !== null ? (
+                    <code
+                      className={lang && lang !== 'text' ? `hljs language-${lang}` : 'hljs'}
+                      dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                    />
+                  ) : (
+                    children
+                  )}
                 </FencedCodeContext.Provider>
               </CodeBlockCard>
             );

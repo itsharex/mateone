@@ -25,7 +25,7 @@ pub use reader::{
 };
 pub use runner::{detect_git_root, resolve_dir_root, validate_rel_path};
 pub use status::{
-    cached_status_map, cached_status_maps, invalidate_branches_cache, list_branches_and_tags,
-    list_branches_and_tags_filtered, read_status,
+    cached_file_status, cached_status_map, cached_status_maps, invalidate_branches_cache,
+    list_branches_and_tags, list_branches_and_tags_filtered, read_status,
 };
 pub use types::*;

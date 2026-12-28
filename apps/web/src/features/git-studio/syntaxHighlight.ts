@@ -3,14 +3,17 @@ import bash from 'highlight.js/lib/languages/bash';
 import c from 'highlight.js/lib/languages/c';
 import cpp from 'highlight.js/lib/languages/cpp';
 import css from 'highlight.js/lib/languages/css';
+import diff from 'highlight.js/lib/languages/diff';
 import go from 'highlight.js/lib/languages/go';
 import java from 'highlight.js/lib/languages/java';
 import javascript from 'highlight.js/lib/languages/javascript';
 import json from 'highlight.js/lib/languages/json';
+import kotlin from 'highlight.js/lib/languages/kotlin';
 import markdown from 'highlight.js/lib/languages/markdown';
 import python from 'highlight.js/lib/languages/python';
 import rust from 'highlight.js/lib/languages/rust';
 import sql from 'highlight.js/lib/languages/sql';
+import swift from 'highlight.js/lib/languages/swift';
 import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
@@ -28,12 +31,29 @@ function ensureRegistered() {
   hljs.registerLanguage('python', python);
   hljs.registerLanguage('go', go);
   hljs.registerLanguage('java', java);
+  hljs.registerLanguage('kotlin', kotlin);
+  hljs.registerLanguage('swift', swift);
   hljs.registerLanguage('c', c);
   hljs.registerLanguage('cpp', cpp);
   hljs.registerLanguage('css', css);
+  hljs.registerLanguage('diff', diff);
   hljs.registerLanguage('xml', xml);
   hljs.registerLanguage('bash', bash);
   hljs.registerLanguage('sql', sql);
+  hljs.registerAliases(['rs'], { languageName: 'rust' });
+  hljs.registerAliases(['ts', 'tsx', 'mts', 'cts'], { languageName: 'typescript' });
+  hljs.registerAliases(['js', 'jsx', 'mjs', 'cjs'], { languageName: 'javascript' });
+  hljs.registerAliases(['yml', 'toml'], { languageName: 'yaml' });
+  hljs.registerAliases(['md', 'mdx'], { languageName: 'markdown' });
+  hljs.registerAliases(['py'], { languageName: 'python' });
+  hljs.registerAliases(['kt', 'kts'], { languageName: 'kotlin' });
+  hljs.registerAliases(['h'], { languageName: 'c' });
+  hljs.registerAliases(['cc', 'cxx', 'hpp'], { languageName: 'cpp' });
+  hljs.registerAliases(['scss'], { languageName: 'css' });
+  hljs.registerAliases(['patch'], { languageName: 'diff' });
+  hljs.registerAliases(['html', 'htm', 'svg'], { languageName: 'xml' });
+  hljs.registerAliases(['sh', 'zsh', 'shell', 'console'], { languageName: 'bash' });
+  hljs.registerAliases(['jsonc'], { languageName: 'json' });
 }
 
 export function inferLanguageFromPath(path?: string | null): string | undefined {
@@ -134,6 +154,22 @@ export function highlightCodeLine(text: string, language?: string): string {
   }
   highlightLineCache.set(key, out);
   return out;
+}
+
+/** Highlights a fenced code block safely using the shared highlight.js core registry. */
+export function highlightCodeBlockHtml(code: string, language?: string): string {
+  if (!code) return '';
+  const lang = (language ?? '').trim().toLowerCase();
+  if (!lang || lang === 'text' || lang === 'plaintext' || lang === 'plain' || code.length > 150_000) {
+    return escapeHtml(code);
+  }
+  ensureRegistered();
+  if (!hljs.getLanguage(lang)) return escapeHtml(code);
+  try {
+    return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+  } catch {
+    return escapeHtml(code);
+  }
 }
 
 /** Highlights an entire code block and returns HTML split per line for synchronized gutters. */

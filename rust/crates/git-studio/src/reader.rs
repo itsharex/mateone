@@ -10,7 +10,7 @@ use crate::runner::{
     ensure_not_git_metadata, resolve_dir_root, run_git, run_git_raw, validate_rel_path,
     DEFAULT_GIT_TIMEOUT,
 };
-use crate::status::{cached_status_map, cached_status_maps, read_status};
+use crate::status::{cached_file_status, cached_status_maps, read_status};
 use crate::types::{
     BlameLine, CodeFileResponse, DirEntryItem, DirectoryListingResponse, FileBlameResponse,
     FileIndexResponse, FileTreeNode, GitStudioError, ProjectTreeResponse, Result,
@@ -392,20 +392,26 @@ pub async fn read_code_file(
     let size_bytes = meta.len();
     let target_clone = target.clone();
     let (bytes, truncated, binary) = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
-        let bytes = std::fs::read(&target_clone)?;
+        use std::io::Read;
+        let file = std::fs::File::open(&target_clone)?;
+        let cap = (MAX_CODE_FILE_BYTES + 1) as u64;
+        let mut bytes =
+            Vec::with_capacity((size_bytes as usize).min(MAX_CODE_FILE_BYTES + 1));
+        file.take(cap).read_to_end(&mut bytes)?;
         let truncated = bytes.len() > MAX_CODE_FILE_BYTES;
-        let slice = &bytes[..bytes.len().min(MAX_CODE_FILE_BYTES)];
-        let binary = memchr::memchr(0, &slice[..slice.len().min(8192)]).is_some();
+        if truncated {
+            bytes.truncate(MAX_CODE_FILE_BYTES);
+        }
+        let binary = memchr::memchr(0, &bytes[..bytes.len().min(8192)]).is_some();
         Ok((bytes, truncated, binary))
     })
     .await
     .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))??;
 
-    let slice = &bytes[..bytes.len().min(MAX_CODE_FILE_BYTES)];
     let content = if binary {
         String::new()
     } else {
-        String::from_utf8_lossy(slice).into_owned()
+        String::from_utf8_lossy(&bytes).into_owned()
     };
     let line_count = if binary || content.is_empty() {
         0
@@ -419,9 +425,8 @@ pub async fn read_code_file(
     let mut blame_error = None;
 
     if let Some(ref g_root) = git_root {
-        // O(1) cache lookup — never spawn `git status` on file open!
-        let st_map = cached_status_map(g_root);
-        git_status = st_map.get(&rel).cloned();
+        // O(1) zero-copy cache lookup — never clone map or spawn `git status` on file open!
+        git_status = cached_file_status(g_root, &rel);
         if with_blame && !binary {
             let args = vec![
                 "blame".to_string(),

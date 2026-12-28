@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::RwLock;
@@ -15,9 +15,15 @@ const STATUS_CACHE_TTL: Duration = Duration::from_secs(10);
 const BRANCHES_CACHE_TTL: Duration = Duration::from_secs(10);
 const MAX_LOCAL_BRANCHES: usize = 500;
 
-type StatusCacheValue = (Instant, HashMap<String, String>, HashMap<String, String>);
+type StatusCacheValue = (
+    Instant,
+    Arc<HashMap<String, String>>,
+    Arc<HashMap<String, String>>,
+);
 type BranchesCacheKey = (PathBuf, bool, usize, usize);
 
+static EMPTY_STATUS_MAP: LazyLock<Arc<HashMap<String, String>>> =
+    LazyLock::new(|| Arc::new(HashMap::new()));
 static STATUS_CACHE: LazyLock<RwLock<HashMap<PathBuf, StatusCacheValue>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 static BRANCHES_CACHE: LazyLock<RwLock<HashMap<BranchesCacheKey, (Instant, BranchesResponse)>>> =
@@ -49,20 +55,33 @@ pub fn invalidate_branches_cache(repo_root: &Path) {
         .retain(|(root, _, _, _), _| root != repo_root);
 }
 
-/// Returns cached `(file_status_map, dir_status_map)` for `repo_root` in O(1).
-pub fn cached_status_maps(repo_root: &Path) -> (HashMap<String, String>, HashMap<String, String>) {
+/// Returns cached `(file_status_map, dir_status_map)` for `repo_root` in O(1) via zero-copy `Arc::clone`.
+pub fn cached_status_maps(
+    repo_root: &Path,
+) -> (Arc<HashMap<String, String>>, Arc<HashMap<String, String>>) {
     let guard = STATUS_CACHE.read();
     if let Some((ts, file_map, dir_map)) = guard.get(repo_root) {
         if ts.elapsed() <= STATUS_CACHE_TTL {
-            return (file_map.clone(), dir_map.clone());
+            return (Arc::clone(file_map), Arc::clone(dir_map));
         }
     }
-    (HashMap::new(), HashMap::new())
+    (Arc::clone(&EMPTY_STATUS_MAP), Arc::clone(&EMPTY_STATUS_MAP))
 }
 
 /// Returns the cached status map for `repo_root` in O(1) without ever spawning `git status`.
-pub fn cached_status_map(repo_root: &Path) -> HashMap<String, String> {
+pub fn cached_status_map(repo_root: &Path) -> Arc<HashMap<String, String>> {
     cached_status_maps(repo_root).0
+}
+
+/// Looks up a single file's cached Git status in O(1) with zero map cloning.
+pub fn cached_file_status(repo_root: &Path, rel: &str) -> Option<String> {
+    let guard = STATUS_CACHE.read();
+    if let Some((ts, file_map, _)) = guard.get(repo_root) {
+        if ts.elapsed() <= STATUS_CACHE_TTL {
+            return file_map.get(rel).cloned();
+        }
+    }
+    None
 }
 
 fn build_dir_status_map(file_map: &HashMap<String, String>) -> HashMap<String, String> {
@@ -114,7 +133,10 @@ fn store_status_cache(
     if guard.len() > 32 {
         guard.retain(|_, (ts, _, _)| ts.elapsed() <= STATUS_CACHE_TTL);
     }
-    guard.insert(repo_root.to_path_buf(), (Instant::now(), map, dir_map));
+    guard.insert(
+        repo_root.to_path_buf(),
+        (Instant::now(), Arc::new(map), Arc::new(dir_map)),
+    );
 }
 
 async fn detect_in_progress_op(repo_root: &Path) -> Option<String> {

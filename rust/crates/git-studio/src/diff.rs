@@ -427,6 +427,19 @@ fn parse_diff_git_paths(rest: &str) -> (Option<String>, String) {
     (None, rest.to_string())
 }
 
+fn read_bounded_bytes(path: &Path, max_bytes: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let cap = max_bytes.saturating_add(1);
+    let mut buf = Vec::with_capacity(cap.min(64 * 1024));
+    file.take(cap as u64).read_to_end(&mut buf)?;
+    let truncated = buf.len() > max_bytes;
+    if truncated {
+        buf.truncate(max_bytes);
+    }
+    Ok((buf, truncated))
+}
+
 fn build_untracked_diff(repo_root: &Path, rel_path: &str) -> Result<FileDiff> {
     ensure_not_git_metadata(rel_path)?;
     let target = ensure_confined_existing_path(repo_root, rel_path)?;
@@ -434,9 +447,8 @@ fn build_untracked_diff(repo_root: &Path, rel_path: &str) -> Result<FileDiff> {
     if meta.is_dir() {
         return Err(GitStudioError::InvalidInput("cannot diff a directory".into()));
     }
-    let bytes = std::fs::read(&target)?;
-    let cap = bytes.len().min(MAX_DIFF_BYTES);
-    let sample = &bytes[..cap];
+    let (bytes, bytes_truncated) = read_bounded_bytes(&target, MAX_DIFF_BYTES)?;
+    let sample = &bytes[..];
     let binary = memchr::memchr(0, sample).is_some();
     if binary {
         return Ok(FileDiff {
@@ -446,7 +458,7 @@ fn build_untracked_diff(repo_root: &Path, rel_path: &str) -> Result<FileDiff> {
             additions: 0,
             deletions: 0,
             binary: true,
-            truncated: bytes.len() > cap,
+            truncated: bytes_truncated,
             file_header: None,
             hunks: Vec::new(),
         });
@@ -454,7 +466,7 @@ fn build_untracked_diff(repo_root: &Path, rel_path: &str) -> Result<FileDiff> {
 
     let text = String::from_utf8_lossy(sample);
     let all_lines: Vec<&str> = text.lines().collect();
-    let truncated = bytes.len() > cap || all_lines.len() > MAX_FILE_DIFF_LINES;
+    let truncated = bytes_truncated || all_lines.len() > MAX_FILE_DIFF_LINES;
     let take_n = all_lines.len().min(MAX_FILE_DIFF_LINES);
     let mut lines = Vec::with_capacity(take_n);
     let mut raw_patch = format!("@@ -0,0 +1,{take_n} @@\n");
@@ -515,7 +527,11 @@ pub async fn read_diff(req: &DiffRequest) -> Result<DiffResponse> {
                 .as_deref()
                 .ok_or_else(|| GitStudioError::InvalidInput("path required for untracked diff".into()))?,
         )?;
-        let f = build_untracked_diff(&repo_root, &rel)?;
+        let repo_root_clone = repo_root.clone();
+        let rel_clone = rel.clone();
+        let f = tokio::task::spawn_blocking(move || build_untracked_diff(&repo_root_clone, &rel_clone))
+            .await
+            .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))??;
         let add = f.additions;
         let del = f.deletions;
         let trunc = f.truncated;
@@ -652,4 +668,27 @@ pub async fn read_diff(req: &DiffRequest) -> Result<DiffResponse> {
         total_deletions,
         truncated: capped_multi,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_bounded_bytes_truncates_oversized_file_without_loading_all() {
+        let dir = std::env::temp_dir().join(format!("mo-git-bounded-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("big.bin");
+        std::fs::write(&file, vec![b'a'; 1024]).expect("write temp file");
+
+        let (small, small_trunc) = read_bounded_bytes(&file, 2048).expect("read full");
+        assert_eq!(small.len(), 1024);
+        assert!(!small_trunc);
+
+        let (capped, capped_trunc) = read_bounded_bytes(&file, 256).expect("read bounded");
+        assert_eq!(capped.len(), 256);
+        assert!(capped_trunc);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

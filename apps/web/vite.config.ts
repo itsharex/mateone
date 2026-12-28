@@ -311,6 +311,22 @@ function localDirectoryBrowserPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), injectLocalPortsPlugin(), localDirectoryBrowserPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-katex', test: /[\\/]node_modules[\\/](katex|rehype-katex|remark-math)[\\/]/ },
+            { name: 'vendor-hljs', test: /[\\/]node_modules[\\/]highlight\.js[\\/]/ },
+            {
+              name: 'vendor-markdown',
+              test: /[\\/]node_modules[\\/](react-markdown|remark-|rehype-|unified|micromark|mdast|hast|unist|vfile)/,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

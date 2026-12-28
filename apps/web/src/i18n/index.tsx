@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { apiRequest, setApiLocale, type LocaleCode } from '../lib/api';
 import { getConnectionConfig } from '../lib/connection';
 import {
+  ensureLocaleLoaded,
   interpolate,
   LOCALE_BUNDLES,
   normalizeSupportedLocale,
@@ -87,6 +88,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   latestLocaleRef.current = locale;
 
   const [remoteMessages, setRemoteMessages] = useState<Dictionary>({});
+  const [bundleVersion, setBundleVersion] = useState(0);
   const setLocale = useCallback((next: LocaleCode) => {
     latestLocaleRef.current = next;
     setLocaleState(next);
@@ -178,11 +180,20 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setApiLocale(locale);
     document.documentElement.lang = locale;
+    let cancelled = false;
+    void ensureLocaleLoaded(locale).then((loaded) => {
+      if (!cancelled && loaded) {
+        setBundleVersion((v) => v + 1);
+      }
+    });
     apiRequest<{ messages: Dictionary }>(`/api/v1/i18n/messages?locale=${encodeURIComponent(locale)}`)
       .then((res) => setRemoteMessages(res.messages || {}))
       .catch(() => {
         // Offline / pre-backend fallback uses built-in dictionary cleanly
       });
+    return () => {
+      cancelled = true;
+    };
   }, [locale]);
 
   const t = useCallback(
@@ -190,11 +201,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       const raw =
         LOCALE_BUNDLES[locale]?.[key] ??
         remoteMessages[key] ??
-        LOCALE_BUNDLES.en[key] ??
+        LOCALE_BUNDLES.en?.[key] ??
         key;
       return interpolate(raw, params);
     },
-    [locale, remoteMessages],
+    [locale, remoteMessages, bundleVersion],
   );
 
   const value = useMemo(
