@@ -2,6 +2,17 @@
 
 Track formal MateOne releases, highlights, and upgrade notes. For complete commit-level history and downloadable installers, visit [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases), or the repository [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md).
 
+## v0.3.1 — 2026-12-27
+
+Full notes: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)
+
+- **Cross-platform SSH & automated ops workbench (`/ssh`)**: Pure-Rust crates (zero C deps) with local SSH config sync, keyring/SSH Agent auth, JumpHost & port forwards, multi-tab/split WebGL terminal, dual-pane SFTP drag upload & LF/CRLF editor, high-risk guard with Adversarial Review gate, SQLite audit ledger, session replay, batch ops, and 13 `ssh_*` MCP tools.
+- **Remote connection & home gateway**: Single-port Rust remote access engine for reaching a home machine's workspace and interactive terminal remotely, with pairing unlock gate, Wake-on-LAN (WOL), SSH peer keys, lock-free telemetry, zero-buffering proxy, and daemon autostart.
+- **Browser automation (extension + isolated Chrome + 3-target router)**: Bundled MV3 extension (6-digit pairing, first-frame WS auth, domain policies, redirect block, tab redaction, safe upload, observability, quick clip) paired with an isolated Chrome CDP backend, automatic fallback, bare-URL normalization, and 18 `browser_*` MCP tools.
+- **Computer Use & Android ADB automation**: Full 13-function driver parity across macOS, Windows, and Linux with visible app launching and localized aliases, window/AX inspection, desktop capture, pointer/keyboard sequences, safety guards, pause toggle, and Android ADB automation (18 `computer_*` + 7 `android_*` tools; 73 total local MCP tools).
+- **Direct LLM MCP tool-calling loop**: Cloud, local, and BYOK direct chat paths now execute local MCP tools natively with streaming `tool_calls` assembly, `structuredContent` preference, large base64 stripping, and automatic fallback when tools are unsupported.
+- **Cloud gateway, UI polish & dependency upgrades**: Improved cloud channel routing/aliases/discounts, left-rail source brand logos, 3-OS frameless titlebar/layout polish, starter-prompt truncation fix, scheduler P0 fixes, and full-stack dependency upgrades.
+
 ## v0.3.0 — 2026-12-25
 
 Full notes: [docs/releases/en/0.3.0.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.0.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.0.md)
@@ -46,6 +57,7 @@ Full notes: [docs/releases/en/0.1.0.md](https://github.com/mateaix/mateone/blob/
 
 ## Upgrade & Downloads
 
+- **Upgrading from `v0.3.0` to `v0.3.1`**: Bundle identifier and `~/.mateone/` local data remain compatible; on macOS, upgrading with the same Developer ID signing identity preserves Accessibility and Screen Recording permissions (TCC), and `chrome-extension/` is bundled inside app resources.
 - **Upgrading from `v0.2.x` to `v0.3.0`**: Zero database breaking changes (Flyway stays on V1–V7); macOS and Windows desktop builds can upgrade in one click from **Settings → Desktop Updates** with Ed25519 signature verification (GitHub primary, Gitee mirror fallback).
 - **Upgrading from `v0.1.0` to `v0.2.x`**: Because `v0.1.0` shipped without an embedded updater, run the latest installer directly over your existing installation once. Your app identifier and `~/.mateone/` data stay intact.
 - **Desktop installers and checksums**: See the [Desktop app guide](../start/desktop.md) for platform requirements, Gatekeeper verification, and updater mirrors.

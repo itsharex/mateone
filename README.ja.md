@@ -31,6 +31,8 @@
 | **並列エージェントチームと Worktree** | 独立した Git Worktree で並列編集し、**Split / Unified 差分表示**（フィルタ・ターン後自動更新）、折り返し/端末プリフィル対応コードブロック、リッチ巻き戻しプレビュー、フラットなツール実行カード・承認確認を内蔵。 |
 | **普段使いの操作性** | 2 ペインモデル選択と推論強度バー、サンドボックス HTML プレビュー・Markdown/HTML/PDF 成果物カード、チャット内並列 Squad、パートナー/グループ実行可視化（履歴・経過タイマー・ツール状態）、プロアクティブスキルと MCP 実行環境（`team_*` / `plugin_*`）、ビジュアル Cron、公式アイコン付き **8 大 IM プラットフォーム**、12 週間ヒートマップ。 |
 | **個人単体 → エンタープライズ運用** | 個人は Java 不要の SQLite で即起動。チームはハイブリッド / Docker Compose でマルチテナント RBAC、Flyway V6/V7 永続化、ガバナンス設定、認証付き SSE リアルタイム同期、IM 承認通知、SSH/クラウドサンドボックス実行、ROI 集計を利用できます。 |
+| **SSH 運用ワークベンチと自宅ゲートウェイ** | 純 Rust 製 SSH ワークベンチ（`/ssh`、C 依存なし）。SSH 設定自動同期、キーリング/SSH Agent 認証、踏み台/ポート転送、マルチタブ/分割 `xterm.js` WebGL 端末、SFTP ドラッグ送信・LF/CRLF 編集、高リスク遮断と**敵対的レビュー**門禁、監査台帳・録画再生、一括実行、13 個の `ssh_*` MCP ツールを内蔵。単一ポートの自宅リモート接続はペアリング解除・Wake-on-LAN（WOL）・SSH 鍵管理に対応します。 |
+| **ブラウザ操作・デスクトップ操作・Android ADB** | Chrome/Edge MV3 拡張機能（`apps/chrome-extension`）と隔離 Chrome CDP を同梱し、`sidebar` 既定や未接続時の自動フォールバック・URL 補完に対応。macOS / Windows / Linux 3 OS の Computer Use（13 関数パリティ・多言語エイリアス可視起動・誤操作防止）と Android ADB で計 43 個の自動化 MCP ツール（`:8084/mcp` 合計 73 個）を公開し、CLI と直連クラウド/ローカル/BYOK モデルの両方から呼び出せます。 |
 | **デスクトップ自動更新** | `v0.2.0` 以降、Ed25519 署名検証付きのアプリ内自動更新に対応しています（GitHub Releases 主系 + Gitee `docs/releases/latest-gitee.json` フォールバック）。 |
 
 ## クイックスタート
@@ -168,7 +170,7 @@ docker compose ps
 
 - **ワークスペースを使う** · [日本語マニュアル一覧](docs/content/ja/start/home.md) · [30 種のローカル CLI とブリッジ](docs/CLI_AND_BRIDGE.md) · [Blender 3D と MCP](docs/content/ja/workspace/blender-mcp.md)
 - **構築と API** · [インストール手順](docs/content/ja/start/install.md) · [API リファレンス](docs/API.md) · [Architecture](ARCHITECTURE.md)
-- **コントリビュート** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [全ドキュメント](docs/README.md)
+- **コントリビュート** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [全ドキュメント](docs/README.md)
 
 ## サポートと貢献
 

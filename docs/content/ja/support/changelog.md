@@ -2,6 +2,17 @@
 
 MateOne の正式リリース内容とアップグレード案内をまとめています。詳細な変更記録やインストーラーは [GitHub Releases](https://github.com/mateaix/mateone/releases)、[Gitee Releases](https://gitee.com/mateos/mateone/releases)、またはリポジトリの [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md) をご覧ください。
 
+## v0.3.1 — 2026-12-27
+
+詳細：[docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)
+
+- **クロスプラットフォーム SSH 運用ワークベンチ（`/ssh`）**：純 Rust 構成（C 依存なし）で SSH 設定自動同期、キーリング/SSH Agent 認証、踏み台/ポート転送、マルチタブ/分割 WebGL 端末、SFTP ドラッグ送信・LF/CRLF 編集、高リスク遮断と敵対的レビュー門禁、監査台帳・録画再生、一括実行、13 個の `ssh_*` MCP ツールに対応しました。
+- **リモート接続と自宅ゲートウェイ**：単一ポートの Rust リモートアクセスエンジンを追加し、自宅 PC への遠隔アクセス、ペアリング解除ゲート、Wake-on-LAN（WOL）、SSH ピア鍵管理、ロックフリー計測、ゼロバッファプロキシ、常駐自動起動に対応しました。
+- **ブラウザ自動化（拡張機能＋隔離 Chrome＋3 ターゲット）**：MV3 拡張機能を同梱（6 桁ペアリング、WS 初回フレーム認証、ドメイン制御、リダイレクト遮断、タブ保護、安全アップロード、観測、クイッククリップ）し、隔離 Chrome CDP・自動フォールバック・URL 補完・18 個の `browser_*` MCP ツールを備えました。
+- **Computer Use と Android ADB 自動化**：macOS / Windows / Linux 13 関数の完全パリティ、アプリ可視起動と多言語エイリアス、ウィンドウ/AX 検査、画面キャプチャ、入力制御、誤操作防止ガード、一時停止スイッチ、Android ADB（`computer_*` 18 + `android_*` 7、計 73 MCP ツール）を追加しました。
+- **直連モデルのネイティブ MCP ツール呼び出し**：クラウド・ローカル・BYOK モデルでもローカル MCP ツール呼び出しループに対応し、ストリーミング `tool_calls` 組立、`structuredContent` 優先取得、base64 画像省略、自動フォールバックを実装しました。
+- **クラウドゲートウェイ・UI 改善・依存更新**：チャネル配信/割引表示、モデル選択のソース別ブランドアイコン、3 OS タイトルバーとレイアウト調整、開始プロンプト省略表示、スケジューラ P0 修正、依存パッケージ更新を実施しました。
+
 ## v0.3.0 — 2026-12-25
 
 詳細：[docs/releases/en/0.3.0.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.0.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.0.md)
@@ -46,6 +57,7 @@ MateOne の正式リリース内容とアップグレード案内をまとめて
 
 ## アップグレードとダウンロード
 
+- **`v0.3.0` から `v0.3.1` への更新**：アプリ ID と `~/.mateone/` データは互換のまま維持されます。macOS は同一証明書署名版への更新でアクセシビリティ・画面収録権限（TCC）を保持でき、`chrome-extension/` もアプリ内に同梱されます。
 - **`v0.2.x` から `v0.3.0` への更新**：DB スキーマの破壊的変更はありません（Flyway V1–V7 継続）。macOS・Windows 版は「設定 → デスクトップ更新」から Ed25519 署名検証付きのワンクリック自動更新を利用できます（GitHub 主系 + Gitee ミラー）。
 - **`v0.1.0` から `v0.2.x` への更新**：`v0.1.0` には自動更新機能が内蔵されていないため、一度だけ最新インストーラーを上書き実行してください。アプリ識別子と `~/.mateone/` データはそのまま保持されます。
 - **インストーラーとチェックサム**：対応環境や検証手順は[デスクトップアプリガイド](../start/desktop.md)を参照してください。

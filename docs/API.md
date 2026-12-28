@@ -13,7 +13,7 @@ Binary crate: `rust/crates/cli` (`mateone-cli`)
 | `mateone bridge [--port 8081]` | `8081` | Start `mateone-llm-bridge` (4-way multimodal translation across OpenAI Chat / Responses / Anthropic / Gemini, smart router, semantic cache, `/metrics`) |
 | `mateone runtime [--port 8082]` | `8082` | Start `mateone-agent-runtime` (Harnesses, Rope diff, File browser, Worktree, Agent Teams, local Cron scheduler, Sandbox Policy, Audit trace) |
 | `mateone relay [--port 8083]` | `8083` | Start `mateone-relay` (Device Link WebSocket/HTTP, AgentNet tunnels, SSH relay, remote desktop gate) |
-| `mateone mcp [--port 8084]` | `8084` | Start `mateone-mcp-gateway` (JSON-RPC 2.0 `/mcp`, `team_*` & `plugin_*` tools, Browser/Docs runtime, CSP validator, Voice pricing, `/metrics`) |
+| `mateone mcp [--port 8084]` | `8084` | Start `mateone-mcp-gateway` (JSON-RPC 2.0 `/mcp`, 73 built-in tools: `ssh_*`, `browser_*`, `computer_*`, `android_*`, `team_*`, `plugin_*`, `memory_*`, `project_*`, CSP validator, Voice pricing, `/metrics`) |
 | `mateone daemon` | `8081-8084` | Run all four Rust services concurrently in one supervisor process |
 | `mateone start [--web-port 5173]` | `8081-8084`, `5173` | Run the 4-in-1 Rust daemon plus static SPA Web UI (`/__mateone_ports.json`, HTML port injection) for Zero-Java personal mode |
 
@@ -30,6 +30,7 @@ All authenticated APIs require `Authorization: Bearer <jwt>` (or `/api/v1/auth/l
 
 ### Models, Sessions, Orca, PR Follow-up
 - `/api/v1/models/**`: custom providers (`AES-256-GCM` secret vault), subscription pools, quota tracking, local Ollama/LM Studio discovery
+- `/v1/models`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages`: OpenAI/Anthropic-compatible cloud LLM gateway (JWT Bearer or `mo_live_*` key) preserving `tools`, `tool_calls`, reasoning, and multimodal payloads with billing, DLP, and channel fallback
 - `/api/v1/sessions/**`: inbox sections (`inbox`/`working`/`snoozed`/`archived`), priority ranking, cross-harness handoff, tags, public shares, subagent transcripts
 - `/api/v1/bots/**` & `/api/v1/bot-groups/**`: AI Companions studio profiles (with `canonicalSessionId` auto-resume, fallback chains, MCP plugin bindings), group chats, threads, plans, and governance policies
 - `/api/v1/orca/**`: Agent Teams collaboration (primary UI route `/teams`, `/orca` kept compatible), saved topology presets, attention reports
@@ -82,6 +83,21 @@ All enterprise endpoints enforce workspace membership and RBAC via `EnterpriseTe
 - **Local Media & Native Open**
   - `GET /v1/files/raw`: Stream local images and `.glb`/`.gltf`/`.obj` 3D assets directly with strict path-traversal protection (`403` on escape).
   - `POST /v1/files/open-native`: Open a project file (such as `.blend`) in the OS default application or reveal it in Finder/Explorer.
+- **SSH & Automated Ops Workbench**
+  - `/v1/ssh/profile`, `/v1/ssh/tools`, `/v1/ssh/events`: Runtime capability profile, tool descriptors, and SSE event stream.
+  - `/v1/ssh/hosts`, `/v1/ssh/hosts/import`, `/v1/ssh/hosts/sync-local`, `/v1/ssh/hosts/{id}/connect`, `/v1/ssh/hosts/{id}/disconnect`, `/v1/ssh/keys`, `/v1/ssh/host-keys`: Host vault CRUD, `~/.ssh/config` sync, key manager, and host key trust reset.
+  - `/v1/ssh/pty/open`, `/v1/ssh/pty/{session_id}/ws`, `/v1/ssh/pty/{session_id}/close`: Multi-tab PTY sessions (`8–16ms` micro-batched streaming; desktop Tauri v2 also mirrors high-frequency streams over `Channel`).
+  - `/v1/ssh/sftp/{list,read,write,mkdir,remove,rename,upload,download}` & `/v1/ssh/scripts/exec`: Remote file management, drag upload, LF/CRLF conversion, and script dispatch.
+  - `/v1/ssh/ops/{metrics,logs,service,containers,batch}`, `/v1/ssh/reviews`, `/v1/ssh/reviews/{id}/decide`, `/v1/ssh/audit`, `/v1/ssh/recordings`: Standardized ops probes, batch execution, Adversarial Review TOCTOU approval gate, SQLite audit ledger, and NDJSON/asciicast replay.
+- **Remote Connection & Home Gateway**
+  - `/v1/remote/overview`, `/v1/remote/config`, `/v1/remote/gateway/{start,stop}`, `/v1/remote/pair-code`, `/v1/remote/token/rotate`, `/v1/remote/peers/{peer_id}/revoke`, `/v1/remote/disconnect-all`, `/v1/remote/unattended`, `/v1/remote/tunnel/{start,stop}`: Home remote gateway lifecycle, pairing unlock, peer revocation, and daemon autostart.
+  - `/v1/remote/traffic`, `/v1/remote/desktop/snapshot`, `/v1/remote/terminal/ws`, `/v1/remote/power/{challenge,execute}`, `/v1/remote/wol`, `/v1/remote/ssh/authorize-key`: Traffic telemetry, remote terminal WS, power actions, Wake-on-LAN, and peer SSH key distribution.
+- **Browser Use (MV3 Extension + Isolated Chrome CDP)**
+  - `/api/local/browser-ext/status`, `/api/local/browser-ext/config`, `/api/local/browser-ext/pair-code`, `/api/local/browser-ext/pair`, `/api/local/browser-ext/clients/{client_id}`, `/api/local/browser-ext/ws`, `/api/local/browser-ext/actions`: 3-target router (`my_browser` / `isolated` / `sidebar`), 6-digit pairing, first-frame WS auth, policy guards, and automatic bare-URL normalization.
+  - `/api/local/browser-ext/isolated/{status,start,stop}`, `/api/local/browser-ext/clip`, `/api/local/browser-ext/clips`, `/api/local/browser-ext/open-dir`, `/api/local/browser-ext/download.zip`: Isolated Chrome CDP lifecycle, webpage quick-clips, and bundled extension package access.
+- **Computer Use & Android ADB Automation**
+  - `/api/local/computer-use/{status,config,actions}`: Cross-platform desktop automation (macOS / Windows / Linux 13-fn parity) with localized app launch aliases, host-window refusal, hotkey blocking, password-field refusal, and stale snapshot checks.
+  - `/api/local/android-use/{status,config,actions}`: Android ADB device enumeration, UI tree summaries, tap/swipe/keyevent/ASCII text actions with strict input guards.
 - **Runtime Process & Resource Monitor**
   - `GET /v1/runtime/resources`: Report host CPU/memory telemetry, active CLI turns, and warm daemon process pools.
   - `POST /v1/runtime/pools/evict`: Evict idle runtime/CLI worker pools to reclaim host memory.

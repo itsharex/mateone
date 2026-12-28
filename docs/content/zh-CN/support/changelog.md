@@ -2,6 +2,17 @@
 
 这里汇总 MateOne 正式版本的重点更新与升级说明。如需查看完整变更记录或下载安装包，请访问 [GitHub Releases](https://github.com/mateaix/mateone/releases)、[Gitee Releases](https://gitee.com/mateos/mateone/releases) 或仓库根目录的 [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md)。
 
+## v0.3.1 — 2026-12-27
+
+完整记录：[docs/releases/zh-CN/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md) · [English](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md)
+
+- **跨平台 SSH 与自动化运维工作台（`/ssh`）**：纯 Rust 组件化拆分（零 C 依赖），支持本机 SSH 配置自动同步、钥匙串与 SSH Agent 认证、多跳跳板机与端口转发；提供多标签/分屏 WebGL 终端、双栏 SFTP 拖拽上传与 LF/CRLF 编辑、高危命令拦截与对抗性审查门禁、SQLite 审计账本、终端录像回放、批量运维及 13 个 `ssh_*` MCP 工具。
+- **远程连接与家庭网关**：新增单端口 Rust 远程访问引擎，支持软件放在家中电脑时远程访问工作台与交互终端，含配对解锁门禁、Wake-on-LAN（WOL）唤醒、SSH 节点密钥管理、无锁指标采集、零缓冲代理与守护自启动。
+- **浏览器自动化（扩展 + 隔离 Chrome + 三目标路由）**：内置打包 MV3 浏览器扩展（支持 6 位配对码、WS 首帧鉴权、域名策略、重定向拦截、标签脱敏、安全上传、控制台/网络观测及网页快剪），配合内置隔离 Chrome CDP 引擎与自动回退、裸域名补全，暴露 18 个 `browser_*` MCP 工具。
+- **桌面操作（Computer Use）与 Android ADB 自动化**：实现 macOS / Windows / Linux 三端 13 项驱动接口对等，支持可见启动应用与常用中英文别名映射、窗口/AX 元素检查、桌面截屏、键鼠与多步编排；内置宿主防误触、危险热键拦截、密码框拒填与暂停开关；新增 Android ADB 自动化（`computer_*` 18 个 + `android_*` 7 个，本地 MCP 总计 73 个工具）。
+- **直连模型原生 MCP 工具调用闭环**：云端、本地与自定义 BYOK 模型均已接入统一本地 MCP 工具调用循环，支持流式 `tool_calls` 组装、优先读取 `structuredContent`、超大截图 base64 脱敏与自动回退。
+- **云端网关、界面打磨与依赖升级**：完善云端渠道调度、别名与折扣展示、模型选择器来源品牌图标、三端无边框标题栏与排版细节、伙伴开场词截断修复、定时任务 P0 修复，并升级全栈依赖。
+
 ## v0.3.0 — 2026-12-25
 
 完整记录：[docs/releases/zh-CN/0.3.0.md](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.0.md) · [English](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.0.md)
@@ -46,6 +57,7 @@
 
 ## 升级与下载
 
+- **从 `v0.3.0` 升级至 `v0.3.1`**：桌面端 Bundle ID 与 `~/.mateone/` 本地数据保持兼容；macOS 建议通过同证书签名包升级以保留辅助功能与录屏权限（TCC），并内置 `chrome-extension/` 扩展资源。
 - **从 `v0.2.x` 升级至 `v0.3.0`**：无数据库破坏性变更（沿用 Flyway V1–V7）；macOS 与 Windows 桌面端可在「设置 → 桌面更新」一键完成 Ed25519 签名校验的应用内自动更新（GitHub 主源 + Gitee 镜像回退）。
 - **从 `v0.1.0` 升级至 `v0.2.x`**：由于 `v0.1.0` 未内置自动更新器，请直接下载并覆盖安装一次最新安装包，应用标识与 `~/.mateone/` 本地数据会完整保留。
 - **安装包与校验和**：查看[桌面应用指南](../start/desktop.md)了解系统要求、Gatekeeper 校验与双源镜像说明。

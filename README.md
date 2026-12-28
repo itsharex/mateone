@@ -31,6 +31,8 @@ One goal splits into three isolated Git worktrees, converges on a human review g
 | **Parallel Agent Teams & Worktrees** | Run teammates in isolated Git worktrees, review **Split / Unified** diffs with file filter & post-turn auto-refresh, inspect smart collapsible code blocks (wrap + terminal prefill), track per-turn ChangeSets with rich rewind preview, and confirm high-risk actions via flattened tool-call & approval cards. |
 | **Daily workflow** | Dual-pane model picker & reasoning effort bar, sandboxed HTML live preview & Markdown/HTML/PDF deliverable cards, in-chat 2-role parallel Squad, Companions & live Group Collaboration Studio (history, timers, tool status), proactive skills & live MCP playground (`team_*` / `plugin_*`), visual Cron builder, **8 IM platforms**, and 12-week heatmap. |
 | **Solo laptop → Enterprise server** | Run solo in SQLite mode with no Java required. Switch to Hybrid or Docker Compose for multi-tenant RBAC, Flyway V6/V7 persistence, org FinOps/DLP Governance console, live SSE sync, IM approval dispatch, real SSH / cloud sandbox compute offload, and Executive ROI—all in this repo. |
+| **SSH & Automated Ops + Home Gateway** | Pure-Rust SSH workbench (`/ssh`, zero C deps) with `~/.ssh/config` sync, keyring/SSH Agent auth, JumpHost & port forwards, multi-tab/split `xterm.js` WebGL terminal, dual-pane SFTP drag upload & LF/CRLF editor, high-risk guard with **Adversarial Review** gate, SQLite audit ledger, session replay, batch ops, and 13 `ssh_*` MCP tools. Single-port home remote gateway supports pairing unlock, Wake-on-LAN (WOL), SSH peer keys, and remote terminal. |
+| **Browser Use, Computer Use & Android ADB** | Bundles the Chrome/Edge MV3 extension (`apps/chrome-extension`) plus a built-in isolated Chrome CDP backend with automatic fallback & bare-URL normalization. Cross-platform macOS / Windows / Linux Computer Use (13-fn parity, visible app launch with localized aliases, safety guards) and Android ADB expose 43 automation MCP tools (73 total on `:8084/mcp`), callable natively by CLIs and direct Cloud/Local/BYOK models. |
 | **Signed Desktop Auto-Updates** | Starting from `v0.2.0`, macOS and Windows desktop builds include Ed25519-verified in-app auto-updates via GitHub Releases with Gitee fallback (`docs/releases/latest-gitee.json`). |
 
 ## Quick start
@@ -183,7 +185,7 @@ Already using Magpie? [Connect its gateway](docs/content/en/models/local.md#conn
 
 - **Use the workspace** · [Documentation home](docs/content/en/start/home.md) · [30 Local CLIs & bridge reference](docs/CLI_AND_BRIDGE.md) · [Blender 3D & MCP guide](docs/content/en/workspace/blender-mcp.md) · [Complete Chinese reference](docs/USER_GUIDE.md)
 - **Deploy and integrate** · [Install and quick start](docs/content/en/start/install.md) · [API reference](docs/API.md) · [Architecture](ARCHITECTURE.md)
-- **Contribute** · [Contributing guide](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Report a security issue](SECURITY.md) · [All documentation](docs/README.md)
+- **Contribute** · [Contributing guide](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Report a security issue](SECURITY.md) · [All documentation](docs/README.md)
 
 ## Get help or contribute
 

@@ -31,6 +31,8 @@
 | **并行智能体团队与 Git Worktree** | 多成员在各自独立的 Git 工作树里并行改代码，支持 **Split / Unified 双模式 Diff**、文件过滤与轮次后自动刷新，智能代码块（换行 / 折叠 / 一键预填终端）、富信息回滚预览、扁平化工具调用卡片与审批确认。 |
 | **日常顺手功能** | 双栏模型选择器与直达推理强度条、沙箱 HTML 实时预览与 Markdown/HTML/PDF 交付物卡片、会话内双角色并行小队、伙伴与群聊实时工作室（历史记录、实时计时与工具状态）、主动式技能与 MCP 演练场（`team_*` / `plugin_*`）、可视化 Cron 构建器、**8 大 IM 平台**与 12 周活跃热力图。 |
 | **个人单机 → 企业级控制平面** | 个人本机走免 Java 的 SQLite 模式，启动就能用；团队/企业可切换混合模式或 Docker Compose，开启多租户 RBAC、Flyway V6/V7 持久化、策略治理控制台、实时 SSE 事件流、IM 审批卡派发、真实 SSH/云沙箱算力卸载与高管 ROI 账本。 |
+| **SSH 运维工作台与远程回家网关** | 纯 Rust 组件化 SSH 工作台（`/ssh`，零 C 依赖）：`~/.ssh/config` 自动同步、钥匙串/SSH Agent 认证、JumpHost 多跳与端口转发、多标签/分屏 `xterm.js` WebGL 终端、双栏 SFTP 拖拽上传与 LF/CRLF 编辑器、高危拦截与**对抗性审查**门禁、SQLite 审计账本、终端录像回放、批量执行及 13 个 `ssh_*` MCP 工具。单端口家庭远程网关支持配对解锁、Wake-on-LAN（WOL）、SSH 节点密钥分发与远程终端。 |
+| **浏览器操作、桌面操控与 Android ADB** | 桌面端内置 Chrome/Edge MV3 扩展（`apps/chrome-extension`）与隔离 Chrome CDP 引擎，默认 `sidebar` 或扩展未连时自动回退并补全裸域名。macOS / Windows / Linux 三端 Computer Use（13 项接口对等、可见启动与中英文别名、宿主防误触与热键拦截）及 Android ADB 共暴露 43 个自动化 MCP 工具（`:8084/mcp` 总计 73 个），CLI 与直连云端/本地/BYOK 模型均可直接调用。 |
 | **桌面端签名自动更新** | 自 `v0.2.0` 起内置 Tauri v2 Ed25519 签名校验应用内自动更新（GitHub Releases 主源 + Gitee `docs/releases/latest-gitee.json` 回退）。 |
 
 ## 快速开始
@@ -183,7 +185,7 @@ docker compose ps
 
 - **使用工作台** · [用户手册](docs/USER_GUIDE.md) · [30 款本地 CLI 与模型桥接](docs/CLI_AND_BRIDGE.md) · [Blender 3D 与 MCP 教程](docs/content/zh-CN/workspace/blender-mcp.md)
 - **部署与集成** · [本地开发、桌面端与团队部署](docs/DEPLOYMENT.md) · [API 参考](docs/API.md) · [架构说明](ARCHITECTURE.md)
-- **参与项目** · [贡献指南](CONTRIBUTING.md) · [治理模型](GOVERNANCE.md) · [行为准则](CODE_OF_CONDUCT.md) · [支持与求助](SUPPORT.md) · [更新日志](CHANGELOG.md) · [v0.3.0 发布说明](docs/releases/zh-CN/0.3.0.md) · [安全问题反馈](SECURITY.md) · [全部文档](docs/README.md)
+- **参与项目** · [贡献指南](CONTRIBUTING.md) · [治理模型](GOVERNANCE.md) · [行为准则](CODE_OF_CONDUCT.md) · [支持与求助](SUPPORT.md) · [更新日志](CHANGELOG.md) · [v0.3.1 发布说明](docs/releases/zh-CN/0.3.1.md) · [v0.3.0 发布说明](docs/releases/zh-CN/0.3.0.md) · [安全问题反馈](SECURITY.md) · [全部文档](docs/README.md)
 
 ## 求助与参与贡献
 

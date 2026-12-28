@@ -31,6 +31,8 @@ Un objetivo se divide en tres árboles Git aislados, converge en una revisión h
 | **Equipos de agentes y Worktrees** | Trabaja en árboles Git aislados con visor **Split / Unified** (filtro y actualización automática), bloques de código con ajuste/envío a terminal, vista previa de reversión, tarjetas planas de herramientas y aprobaciones. |
 | **Flujo diario** | Selector de modelo de doble panel y barra de esfuerzo, vista previa HTML en sandbox y tarjetas de entregables (Markdown/HTML/PDF), Squad paralelo en chat, compañeros y grupos en vivo (historial, temporizador y herramientas), habilidades proactivas y playground MCP (`team_*` / `plugin_*`), Cron visual, **8 plataformas IM** y mapa de calor de 12 semanas. |
 | **Equipo personal → Servidor empresarial** | Empieza en SQLite local sin Java. Cambia a modo híbrido o Docker Compose para RBAC multi-tenant, persistencia Flyway V6/V7, consola de Gobernanza, flujo SSE en vivo, envío real de aprobaciones IM, descarga SSH/sandbox y ROI agregado. |
+| **Banco SSH y pasarela doméstica** | Banco SSH en Rust puro (`/ssh`, sin deps C): sincronización `~/.ssh/config`, llavero/SSH Agent, JumpHost, terminal WebGL multipestaña/dividido, SFTP por arrastre y editor LF/CRLF, guardia de riesgo con **Revisión Adversarial**, auditoría SQLite, reproducción de sesiones, ejecución por lotes y 13 herramientas MCP `ssh_*`. Acceso remoto doméstico por un solo puerto con Wake-on-LAN (WOL), desbloqueo por emparejamiento y claves SSH. |
+| **Navegador, Computer Use y Android ADB** | Integra la extensión MV3 (`apps/chrome-extension`) y Chrome aislado vía CDP con fallback automático y normalización de URL. Computer Use en macOS / Windows / Linux (paridad de 13 funciones, apertura visible con alias localizados y salvaguardas) más Android ADB exponen 43 herramientas MCP de automatización (73 en `:8084/mcp`), invocables desde CLI y modelos directos Cloud/Local/BYOK. |
 | **Actualización automática firmada** | Desde `v0.2.0`, la app de escritorio incluye actualizaciones integradas verificadas con Ed25519 vía GitHub Releases y respaldo en Gitee (`docs/releases/latest-gitee.json`). |
 
 ## Inicio rápido
@@ -168,7 +170,7 @@ Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tare
 
 - **Uso diario** · [Guía en español](docs/content/es/start/home.md) · [30 CLI locales y puente](docs/CLI_AND_BRIDGE.md) · [Blender 3D y MCP](docs/content/es/workspace/blender-mcp.md)
 - **Despliegue y API** · [Instalación e inicio](docs/content/es/start/install.md) · [Referencia API](docs/API.md) · [Architecture](ARCHITECTURE.md)
-- **Contribuir** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [Toda la documentación](docs/README.md)
+- **Contribuir** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [Toda la documentación](docs/README.md)
 
 ## Ayuda y contribuciones
 

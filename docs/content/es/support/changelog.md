@@ -2,6 +2,17 @@
 
 Consulta las novedades y notas de actualización de cada versión oficial de MateOne. Para el historial completo e instaladores, visita [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases) o el archivo [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md) del repositorio.
 
+## v0.3.1 — 2026-12-27
+
+Notas completas: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)
+
+- **Banco de trabajo SSH y operaciones automatizadas (`/ssh`)**: Crates en Rust puro (sin dependencias C) con sincronización automática de config SSH, llavero/SSH Agent, JumpHost y reenvío de puertos, terminal WebGL multipestaña/dividido, SFTP con carga por arrastre y editor LF/CRLF, guardia de riesgo con Revisión Adversarial, auditoría SQLite, reproducción de sesiones, ejecución por lotes y 13 herramientas MCP `ssh_*`.
+- **Conexión remota y pasarela doméstica**: Motor Rust de un solo puerto para acceder remotamente al espacio de trabajo y terminal de tu equipo doméstico, con puerta de emparejamiento, Wake-on-LAN (WOL), claves SSH entre nodos, telemetría sin bloqueos, proxy sin búfer y arranque automático.
+- **Automatización de navegador (extensión + Chrome aislado + 3 objetivos)**: Extensión MV3 integrada (emparejamiento de 6 dígitos, autenticación WS en primer fotograma, políticas de dominio, bloqueo de redirecciones, redacción de pestañas, carga segura, observabilidad y recorte rápido) junto con Chrome aislado vía CDP, fallback automático, normalización de URL y 18 herramientas MCP `browser_*`.
+- **Computer Use y automatización Android ADB**: Paridad total de 13 funciones en macOS, Windows y Linux, apertura visible de apps con alias localizados, inspección de ventanas/AX, capturas de escritorio, secuencias de ratón/teclado, salvaguardas, pausa y Android ADB (18 `computer_*` + 7 `android_*`; 73 herramientas MCP en total).
+- **Bucle nativo MCP para modelos directos**: Los modelos en la nube, locales y BYOK ahora invocan herramientas MCP locales mediante ensamblaje SSE de `tool_calls`, preferencia por `structuredContent`, recorte de imágenes base64 grandes y fallback automático.
+- **Pasarela cloud, pulido UI y dependencias**: Mejoras en enrutamiento/alias/descuentos, logotipos de origen en el selector de modelos, ajustes de barra de título en 3 SO, truncado de prompts iniciales, correcciones P0 del planificador y actualización de dependencias.
+
 ## v0.3.0 — 2026-12-25
 
 Notas completas: [docs/releases/en/0.3.0.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.0.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.0.md)
@@ -46,6 +57,7 @@ Notas completas: [docs/releases/en/0.1.0.md](https://github.com/mateaix/mateone/
 
 ## Actualización y descargas
 
+- **De `v0.3.0` a `v0.3.1`**: El identificador y los datos en `~/.mateone/` se mantienen compatibles; en macOS actualizar con el mismo certificado conserva permisos de accesibilidad/grabación (TCC) y `chrome-extension/` viene integrado.
 - **De `v0.2.x` a `v0.3.0`**: Sin cambios incompatibles de base de datos (Flyway permanece en V1–V7); macOS y Windows pueden actualizar en un clic desde **Ajustes → Actualizaciones de escritorio** con verificación Ed25519 (GitHub principal y espejo Gitee).
 - **De `v0.1.0` a `v0.2.x`**: Como `v0.1.0` no incluía actualizador integrado, instala la última versión directamente encima una sola vez. Tu identificador y los datos en `~/.mateone/` se conservan intactos.
 - **Instaladores y sumas de verificación**: Consulta la [guía de escritorio](../start/desktop.md) para requisitos, verificación y espejos.

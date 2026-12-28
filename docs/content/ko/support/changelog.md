@@ -2,6 +2,17 @@
 
 MateOne 정식 릴리스의 주요 변경 사항과 업그레이드 안내입니다. 전체 이력과 설치 파일은 [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases) 또는 저장소의 [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md)에서 확인할 수 있습니다.
 
+## v0.3.1 — 2026-12-27
+
+상세 기록: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)
+
+- **크로스플랫폼 SSH 및 자동화 운영 워크벤치(`/ssh`)**: 순수 Rust 크레이트(C 의존성 없음)로 SSH 설정 자동 동기화, 키체인/SSH Agent 인증, JumpHost·포트 포워딩, 멀티탭/분할 WebGL 터미널, SFTP 드래그 업로드 및 LF/CRLF 편집기, 고위험 차단·적대적 리뷰 게이트, SQLite 감사 원장, 세션 녹화/재생, 일괄 실행, 13개 `ssh_*` MCP 도구를 제공합니다.
+- **원격 연결 및 홈 게이트웨이**: 단일 포트 Rust 원격 접근 엔진으로 집 PC의 작업 공간과 터미널에 원격 접속할 수 있으며, 페어링 잠금 해제, Wake-on-LAN(WOL), SSH 피어 키 관리, 락프리 텔레메트리, 무버퍼 프록시, 데몬 자동 시작을 지원합니다.
+- **브라우저 자동화(확장 + 격리 Chrome + 3대상 라우터)**: MV3 확장을 내장(6자리 페어링, WS 첫 프레임 인증, 도메인 정책, 리다이렉트 차단, 탭 마스킹, 안전 업로드, 관측, 빠른 클립)하고 격리 Chrome CDP 백엔드, 자동 폴백, URL 보정, 18개 `browser_*` MCP 도구를 제공합니다.
+- **Computer Use 및 Android ADB 자동화**: macOS / Windows / Linux 13개 함수 드라이버 동등성, 다국어 앱 별칭을 포함한 가시적 앱 실행, 창/AX 검사, 화면 캡처, 포인터/키보드 시퀀스, 안전 가드, 일시정지, Android ADB(`computer_*` 18 + `android_*` 7, 총 73개 MCP 도구)를 추가했습니다.
+- **직접 연결 모델의 네이티브 MCP 도구 호출 루프**: 클라우드·로컬·BYOK 모델도 스트리밍 `tool_calls` 조립, `structuredContent` 우선 파싱, 대용량 base64 축소, 자동 폴백을 통해 로컬 MCP 도구를 직접 실행합니다.
+- **클라우드 게이트웨이·UI 개선·의존성 업그레이드**: 채널 라우팅/별칭/할인 표시, 모델 선택기 출처별 브랜드 로고, 3 OS 프레임리스 타이틀바/레이아웃 개선, 시작 프롬프트 말줄임 수정, 스케줄러 P0 수정, 전체 스택 의존성 업그레이드를 완료했습니다.
+
 ## v0.3.0 — 2026-12-25
 
 상세 기록: [docs/releases/en/0.3.0.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.0.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.0.md)
@@ -46,6 +57,7 @@ MateOne 정식 릴리스의 주요 변경 사항과 업그레이드 안내입니
 
 ## 업그레이드 및 다운로드
 
+- **`v0.3.0`에서 `v0.3.1`로 업그레이드**: 앱 식별자와 `~/.mateone/` 로컬 데이터는 그대로 호환되며, macOS에서 동일 서명 인증서로 업데이트하면 손쉬운 사용 및 화면 기록 권한(TCC)이 유지되고 `chrome-extension/` 리소스가 내장됩니다.
 - **`v0.2.x`에서 `v0.3.0`으로 업그레이드**: DB 호환성 깨짐이 없습니다(Flyway V1–V7 유지). macOS·Windows 데스크톱은 **설정 → 데스크톱 업데이트**에서 Ed25519 서명 검증을 거친 원클릭 자동 업데이트를 이용할 수 있습니다(GitHub 기본 + Gitee 미러).
 - **`v0.1.0`에서 `v0.2.x`로 업그레이드**: `v0.1.0`에는 자동 업데이터가 내장되어 있지 않으므로 최신 설치 파일을 한 번 직접 덮어 설치해 주세요. 앱 식별자와 `~/.mateone/` 데이터는 그대로 유지됩니다.
 - **설치 파일 및 체크섬**: 시스템 요구 사항과 검증 방법은 [데스크톱 앱 안내](../start/desktop.md)를 참고하세요.

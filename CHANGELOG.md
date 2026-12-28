@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (0.3.1-SNAPSHOT)
 
-- **Fixed**: Constrained long companion starter-prompt chips inside `CompanionChatBanner`, `CompanionCreateModal`, and `BotSettingsDrawer` so they truncate with ellipses and full hover `title` instead of overflowing card borders (`3e9674b`).
+Draft notes: [中文 (0.3.1.md)](docs/releases/zh-CN/0.3.1.md) · [English (0.3.1.md)](docs/releases/en/0.3.1.md)
+
+- **SSH & Automated Ops Workbench (`/ssh`)**: Pure-Rust crates (`ssh-core` / `ssh-audit` / `ssh-agent-tools` / `ops-platform`), `~/.ssh/config` auto-sync, OS keyring & SSH Agent auth, JumpHost & port forwards, multi-tab/split `xterm.js` WebGL terminal (`8–16ms` micro-batched streaming, Tauri `Channel` + WS), dual-pane SFTP uploader & LF/CRLF editor, high-risk guard with **Adversarial Review** TOCTOU gate, SQLite audit ledger, NDJSON replay, batch ops, and 13 `ssh_*` MCP tools.
+- **Remote Connection & Home Gateway**: Single-port Rust remote access engine with pairing unlock gate, Wake-on-LAN (WOL), SSH peer key distribution, lock-free telemetry, zero-buffering proxy, daemon autostart, and stress test report (`docs/performance/REMOTE_ACCESS_STRESS_TEST.md`).
+- **Browser Use (MV3 Extension + Isolated Chrome)**: Bundled `apps/chrome-extension` with 6-digit pairing, WS first-frame auth, domain policy & redirect blocking, tab redaction, stale-ref guards, waits, safe uploads, console/network/dialog observability, quick-clip context menus, isolated Chrome CDP backend, bare-URL normalization, automatic `sidebar`/disconnected `my_browser` fallback, and 18 `browser_*` MCP tools.
+- **Computer Use & Android ADB**: Full macOS / Windows / Linux 13-fn driver parity, visible app launching with localized aliases (`计算器` → `Calculator` / `calc` / `gnome-calculator`), AX inspection, desktop capture, pointer/keyboard sequences, safety guards (host refusal, hotkey block, password-field refusal, stale snapshot check), Android ADB UI summaries, and 25 MCP tools (73 total on `:8084/mcp`).
+- **Direct LLM MCP Tool-Calling Loop**: Added `mcpToolLoop.ts` across Cloud (`/v1/chat/completions`), Local, and BYOK turns with fragmented SSE `tool_calls` assembly, MCP `structuredContent` preference, large base64 stripping, live tool cards, and `ToolsUnsupportedError` fallback.
+- **Cloud Gateway, UI Polish & Dependencies**: Improved cloud channel routing/aliases/discounts, left-rail model source logos, frameless desktop titlebar/layout polish, companion starter-prompt truncation (`3e9674b`), scheduler P0 fixes, and Web/Docs/Java/Rust/Docker/CI dependency upgrades.
 
 ## [0.3.0] - 2026-12-25
 
