@@ -70,9 +70,21 @@ export function GitStudioView({
   const [rootPath, setRootPath] = useState<string>(() => initialTarget?.rootPath || resolveDefaultRoot());
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [tab, setTab] = useState<GitStudioTab>(() => initialTarget?.tab || 'commit');
+  const [visitedTabs, setVisitedTabs] = useState<Set<GitStudioTab>>(() => new Set([initialTarget?.tab || 'commit']));
   const [focusCommitOid, setFocusCommitOid] = useState<string | null>(() => initialTarget?.commitOid ?? null);
+  const [focusFilePath, setFocusFilePath] = useState<string | null>(() => initialTarget?.preferredFilePath ?? null);
   const [logPathFilter, setLogPathFilter] = useState<string | null>(null);
   const [readerFilePath, setReaderFilePath] = useState<string | null>(() => initialTarget?.path ?? null);
+
+  const switchTab = useCallback((next: GitStudioTab) => {
+    setTab(next);
+    setVisitedTabs((prev) => {
+      if (prev.has(next)) return prev;
+      const copy = new Set(prev);
+      copy.add(next);
+      return copy;
+    });
+  }, []);
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyNet, setBusyNet] = useState<'pull' | 'push' | null>(null);
@@ -87,10 +99,11 @@ export function GitStudioView({
   useEffect(() => {
     if (!initialTarget?.rootPath) return;
     setRootPath(initialTarget.rootPath);
-    if (initialTarget.tab) setTab(initialTarget.tab);
+    if (initialTarget.tab) switchTab(initialTarget.tab);
     if (initialTarget.commitOid) setFocusCommitOid(initialTarget.commitOid);
+    if (initialTarget.preferredFilePath) setFocusFilePath(initialTarget.preferredFilePath);
     if (initialTarget.path) setReaderFilePath(initialTarget.path);
-  }, [initialTarget]);
+  }, [initialTarget, switchTab]);
 
   const notify = useCallback((text: string, isError = false) => {
     setNotice({ text, isError });
@@ -299,7 +312,7 @@ export function GitStudioView({
                 key={item.id}
                 type="button"
                 data-testid={`git-studio-tab-${item.id}`}
-                onClick={() => setTab(item.id)}
+                onClick={() => switchTab(item.id)}
                 className="relative inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors"
                 style={{
                   borderColor: active ? 'var(--mo-fg-primary)' : 'transparent',
@@ -360,46 +373,61 @@ export function GitStudioView({
             </p>
             <button
               type="button"
-              onClick={() => setTab('reader')}
+              onClick={() => switchTab('reader')}
               className="cursor-pointer rounded-full px-4 py-1.5 text-xs font-semibold"
               style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
             >
               {t('gitStudio.openCodeReaderInstead')}
             </button>
           </div>
-        ) : tab === 'commit' ? (
-          <GitCommitPanel
-            rootPath={rootPath}
-            status={status}
-            onRefresh={refreshStatus}
-            onNotify={notify}
-          />
-        ) : tab === 'log' ? (
-          <GitLogPanel
-            rootPath={rootPath}
-            focusCommitOid={focusCommitOid}
-            pathFilter={logPathFilter}
-            onClearPathFilter={() => setLogPathFilter(null)}
-            onRefreshParent={refreshStatus}
-            onNotify={notify}
-          />
         ) : (
-          <GitCodeReaderPanel
-            rootPath={rootPath}
-            initialFilePath={readerFilePath}
-            onOpenFileHistory={(path) => {
-              setLogPathFilter(path);
-              setFocusCommitOid(null);
-              setTab('log');
-            }}
-            onJumpToCommit={(oid) => {
-              setLogPathFilter(null);
-              setFocusCommitOid(oid);
-              setTab('log');
-            }}
-            onSendToChat={onSendToChat}
-            onNotify={notify}
-          />
+          <>
+            {visitedTabs.has('commit') && (
+              <div className={tab === 'commit' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+                <GitCommitPanel
+                  rootPath={rootPath}
+                  status={status}
+                  onRefresh={refreshStatus}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+            {visitedTabs.has('log') && (
+              <div className={tab === 'log' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+                <GitLogPanel
+                  rootPath={rootPath}
+                  focusCommitOid={focusCommitOid}
+                  preferredFilePath={focusFilePath}
+                  pathFilter={logPathFilter}
+                  onClearPathFilter={() => setLogPathFilter(null)}
+                  onRefreshParent={refreshStatus}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+            {visitedTabs.has('reader') && (
+              <div className={tab === 'reader' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+                <GitCodeReaderPanel
+                  rootPath={rootPath}
+                  initialFilePath={readerFilePath}
+                  onOpenFileHistory={(path) => {
+                    setLogPathFilter(path);
+                    setFocusCommitOid(null);
+                    setFocusFilePath(path);
+                    switchTab('log');
+                  }}
+                  onJumpToCommit={(oid, filePath) => {
+                    setLogPathFilter(null);
+                    setFocusCommitOid(oid);
+                    setFocusFilePath(filePath ?? null);
+                    switchTab('log');
+                  }}
+                  onSendToChat={onSendToChat}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
 

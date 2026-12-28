@@ -1,17 +1,30 @@
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+use parking_lot::RwLock;
 
 use crate::runner::{
     detect_git_root, ensure_confined_existing_path, ensure_confined_write_path,
     ensure_not_git_metadata, resolve_dir_root, run_git, run_git_raw, validate_rel_path,
     DEFAULT_GIT_TIMEOUT,
 };
-use crate::status::read_status;
+use crate::status::{cached_status_map, read_status};
 use crate::types::{
-    BlameLine, CodeFileResponse, FileTreeNode, GitStudioError, ProjectTreeResponse, Result,
+    BlameLine, CodeFileResponse, DirEntryItem, DirectoryListingResponse, FileBlameResponse,
+    FileIndexResponse, FileTreeNode, GitStudioError, ProjectTreeResponse, Result,
     SaveCodeFileResponse, SearchCodeResponse, SearchMatchItem, MAX_CODE_FILE_BYTES,
-    MAX_SEARCH_MATCHES, MAX_TREE_ENTRIES,
+    MAX_INDEX_FILES, MAX_SEARCH_MATCHES, MAX_TREE_ENTRIES,
 };
+
+const IGNORE_CACHE_TTL: Duration = Duration::from_secs(10);
+const INDEX_CACHE_TTL: Duration = Duration::from_secs(15);
+
+static IGNORE_CACHE: LazyLock<RwLock<HashMap<(PathBuf, String), (Instant, HashSet<String>)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+static INDEX_CACHE: LazyLock<RwLock<HashMap<PathBuf, (Instant, Vec<String>, bool)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -377,11 +390,18 @@ pub async fn read_code_file(
     }
 
     let size_bytes = meta.len();
-    let bytes = std::fs::read(&target)?;
-    let truncated = bytes.len() > MAX_CODE_FILE_BYTES;
-    let slice = &bytes[..bytes.len().min(MAX_CODE_FILE_BYTES)];
-    let binary = memchr::memchr(0, &slice[..slice.len().min(8192)]).is_some();
+    let target_clone = target.clone();
+    let (bytes, truncated, binary) = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
+        let bytes = std::fs::read(&target_clone)?;
+        let truncated = bytes.len() > MAX_CODE_FILE_BYTES;
+        let slice = &bytes[..bytes.len().min(MAX_CODE_FILE_BYTES)];
+        let binary = memchr::memchr(0, &slice[..slice.len().min(8192)]).is_some();
+        Ok((bytes, truncated, binary))
+    })
+    .await
+    .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))??;
 
+    let slice = &bytes[..bytes.len().min(MAX_CODE_FILE_BYTES)];
     let content = if binary {
         String::new()
     } else {
@@ -399,21 +419,9 @@ pub async fn read_code_file(
     let mut blame_error = None;
 
     if let Some(ref g_root) = git_root {
-        let g_root_str = g_root.to_string_lossy();
-        if let Ok(st) = read_status(&g_root_str).await {
-            for e in st
-                .conflicted
-                .iter()
-                .chain(st.unstaged.iter())
-                .chain(st.staged.iter())
-                .chain(st.untracked.iter())
-            {
-                if e.path == rel {
-                    git_status = Some(e.kind.short_code().to_string());
-                    break;
-                }
-            }
-        }
+        // O(1) cache lookup — never spawn `git status` on file open!
+        let st_map = cached_status_map(g_root);
+        git_status = st_map.get(&rel).cloned();
         if with_blame && !binary {
             let args = vec![
                 "blame".to_string(),
@@ -452,6 +460,376 @@ pub async fn read_code_file(
         git_status,
         blame,
         blame_error,
+    })
+}
+
+/// Dedicated on-demand blame endpoint so opening code files stays <5ms.
+pub async fn read_file_blame(raw_root: &str, raw_path: &str) -> Result<FileBlameResponse> {
+    let dir = resolve_dir_root(raw_root)?;
+    let g_root = detect_git_root(&dir)
+        .await
+        .ok_or_else(|| GitStudioError::NotAGitRepo(format!("{}", dir.display())))?;
+    let rel = validate_rel_path(raw_path)?;
+    ensure_not_git_metadata(&rel)?;
+    let _target = ensure_confined_existing_path(&g_root, &rel)?;
+
+    let args = vec![
+        "blame".to_string(),
+        "--porcelain".to_string(),
+        "--".to_string(),
+        rel.clone(),
+    ];
+    let out = run_git_raw(&g_root, &args, None, DEFAULT_GIT_TIMEOUT, 4 * 1024 * 1024).await?;
+    if out.exit_code != 0 {
+        return Ok(FileBlameResponse {
+            root_path: g_root.to_string_lossy().into_owned(),
+            path: rel,
+            blame: Vec::new(),
+            blame_error: Some(if out.stderr.is_empty() {
+                "blame unavailable".to_string()
+            } else {
+                out.stderr
+            }),
+        });
+    }
+    let text = out.stdout_lossy();
+    let blame = tokio::task::spawn_blocking(move || parse_blame_porcelain(&text))
+        .await
+        .unwrap_or_default();
+
+    Ok(FileBlameResponse {
+        root_path: g_root.to_string_lossy().into_owned(),
+        path: rel,
+        blame,
+        blame_error: None,
+    })
+}
+
+/// Computes `git check-ignore --stdin -z` for a single directory's direct children with a 10s TTL cache.
+async fn ignored_children_set(
+    repo_root: &Path,
+    rel_dir: &str,
+    rel_paths: &[String],
+) -> HashSet<String> {
+    if rel_paths.is_empty() {
+        return HashSet::new();
+    }
+    let cache_key = (repo_root.to_path_buf(), rel_dir.to_string());
+    {
+        let guard = IGNORE_CACHE.read();
+        if let Some((ts, set)) = guard.get(&cache_key) {
+            if ts.elapsed() <= IGNORE_CACHE_TTL {
+                return set.clone();
+            }
+        }
+    }
+
+    let mut stdin_buf = Vec::with_capacity(rel_paths.len() * 24);
+    for p in rel_paths {
+        stdin_buf.extend_from_slice(p.as_bytes());
+        stdin_buf.push(0);
+    }
+    let args = vec![
+        "check-ignore".to_string(),
+        "--stdin".to_string(),
+        "-z".to_string(),
+    ];
+    let mut ignored = HashSet::new();
+    if let Ok(out) = run_git_raw(
+        repo_root,
+        &args,
+        Some(&stdin_buf),
+        DEFAULT_GIT_TIMEOUT,
+        512 * 1024,
+    )
+    .await
+    {
+        // exit_code 0 means at least one path ignored, 1 means none ignored.
+        if out.exit_code == 0 {
+            for rec in out.stdout.split(|&b| b == 0) {
+                if !rec.is_empty() {
+                    ignored.insert(String::from_utf8_lossy(rec).into_owned());
+                }
+            }
+        }
+    }
+
+    let mut guard = IGNORE_CACHE.write();
+    if guard.len() > 256 {
+        guard.retain(|_, (ts, _)| ts.elapsed() <= IGNORE_CACHE_TTL);
+    }
+    guard.insert(cache_key, (Instant::now(), ignored.clone()));
+    ignored
+}
+
+fn dir_git_status(status_map: &HashMap<String, String>, rel_path: &str, is_dir: bool) -> Option<String> {
+    if status_map.is_empty() {
+        return None;
+    }
+    if !is_dir {
+        return status_map.get(rel_path).cloned();
+    }
+    let prefix = format!("{rel_path}/");
+    let mut best: Option<String> = None;
+    for (k, v) in status_map {
+        if k.starts_with(&prefix) {
+            merge_status(&mut best, v);
+        }
+    }
+    best
+}
+
+fn compact_single_child_dir(root: &Path, start_rel: &str, start_name: &str) -> Option<(String, String)> {
+    let mut cur_rel = start_rel.to_string();
+    let mut label_parts = vec![start_name.to_string()];
+    for _ in 0..4 {
+        let cur_abs = root.join(&cur_rel);
+        let Ok(rd) = std::fs::read_dir(&cur_abs) else {
+            break;
+        };
+        let mut only_dir: Option<(String, String)> = None;
+        let mut count = 0usize;
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" || name == ".DS_Store" {
+                continue;
+            }
+            count += 1;
+            if count > 1 {
+                only_dir = None;
+                break;
+            }
+            let Ok(ft) = entry.file_type() else {
+                only_dir = None;
+                break;
+            };
+            if ft.is_dir() {
+                let next_rel = format!("{cur_rel}/{name}");
+                only_dir = Some((name, next_rel));
+            } else {
+                only_dir = None;
+                break;
+            }
+        }
+        match only_dir {
+            Some((name, next_rel)) => {
+                label_parts.push(name);
+                cur_rel = next_rel;
+            }
+            None => break,
+        }
+    }
+    if label_parts.len() > 1 {
+        Some((cur_rel, label_parts.join("/")))
+    } else {
+        None
+    }
+}
+
+/// Fast Zed-style lazy single-directory listing. Never truncates entries regardless of repo size.
+pub async fn list_directory(
+    raw_root: &str,
+    raw_rel: Option<&str>,
+) -> Result<DirectoryListingResponse> {
+    let dir = resolve_dir_root(raw_root)?;
+    let git_root = detect_git_root(&dir).await;
+    let is_git_repo = git_root.is_some();
+    let effective_root = git_root.clone().unwrap_or_else(|| dir.clone());
+    let root_str = effective_root.to_string_lossy().into_owned();
+
+    let rel_clean = match raw_rel.map(str::trim) {
+        None | Some("") | Some(".") => String::new(),
+        Some(r) => {
+            let v = validate_rel_path(r)?;
+            ensure_not_git_metadata(&v)?;
+            v
+        }
+    };
+
+    let target_dir = if rel_clean.is_empty() {
+        effective_root.clone()
+    } else {
+        ensure_confined_existing_path(&effective_root, &rel_clean)?
+    };
+
+    let rel_for_scan = rel_clean.clone();
+    let raw_entries = tokio::task::spawn_blocking(move || -> Result<Vec<(String, String, bool, Option<u64>)>> {
+        let rd = std::fs::read_dir(&target_dir)?;
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" || name == ".DS_Store" {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let is_dir = ft.is_dir();
+            if !is_dir && !ft.is_file() && !ft.is_symlink() {
+                continue;
+            }
+            let size = if is_dir {
+                None
+            } else {
+                entry.metadata().ok().map(|m| m.len())
+            };
+            let path = if rel_for_scan.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_for_scan}/{name}")
+            };
+            out.push((name, path, is_dir, size));
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))??;
+
+    let ignored_set = if let Some(ref g_root) = git_root {
+        let paths_only: Vec<String> = raw_entries.iter().map(|(_, p, _, _)| p.clone()).collect();
+        ignored_children_set(g_root, &rel_clean, &paths_only).await
+    } else {
+        HashSet::new()
+    };
+
+    let status_map = git_root
+        .as_ref()
+        .map(|g| cached_status_map(g))
+        .unwrap_or_default();
+
+    let eff_root_clone = effective_root.clone();
+    let mut entries = tokio::task::spawn_blocking(move || {
+        let mut items = Vec::with_capacity(raw_entries.len());
+        for (name, path, is_dir, size) in raw_entries {
+            let ignored = ignored_set.contains(&path);
+            let (compact_path, compact_label) = if is_dir && !ignored {
+                match compact_single_child_dir(&eff_root_clone, &path, &name) {
+                    Some((cp, cl)) => (Some(cp), Some(cl)),
+                    None => (None, None),
+                }
+            } else {
+                (None, None)
+            };
+            let status_key = compact_path.as_deref().unwrap_or(&path);
+            let git_status = if ignored {
+                None
+            } else {
+                dir_git_status(&status_map, status_key, is_dir)
+            };
+            items.push(DirEntryItem {
+                name,
+                path,
+                is_dir,
+                size,
+                ignored,
+                git_status,
+                compact_path,
+                compact_label,
+            });
+        }
+        items.sort_by(|a, b| {
+            // Zed ordering: non-ignored dirs -> ignored dirs -> non-ignored files -> ignored files
+            let rank = |x: &DirEntryItem| match (x.is_dir, x.ignored) {
+                (true, false) => 0u8,
+                (true, true) => 1u8,
+                (false, false) => 2u8,
+                (false, true) => 3u8,
+            };
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        items
+    })
+    .await
+    .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))?;
+
+    // Guarantee stable clean output without artificial truncation.
+    entries.shrink_to_fit();
+
+    Ok(DirectoryListingResponse {
+        root_path: root_str,
+        rel_path: rel_clean,
+        is_git_repo,
+        entries,
+    })
+}
+
+/// Ultra-fast flat file path index for `Cmd+P` Quick Open and global filename filter.
+/// Zero per-file `stat()` calls; cached in memory for 15s.
+pub async fn list_file_index(raw_root: &str) -> Result<FileIndexResponse> {
+    let dir = resolve_dir_root(raw_root)?;
+    let git_root = detect_git_root(&dir).await;
+    let is_git_repo = git_root.is_some();
+    let effective_root = git_root.clone().unwrap_or_else(|| dir.clone());
+    let root_str = effective_root.to_string_lossy().into_owned();
+
+    {
+        let guard = INDEX_CACHE.read();
+        if let Some((ts, files, trunc)) = guard.get(&effective_root) {
+            if ts.elapsed() <= INDEX_CACHE_TTL {
+                return Ok(FileIndexResponse {
+                    root_path: root_str,
+                    is_git_repo,
+                    files: files.clone(),
+                    truncated: *trunc,
+                });
+            }
+        }
+    }
+
+    let mut files: Vec<String> = Vec::new();
+    let mut truncated = false;
+
+    if is_git_repo {
+        let args = vec![
+            "ls-files".to_string(),
+            "--cached".to_string(),
+            "--others".to_string(),
+            "--exclude-standard".to_string(),
+            "-z".to_string(),
+        ];
+        if let Ok(out) = run_git(&effective_root, &args).await {
+            if out.exit_code == 0 {
+                for rec in out.stdout.split(|&b| b == 0) {
+                    if rec.is_empty() {
+                        continue;
+                    }
+                    if files.len() >= MAX_INDEX_FILES {
+                        truncated = true;
+                        break;
+                    }
+                    files.push(String::from_utf8_lossy(rec).into_owned());
+                }
+            }
+        }
+    } else {
+        let eff_clone = effective_root.clone();
+        let (walked, trunc) = tokio::task::spawn_blocking(move || {
+            let mut acc = Vec::new();
+            let mut t = false;
+            collect_dir_fallback(&eff_clone, &eff_clone, &mut acc, &mut t, 0);
+            (acc, t)
+        })
+        .await
+        .map_err(|e| GitStudioError::Io(std::io::Error::other(e)))?;
+        files = walked;
+        truncated = trunc;
+    }
+
+    {
+        let mut guard = INDEX_CACHE.write();
+        if guard.len() > 16 {
+            guard.retain(|_, (ts, _, _)| ts.elapsed() <= INDEX_CACHE_TTL);
+        }
+        guard.insert(effective_root, (Instant::now(), files.clone(), truncated));
+    }
+
+    Ok(FileIndexResponse {
+        root_path: root_str,
+        is_git_repo,
+        files,
+        truncated,
     })
 }
 

@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use mateone_git_studio::{
-    apply_hunk_action, commit_changes, discard_files, list_branches_and_tags, list_project_tree,
-    read_code_file, read_commit_detail, read_commit_graph, read_diff, read_status, save_code_file,
-    search_project_code, stage_files, unstage_files, validate_rel_path, CommitLogQuery,
-    DiffRequest, FileChangeKind, HunkActionRequest,
+    apply_hunk_action, commit_changes, discard_files, list_branches_and_tags, list_directory,
+    list_file_index, list_project_tree, read_code_file, read_commit_detail, read_commit_graph,
+    read_diff, read_file_blame, read_status, save_code_file, search_project_code, stage_files,
+    unstage_files, validate_rel_path, CommitLogQuery, DiffRequest, FileChangeKind,
+    HunkActionRequest,
 };
 
 struct TempDir(PathBuf);
@@ -266,4 +267,44 @@ async fn non_git_directory_works_for_reader_and_search() {
         .await
         .unwrap();
     assert_eq!(hits.matches.len(), 1);
+}
+
+#[tokio::test]
+async fn lazy_directory_compaction_ignored_index_and_blame() {
+    let tmp = TempDir::new("mateone-lazy-dir-it");
+    init_repo(tmp.path());
+
+    fs::write(tmp.path().join(".gitignore"), "node_modules/\n.turbo/\n").unwrap();
+    fs::create_dir_all(tmp.path().join("mate-ui/crates/taiyi-mobile-core")).unwrap();
+    fs::write(tmp.path().join("mate-ui/crates/taiyi-mobile-core/lib.rs"), "pub fn ok() {}\n").unwrap();
+    fs::create_dir_all(tmp.path().join("mate-ui/node_modules/pkg")).unwrap();
+    fs::write(tmp.path().join("mate-ui/node_modules/pkg/index.js"), "module.exports = {}\n").unwrap();
+    fs::create_dir_all(tmp.path().join("mate-ui/.turbo")).unwrap();
+    fs::write(tmp.path().join("mate-ui/package.json"), "{}\n").unwrap();
+    fs::write(tmp.path().join("mate-ui/nginx.conf"), "server {}\n").unwrap();
+
+    git(tmp.path(), &["add", ".gitignore", "mate-ui/crates/taiyi-mobile-core/lib.rs", "mate-ui/package.json", "mate-ui/nginx.conf"]);
+    git(tmp.path(), &["commit", "-m", "feat: add mate-ui structure"]);
+
+    let listing = list_directory(tmp.str(), Some("mate-ui")).await.unwrap();
+    assert!(listing.is_git_repo);
+    assert!(listing.entries.iter().any(|e| e.name == "crates" && e.compact_label.as_deref() == Some("crates/taiyi-mobile-core")));
+    assert!(listing.entries.iter().any(|e| e.name == "node_modules" && e.ignored));
+    assert!(listing.entries.iter().any(|e| e.name == ".turbo" && e.ignored));
+    assert!(listing.entries.iter().any(|e| e.name == "package.json" && !e.ignored));
+    assert!(listing.entries.iter().any(|e| e.name == "nginx.conf" && !e.ignored));
+
+    // Ignored dirs should sort after non-ignored dirs and before files
+    let crates_idx = listing.entries.iter().position(|e| e.name == "crates").unwrap();
+    let nm_idx = listing.entries.iter().position(|e| e.name == "node_modules").unwrap();
+    let nginx_idx = listing.entries.iter().position(|e| e.name == "nginx.conf").unwrap();
+    assert!(crates_idx < nm_idx && nm_idx < nginx_idx);
+
+    let index = list_file_index(tmp.str()).await.unwrap();
+    assert!(index.files.iter().any(|p| p == "mate-ui/crates/taiyi-mobile-core/lib.rs"));
+    assert!(index.files.iter().all(|p| !p.contains("node_modules")));
+
+    let blame_res = read_file_blame(tmp.str(), "mate-ui/package.json").await.unwrap();
+    assert_eq!(blame_res.blame.len(), 1);
+    assert_eq!(blame_res.blame[0].summary, "feat: add mate-ui structure");
 }

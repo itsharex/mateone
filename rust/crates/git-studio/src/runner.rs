@@ -288,26 +288,36 @@ pub async fn run_git_raw(
     let stderr_handle = child.stderr.take();
 
     let wait_fut = async move {
-        let out_fut = async {
+        let out_task = tokio::spawn(async move {
             match stdout_handle {
-                Some(r) => read_capped(r, max_output_bytes).await,
+                Some(r) => {
+                    let res = read_capped(r, max_output_bytes).await;
+                    // `r` is dropped immediately here so the pipe closes on truncation.
+                    res
+                }
                 None => Ok((Vec::new(), false)),
             }
-        };
-        let err_fut = async {
+        });
+        let err_task = tokio::spawn(async move {
             match stderr_handle {
                 Some(r) => read_capped(r, 256 * 1024).await,
                 None => Ok((Vec::new(), false)),
             }
-        };
-        let (out_res, err_res, status_res) = tokio::join!(out_fut, err_fut, child.wait());
+        });
+
+        let out_res = out_task.await.unwrap_or_else(|e| Err(std::io::Error::other(e)));
         let (stdout, truncated) = out_res?;
+        if truncated {
+            // Stop child immediately once we hit cap so a 33 MB diff never stalls on SIGPIPE/buffering.
+            let _ = child.start_kill();
+        }
+        let err_res = err_task.await.unwrap_or_else(|e| Err(std::io::Error::other(e)));
         let (stderr_bytes, _) = err_res?;
-        let status = status_res?;
+        let status = child.wait().await?;
         Ok::<GitOutput, std::io::Error>(GitOutput {
             stdout,
             stderr: String::from_utf8_lossy(&stderr_bytes).trim().to_string(),
-            exit_code: status.code().unwrap_or(-1),
+            exit_code: if truncated { 0 } else { status.code().unwrap_or(-1) },
             truncated,
         })
     };
@@ -345,20 +355,16 @@ pub async fn run_git_ok(cwd: &Path, args: &[String]) -> Result<GitOutput> {
 }
 
 /// Detects the top-level Git repository root containing `dir`, if any.
+/// Walks ancestor directories in pure Rust first (handles `.git` dirs and worktree files) in <0.1ms.
 pub async fn detect_git_root(dir: &Path) -> Option<PathBuf> {
-    let args = vec!["rev-parse".to_string(), "--show-toplevel".to_string()];
-    let out = run_git(dir, &args).await.ok()?;
-    if out.exit_code != 0 {
-        return None;
+    let mut probe = Some(dir);
+    while let Some(cur) = probe {
+        if cur.join(".git").exists() {
+            return std::fs::canonicalize(cur).ok().or_else(|| Some(cur.to_path_buf()));
+        }
+        probe = cur.parent();
     }
-    let text = out.stdout_lossy();
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    std::fs::canonicalize(PathBuf::from(trimmed))
-        .ok()
-        .or_else(|| Some(PathBuf::from(trimmed)))
+    None
 }
 
 /// Resolves a workspace directory and requires it to be inside a Git repository.

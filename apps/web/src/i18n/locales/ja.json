@@ -4574,5 +4574,13 @@
   "gitStudio.picker.removeRecent": "Remove from recent",
   "gitStudio.branchPicker.switchBranch": "Switch or create branch",
   "gitStudio.branchPicker.searchPlaceholder": "Filter branches...",
-  "gitStudio.branchPicker.empty": "No matching local branches"
+  "gitStudio.branchPicker.empty": "No matching local branches",
+  "gitStudio.log.filterChangedFiles": "Filter changed files...",
+  "gitStudio.log.tooManyFilesHint": "This commit touches {count} files. To keep scrolling smooth, pick a single file on the left to inspect its diff.",
+  "gitStudio.reader.blameLabel": "Git Blame",
+  "gitStudio.reader.blameTooltip": "Show the last commit author, date, and summary for each line",
+  "gitStudio.reader.blameBanner": "Git Blame · Last commit author, date & summary per line (click any entry for details)",
+  "gitStudio.reader.blameLoading": "Loading blame annotations (code remains readable)...",
+  "gitStudio.reader.uncommitted": "Uncommitted change",
+  "gitStudio.reader.viewFileDiffInLog": "View file diff in Log"
 }

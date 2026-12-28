@@ -1,10 +1,14 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const MAX_DIFF_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_MULTI_FILE_DIFF_BYTES: usize = 512 * 1024;
+pub const MAX_MULTI_FILE_DIFF_FILES: usize = 25;
+pub const MAX_MULTI_FILE_DIFF_LINES: usize = 2_000;
 pub const MAX_FILE_DIFF_LINES: usize = 4_000;
 pub const MAX_CODE_FILE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_TREE_ENTRIES: usize = 8_000;
+pub const MAX_INDEX_FILES: usize = 100_000;
 pub const MAX_SEARCH_MATCHES: usize = 400;
 pub const MAX_LOG_LIMIT: usize = 500;
 
@@ -400,6 +404,53 @@ pub struct ProjectTreeResponse {
     pub total_files: usize,
     pub truncated: bool,
     pub nodes: Vec<FileTreeNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntryItem {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    pub ignored: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_status: Option<String>,
+    /// When single-child non-ignored folders are compacted (e.g. `crates/taiyi-mobile-core`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListingResponse {
+    pub root_path: String,
+    pub rel_path: String,
+    pub is_git_repo: bool,
+    pub entries: Vec<DirEntryItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileIndexResponse {
+    pub root_path: String,
+    pub is_git_repo: bool,
+    pub files: Vec<String>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBlameResponse {
+    pub root_path: String,
+    pub path: String,
+    #[serde(default)]
+    pub blame: Vec<BlameLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blame_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

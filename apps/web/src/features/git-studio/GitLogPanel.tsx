@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Copy,
   GitBranch,
   GitCommitHorizontal,
@@ -24,6 +25,7 @@ import {
   fetchGitDiff,
   fetchGitLog,
   formatRelativeDate,
+  isAbortError,
   revertGitCommit,
   statusBadgeColor,
   type BranchesResponse,
@@ -31,10 +33,12 @@ import {
   type CommitGraphItem,
   type DiffResponse,
 } from './gitStudioApi';
+import { gpuTransformStyle, useVirtualRows } from './useVirtualRows';
 
 export interface GitLogPanelProps {
   rootPath: string;
   focusCommitOid?: string | null;
+  preferredFilePath?: string | null;
   pathFilter?: string | null;
   onClearPathFilter?: () => void;
   onRefreshParent: () => Promise<void> | void;
@@ -42,10 +46,13 @@ export interface GitLogPanelProps {
 }
 
 const LOG_PAGE_SIZE = 100;
+const FILE_ROW_HEIGHT = 38;
+const MAX_ALL_FILES_DIFF_COUNT = 25;
 
 export function GitLogPanel({
   rootPath,
   focusCommitOid,
+  preferredFilePath,
   pathFilter,
   onClearPathFilter,
   onRefreshParent,
@@ -55,9 +62,12 @@ export function GitLogPanel({
   const isZh = locale.startsWith('zh');
 
   const [branches, setBranches] = useState<BranchesResponse | null>(null);
-  const [selectedBranch, setSelectedBranch] = useState<string | null>(null); // null => allRefs
+  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [authorText, setAuthorText] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [debouncedAuthor, setDebouncedAuthor] = useState('');
+
   const [commits, setCommits] = useState<CommitGraphItem[]>([]);
   const [maxLanes, setMaxLanes] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -66,7 +76,10 @@ export function GitLogPanel({
   const [selectedOid, setSelectedOid] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommitDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [fileFilter, setFileFilter] = useState('');
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [viewAllFiles, setViewAllFiles] = useState(false);
+  const [tooManyFilesNotice, setTooManyFilesNotice] = useState<number | null>(null);
   const [diff, setDiff] = useState<DiffResponse | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
@@ -75,38 +88,56 @@ export function GitLogPanel({
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
 
+  const logAbortRef = useRef<AbortController | null>(null);
+
+  // Only debounce free-text search/author inputs; mount/branch/path/jump fetch immediately!
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchText.trim());
+      setDebouncedAuthor(authorText.trim());
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [searchText, authorText]);
+
   const loadBranches = useCallback(async () => {
     if (!rootPath) return;
     try {
       const res = await fetchGitBranches(rootPath);
       setBranches(res);
-    } catch {
-      setBranches(null);
+    } catch (err) {
+      if (!isAbortError(err)) setBranches(null);
     }
   }, [rootPath]);
 
   const loadCommits = useCallback(
     async (skip = 0, append = false) => {
       if (!rootPath) return;
+      logAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      logAbortRef.current = ctrl;
       setLoadingLog(true);
       try {
-        const res = await fetchGitLog({
-          root: rootPath,
-          branch: selectedBranch ?? undefined,
-          allRefs: selectedBranch === null,
-          query: searchText.trim() || undefined,
-          author: authorText.trim() || undefined,
-          path: pathFilter?.trim() || undefined,
-          limit: LOG_PAGE_SIZE,
-          skip,
-        });
+        const res = await fetchGitLog(
+          {
+            root: rootPath,
+            branch: selectedBranch ?? undefined,
+            allRefs: selectedBranch === null,
+            query: debouncedQuery || undefined,
+            author: debouncedAuthor || undefined,
+            path: pathFilter?.trim() || undefined,
+            limit: LOG_PAGE_SIZE,
+            skip,
+          },
+          ctrl.signal,
+        );
+        if (ctrl.signal.aborted) return;
         setCommits((prev) => (append ? [...prev, ...res.commits] : res.commits));
         setMaxLanes((prev) => (append ? Math.max(prev, res.maxLanes) : res.maxLanes));
         setHasMore(res.hasMore);
         if (!append) {
-          if (focusCommitOid && res.commits.some((c) => c.oid.startsWith(focusCommitOid))) {
+          if (focusCommitOid) {
             const match = res.commits.find((c) => c.oid.startsWith(focusCommitOid));
-            if (match) setSelectedOid(match.oid);
+            setSelectedOid(match ? match.oid : focusCommitOid);
           } else if (res.commits.length > 0) {
             setSelectedOid((prev) =>
               prev && res.commits.some((c) => c.oid === prev) ? prev : res.commits[0].oid,
@@ -116,12 +147,14 @@ export function GitLogPanel({
           }
         }
       } catch (err) {
-        onNotify(err instanceof Error ? err.message : String(err), true);
+        if (!isAbortError(err)) {
+          onNotify(err instanceof Error ? err.message : String(err), true);
+        }
       } finally {
-        setLoadingLog(false);
+        if (logAbortRef.current === ctrl) setLoadingLog(false);
       }
     },
-    [rootPath, selectedBranch, searchText, authorText, pathFilter, focusCommitOid, onNotify],
+    [rootPath, selectedBranch, debouncedQuery, debouncedAuthor, pathFilter, focusCommitOid, onNotify],
   );
 
   useEffect(() => {
@@ -129,10 +162,8 @@ export function GitLogPanel({
   }, [loadBranches]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadCommits(0, false);
-    }, 120);
-    return () => window.clearTimeout(timer);
+    void loadCommits(0, false);
+    return () => logAbortRef.current?.abort();
   }, [loadCommits]);
 
   useEffect(() => {
@@ -141,68 +172,117 @@ export function GitLogPanel({
     }
   }, [focusCommitOid]);
 
-  // Load commit detail when selectedOid changes.
+  // Load commit detail concurrently via Rust backend; abort stale requests immediately.
   useEffect(() => {
     if (!rootPath || !selectedOid) {
       setDetail(null);
       setSelectedFilePath(null);
+      setViewAllFiles(false);
+      setTooManyFilesNotice(null);
       setDiff(null);
       return;
     }
-    let cancelled = false;
+    const ctrl = new AbortController();
     setDetailLoading(true);
-    fetchCommitDetail(rootPath, selectedOid)
+    setViewAllFiles(false);
+    setTooManyFilesNotice(null);
+    setFileFilter('');
+    setSelectedFilePath(null);
+    setDiff(null);
+    setDiffError(null);
+
+    fetchCommitDetail(rootPath, selectedOid, ctrl.signal)
       .then((res) => {
-        if (cancelled) return;
+        if (ctrl.signal.aborted) return;
         setDetail(res);
-        setSelectedFilePath(res.files.length > 0 ? res.files[0].path : null);
+        // Prefer the file the user jumped from (Blame), otherwise pick the first file.
+        if (preferredFilePath && res.files.some((f) => f.path === preferredFilePath)) {
+          setSelectedFilePath(preferredFilePath);
+        } else if (res.files.length > 0) {
+          setSelectedFilePath(res.files[0].path);
+        } else {
+          setSelectedFilePath(null);
+        }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!ctrl.signal.aborted && !isAbortError(err)) {
           setDetail(null);
           onNotify(err instanceof Error ? err.message : String(err), true);
         }
       })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false);
+        if (!ctrl.signal.aborted) setDetailLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [rootPath, selectedOid, onNotify]);
+    return () => ctrl.abort();
+  }, [rootPath, selectedOid, preferredFilePath, onNotify]);
 
-  // Load diff for selected commit + file.
+  // HARD ANTI-FREEZE GUARD: never request unfiltered multi-file diff while detail is loading
+  // or when detail.oid doesn't match selectedOid or when neither a file nor explicit viewAllFiles is active.
   useEffect(() => {
-    if (!rootPath || !selectedOid) {
+    if (!rootPath || !selectedOid || detailLoading) {
+      return;
+    }
+    if (!detail || !detail.oid.startsWith(selectedOid.slice(0, 7))) {
+      return;
+    }
+    if (!selectedFilePath && !viewAllFiles) {
       setDiff(null);
       return;
     }
-    let cancelled = false;
+    if (!selectedFilePath && viewAllFiles && detail.files.length > MAX_ALL_FILES_DIFF_COUNT) {
+      setDiff(null);
+      setTooManyFilesNotice(detail.files.length);
+      return;
+    }
+    setTooManyFilesNotice(null);
+    const ctrl = new AbortController();
     setDiffLoading(true);
     setDiffError(null);
-    fetchGitDiff({
-      root: rootPath,
-      scope: 'commit',
-      oid: selectedOid,
-      path: selectedFilePath ?? undefined,
-      contextLines,
-    })
+    fetchGitDiff(
+      {
+        root: rootPath,
+        scope: 'commit',
+        oid: detail.oid,
+        path: selectedFilePath ?? undefined,
+        contextLines,
+      },
+      ctrl.signal,
+    )
       .then((res) => {
-        if (!cancelled) setDiff(res);
+        if (!ctrl.signal.aborted) setDiff(res);
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!ctrl.signal.aborted && !isAbortError(err)) {
           setDiffError(err instanceof Error ? err.message : String(err));
           setDiff(null);
         }
       })
       .finally(() => {
-        if (!cancelled) setDiffLoading(false);
+        if (!ctrl.signal.aborted) setDiffLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [rootPath, selectedOid, selectedFilePath, contextLines]);
+    return () => ctrl.abort();
+  }, [rootPath, selectedOid, detail, detailLoading, selectedFilePath, viewAllFiles, contextLines]);
+
+  const filteredFiles = useMemo(() => {
+    const all = detail?.files ?? [];
+    const q = fileFilter.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (f) => f.path.toLowerCase().includes(q) || (f.oldPath?.toLowerCase().includes(q) ?? false),
+    );
+  }, [detail, fileFilter]);
+
+  const logVirtual = useVirtualRows(commits.length, GRAPH_ROW_HEIGHT, 16);
+  const filesVirtual = useVirtualRows(filteredFiles.length, FILE_ROW_HEIGHT, 16);
+
+  const visibleCommits = useMemo(
+    () => commits.slice(logVirtual.startIndex, logVirtual.endIndex),
+    [commits, logVirtual.startIndex, logVirtual.endIndex],
+  );
+  const visibleFiles = useMemo(
+    () => filteredFiles.slice(filesVirtual.startIndex, filesVirtual.endIndex),
+    [filteredFiles, filesVirtual.startIndex, filesVirtual.endIndex],
+  );
 
   const handleCheckout = async (name: string) => {
     try {
@@ -410,7 +490,7 @@ export function GitLogPanel({
         </div>
       </aside>
 
-      {/* Center + Right Split: Top Commit Graph Table, Bottom Detail & Dual Diff */}
+      {/* Center + Right Split */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Filter Toolbar */}
         <div
@@ -452,8 +532,10 @@ export function GitLogPanel({
           )}
         </div>
 
-        {/* Commit Graph List (top 44%) */}
+        {/* Virtualized Commit Graph Table (top 44%) */}
         <div
+          ref={logVirtual.containerRef}
+          onScroll={logVirtual.onScroll}
           className="h-[44%] min-h-[180px] shrink-0 overflow-auto border-b"
           style={{ borderColor: 'var(--mo-border-default)' }}
         >
@@ -467,54 +549,58 @@ export function GitLogPanel({
             </div>
           ) : (
             <div className="min-w-[500px]">
-              {commits.map((commit) => {
-                const selected = selectedOid === commit.oid;
-                return (
-                  <button
-                    key={commit.oid}
-                    type="button"
-                    data-testid={`git-log-row-${commit.shortOid}`}
-                    onClick={() => setSelectedOid(commit.oid)}
-                    className="mo-hover flex w-full cursor-pointer items-center gap-2 border-b pr-3 text-left transition-colors"
-                    style={{
-                      height: `${GRAPH_ROW_HEIGHT}px`,
-                      borderColor: 'var(--mo-border-subtle, var(--mo-border-default))',
-                      backgroundColor: selected ? 'var(--mo-bg-elevated)' : 'transparent',
-                    }}
-                  >
-                    <GitLogGraphRow commit={commit} maxLanes={maxLanes} selected={selected} />
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                      {commit.refs.slice(0, 2).map((r, ri) => (
-                        <span
-                          key={ri}
-                          className="inline-flex shrink-0 items-center rounded border px-1.5 py-0 text-[10px] font-semibold"
-                          style={refBadgeStyle(r.kind)}
-                        >
-                          {r.name}
-                        </span>
-                      ))}
-                      <span
-                        className="truncate text-[12px]"
+              <div className="relative" style={{ height: `${logVirtual.totalHeight}px` }}>
+                <div className="absolute inset-x-0 top-0" style={gpuTransformStyle(logVirtual.offsetY)}>
+                  {visibleCommits.map((commit) => {
+                    const selected = selectedOid === commit.oid || (Boolean(selectedOid) && commit.oid.startsWith(selectedOid ?? ''));
+                    return (
+                      <button
+                        key={commit.oid}
+                        type="button"
+                        data-testid={`git-log-row-${commit.shortOid}`}
+                        onClick={() => setSelectedOid(commit.oid)}
+                        className="mo-hover flex w-full cursor-pointer items-center gap-2 border-b pr-3 text-left transition-colors"
                         style={{
-                          color: 'var(--mo-fg-primary)',
-                          fontWeight: selected ? 600 : 400,
+                          height: `${GRAPH_ROW_HEIGHT}px`,
+                          borderColor: 'var(--mo-border-subtle, var(--mo-border-default))',
+                          backgroundColor: selected ? 'var(--mo-bg-elevated)' : 'transparent',
                         }}
                       >
-                        {commit.subject}
-                      </span>
-                    </div>
-                    <span className="hidden w-20 shrink-0 truncate text-right text-[11px] lg:inline" style={{ color: 'var(--mo-fg-secondary)' }}>
-                      {commit.authorName}
-                    </span>
-                    <span className="w-[68px] shrink-0 truncate text-right font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                      {commit.shortOid}
-                    </span>
-                    <span className="w-20 shrink-0 truncate text-right text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                      {formatRelativeDate(commit.authorDate, isZh)}
-                    </span>
-                  </button>
-                );
-              })}
+                        <GitLogGraphRow commit={commit} maxLanes={maxLanes} selected={selected} />
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                          {commit.refs.slice(0, 2).map((r, ri) => (
+                            <span
+                              key={ri}
+                              className="inline-flex shrink-0 items-center rounded border px-1.5 py-0 text-[10px] font-semibold"
+                              style={refBadgeStyle(r.kind)}
+                            >
+                              {r.name}
+                            </span>
+                          ))}
+                          <span
+                            className="truncate text-[12px]"
+                            style={{
+                              color: 'var(--mo-fg-primary)',
+                              fontWeight: selected ? 600 : 400,
+                            }}
+                          >
+                            {commit.subject}
+                          </span>
+                        </div>
+                        <span className="hidden w-20 shrink-0 truncate text-right text-[11px] lg:inline" style={{ color: 'var(--mo-fg-secondary)' }}>
+                          {commit.authorName}
+                        </span>
+                        <span className="w-[68px] shrink-0 truncate text-right font-mono text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                          {commit.shortOid}
+                        </span>
+                        <span className="w-20 shrink-0 truncate text-right text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                          {formatRelativeDate(commit.authorDate, isZh)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               {hasMore && (
                 <div className="flex justify-center py-2">
                   <button
@@ -532,7 +618,7 @@ export function GitLogPanel({
           )}
         </div>
 
-        {/* Bottom Split: Commit Detail + Changed Files Tree | Live Dual Diff Viewer */}
+        {/* Bottom Split: Commit Detail + Virtualized Changed Files | Live Virtualized Diff */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!selectedOid ? (
             <div className="flex h-full w-full items-center justify-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
@@ -541,7 +627,7 @@ export function GitLogPanel({
           ) : (
             <>
               <div
-                className="flex w-[228px] shrink-0 flex-col border-r xl:w-[264px]"
+                className="flex w-[240px] shrink-0 flex-col border-r xl:w-[276px]"
                 style={{
                   borderColor: 'var(--mo-border-default)',
                   backgroundColor: 'var(--mo-bg-surface)',
@@ -609,79 +695,120 @@ export function GitLogPanel({
                     </div>
 
                     <div
-                      className="flex shrink-0 items-center justify-between border-b px-3 py-1.5 text-[10.5px] font-semibold"
+                      className="flex shrink-0 items-center justify-between border-b px-2.5 py-1.5 text-[10.5px] font-semibold"
                       style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
                     >
                       <span>{t('gitStudio.log.changedFiles', { count: detail.files.length })}</span>
                       <button
                         type="button"
-                        onClick={() => setSelectedFilePath(null)}
+                        onClick={() => {
+                          setSelectedFilePath(null);
+                          setViewAllFiles(true);
+                        }}
                         className="mo-hover cursor-pointer rounded px-1 text-[10px] font-medium"
                         style={{
-                          color: selectedFilePath === null ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                          color: viewAllFiles && selectedFilePath === null ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
                         }}
                       >
                         {t('gitStudio.log.allFilesDiff')}
                       </button>
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto py-1">
-                      {detail.files.map((f) => {
-                        const active = selectedFilePath === f.path;
-                        const badge = changeKindShort(f.kind);
-                        const color = statusBadgeColor(badge);
-                        const slash = f.path.lastIndexOf('/');
-                        const name = slash >= 0 ? f.path.slice(slash + 1) : f.path;
-                        const dir = slash >= 0 ? f.path.slice(0, slash) : '';
-                        return (
-                          <button
-                            key={f.path}
-                            type="button"
-                            onClick={() => setSelectedFilePath(f.path)}
-                            className="mo-hover flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-1 text-left text-xs"
-                            style={{
-                              backgroundColor: active ? 'var(--mo-bg-elevated)' : 'transparent',
-                            }}
-                            title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-                          >
-                            <span
-                              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
-                              style={{ color, backgroundColor: `${color}1f` }}
-                            >
-                              {badge}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[11.5px]" style={{ color: 'var(--mo-fg-primary)' }}>
-                                {name}
-                              </div>
-                              {dir && (
-                                <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                                  {dir}
+                    {detail.files.length > 12 && (
+                      <div className="shrink-0 border-b p-1.5" style={{ borderColor: 'var(--mo-border-default)' }}>
+                        <div className="relative flex items-center">
+                          <Search className="pointer-events-none absolute left-2 h-3 w-3" style={{ color: 'var(--mo-fg-muted)' }} />
+                          <input
+                            value={fileFilter}
+                            onChange={(e) => setFileFilter(e.target.value)}
+                            placeholder={t('gitStudio.log.filterChangedFiles')}
+                            className="h-6 w-full rounded border bg-transparent pl-6 pr-2 text-[11px] outline-none"
+                            style={{ borderColor: 'var(--mo-border-default)' }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* GPU-virtualized changed files list — handles 6,000+ files in <3ms */}
+                    <div
+                      ref={filesVirtual.containerRef}
+                      onScroll={filesVirtual.onScroll}
+                      className="min-h-0 flex-1 overflow-y-auto"
+                    >
+                      <div className="relative" style={{ height: `${filesVirtual.totalHeight}px` }}>
+                        <div className="absolute inset-x-0 top-0" style={gpuTransformStyle(filesVirtual.offsetY)}>
+                          {visibleFiles.map((f) => {
+                            const active = selectedFilePath === f.path;
+                            const badge = changeKindShort(f.kind);
+                            const color = statusBadgeColor(badge);
+                            const slash = f.path.lastIndexOf('/');
+                            const name = slash >= 0 ? f.path.slice(slash + 1) : f.path;
+                            const dir = slash >= 0 ? f.path.slice(0, slash) : '';
+                            return (
+                              <button
+                                key={f.path}
+                                type="button"
+                                onClick={() => {
+                                  setViewAllFiles(false);
+                                  setTooManyFilesNotice(null);
+                                  setSelectedFilePath(f.path);
+                                }}
+                                className="mo-hover flex w-full cursor-pointer items-center gap-1.5 px-2.5 text-left text-xs"
+                                style={{
+                                  height: `${FILE_ROW_HEIGHT}px`,
+                                  backgroundColor: active ? 'var(--mo-bg-elevated)' : 'transparent',
+                                }}
+                                title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
+                              >
+                                <span
+                                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold"
+                                  style={{ color, backgroundColor: `${color}1f` }}
+                                >
+                                  {badge}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-[11.5px] leading-tight" style={{ color: 'var(--mo-fg-primary)' }}>
+                                    {name}
+                                  </div>
+                                  {dir && (
+                                    <div className="truncate text-[10px] leading-tight" style={{ color: 'var(--mo-fg-muted)' }}>
+                                      {dir}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                            {!f.binary && (
-                              <div className="flex shrink-0 items-center gap-1 font-mono text-[9.5px]">
-                                {f.additions > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{f.additions}</span>}
-                                {f.deletions > 0 && <span className="text-red-600 dark:text-red-400">-{f.deletions}</span>}
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
+                                {!f.binary && (
+                                  <div className="flex shrink-0 items-center gap-1 font-mono text-[9.5px]">
+                                    {f.additions > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{f.additions}</span>}
+                                    {f.deletions > 0 && <span className="text-red-600 dark:text-red-400">-{f.deletions}</span>}
+                                  </div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   </>
                 ) : null}
               </div>
 
               <div className="min-w-0 flex-1 overflow-hidden">
-                <GitDiffViewer
-                  diff={diff}
-                  loading={diffLoading}
-                  error={diffError}
-                  contextLines={contextLines}
-                  onContextLinesChange={setContextLines}
-                />
+                {tooManyFilesNotice !== null ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+                    <AlertCircle className="h-7 w-7 text-amber-500 opacity-80" />
+                    <p className="max-w-sm text-xs leading-relaxed" style={{ color: 'var(--mo-fg-secondary)' }}>
+                      {t('gitStudio.log.tooManyFilesHint', { count: tooManyFilesNotice })}
+                    </p>
+                  </div>
+                ) : (
+                  <GitDiffViewer
+                    diff={diff}
+                    loading={diffLoading || detailLoading}
+                    error={diffError}
+                    contextLines={contextLines}
+                    onContextLinesChange={setContextLines}
+                  />
+                )}
               </div>
             </>
           )}

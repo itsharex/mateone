@@ -105,17 +105,35 @@ export function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Highlights a single line safely using highlight.js core (no arbitrary HTML injection). */
+const HIGHLIGHT_CACHE_MAX = 8000;
+const highlightLineCache = new Map<string, string>();
+
+/** Highlights a single line safely using highlight.js core with bounded LRU cache. */
 export function highlightCodeLine(text: string, language?: string): string {
   if (!text) return ' ';
   if (!language || text.length > 1500) return escapeHtml(text);
+  const key = `${language}\0${text}`;
+  const cached = highlightLineCache.get(key);
+  if (cached !== undefined) return cached;
   ensureRegistered();
   if (!hljs.getLanguage(language)) return escapeHtml(text);
+  let out: string;
   try {
-    return hljs.highlight(text, { language, ignoreIllegals: true }).value;
+    out = hljs.highlight(text, { language, ignoreIllegals: true }).value;
   } catch {
-    return escapeHtml(text);
+    out = escapeHtml(text);
   }
+  if (highlightLineCache.size >= HIGHLIGHT_CACHE_MAX) {
+    // Evict oldest ~20% in O(k) to keep memory strictly bounded.
+    let drop = Math.floor(HIGHLIGHT_CACHE_MAX * 0.2);
+    for (const k of highlightLineCache.keys()) {
+      highlightLineCache.delete(k);
+      drop -= 1;
+      if (drop <= 0) break;
+    }
+  }
+  highlightLineCache.set(key, out);
+  return out;
 }
 
 /** Highlights an entire code block and returns HTML split per line for synchronized gutters. */

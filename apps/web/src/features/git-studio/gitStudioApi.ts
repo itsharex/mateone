@@ -9,6 +9,7 @@ export interface OpenGitStudioDetail {
   tab?: GitStudioTab;
   path?: string;
   commitOid?: string;
+  preferredFilePath?: string;
 }
 
 export function openGitStudio(detail: OpenGitStudioDetail): void {
@@ -21,30 +22,57 @@ export function getGitStudioRuntimeBase(): string {
   return base.replace(/\/+$/, '');
 }
 
-async function reqJson<T>(path: string, init?: RequestInit): Promise<T> {
+const DEFAULT_REQ_TIMEOUT_MS = 25_000;
+
+async function reqJson<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const url = `${getGitStudioRuntimeBase()}${path}`;
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
-  const text = await res.text();
-  let data: unknown = null;
+  const controller = new AbortController();
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timeoutId = globalThis.setTimeout(
+    () => controller.abort(),
+    init?.timeoutMs ?? DEFAULT_REQ_TIMEOUT_MS,
+  );
   try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
+    const res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+    const text = await res.text();
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      const errMsg =
+        data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
+          ? (data as { error: string }).error
+          : text || `HTTP ${res.status}`;
+      throw new Error(errMsg);
+    }
+    return data as T;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
-  if (!res.ok) {
-    const errMsg =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
-        ? (data as { error: string }).error
-        : text || `HTTP ${res.status}`;
-    throw new Error(errMsg);
-  }
-  return data as T;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError'
+    || (err instanceof Error && err.name === 'AbortError');
 }
 
 export type FileChangeKind =
@@ -257,6 +285,38 @@ export interface ProjectTreeResponse {
   nodes: FileTreeNode[];
 }
 
+export interface DirEntryItem {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size?: number;
+  ignored: boolean;
+  gitStatus?: string;
+  compactPath?: string;
+  compactLabel?: string;
+}
+
+export interface DirectoryListingResponse {
+  rootPath: string;
+  relPath: string;
+  isGitRepo: boolean;
+  entries: DirEntryItem[];
+}
+
+export interface FileIndexResponse {
+  rootPath: string;
+  isGitRepo: boolean;
+  files: string[];
+  truncated: boolean;
+}
+
+export interface FileBlameResponse {
+  rootPath: string;
+  path: string;
+  blame: BlameLine[];
+  blameError?: string;
+}
+
 export interface BlameLine {
   line: number;
   oid: string;
@@ -303,48 +363,61 @@ export interface SearchCodeResponse {
   truncated: boolean;
 }
 
-export function fetchGitStatus(root: string): Promise<GitStatusResponse> {
-  return reqJson(`/v1/git-studio/status?root=${encodeURIComponent(root)}`);
+export function fetchGitStatus(root: string, signal?: AbortSignal): Promise<GitStatusResponse> {
+  return reqJson(`/v1/git-studio/status?root=${encodeURIComponent(root)}`, { signal });
 }
 
-export function fetchGitBranches(root: string): Promise<BranchesResponse> {
-  return reqJson(`/v1/git-studio/branches?root=${encodeURIComponent(root)}`);
+export function fetchGitBranches(root: string, signal?: AbortSignal): Promise<BranchesResponse> {
+  return reqJson(`/v1/git-studio/branches?root=${encodeURIComponent(root)}`, { signal });
 }
 
-export function fetchGitLog(params: {
-  root: string;
-  branch?: string;
-  allRefs?: boolean;
-  author?: string;
-  query?: string;
-  path?: string;
-  limit?: number;
-  skip?: number;
-}): Promise<CommitLogResponse> {
+export function fetchGitLog(
+  params: {
+    root: string;
+    branch?: string;
+    allRefs?: boolean;
+    author?: string;
+    query?: string;
+    path?: string;
+    limit?: number;
+    skip?: number;
+  },
+  signal?: AbortSignal,
+): Promise<CommitLogResponse> {
   return reqJson('/v1/git-studio/log', {
     method: 'POST',
     body: JSON.stringify(params),
+    signal,
   });
 }
 
-export function fetchCommitDetail(root: string, oid: string): Promise<CommitDetailResponse> {
+export function fetchCommitDetail(
+  root: string,
+  oid: string,
+  signal?: AbortSignal,
+): Promise<CommitDetailResponse> {
   return reqJson(
     `/v1/git-studio/commit-detail?root=${encodeURIComponent(root)}&oid=${encodeURIComponent(oid)}`,
+    { signal },
   );
 }
 
-export function fetchGitDiff(params: {
-  root: string;
-  scope: 'unstaged' | 'staged' | 'untracked' | 'commit' | 'branch';
-  path?: string;
-  oid?: string;
-  base?: string;
-  head?: string;
-  contextLines?: number;
-}): Promise<DiffResponse> {
+export function fetchGitDiff(
+  params: {
+    root: string;
+    scope: 'unstaged' | 'staged' | 'untracked' | 'commit' | 'branch';
+    path?: string;
+    oid?: string;
+    base?: string;
+    head?: string;
+    contextLines?: number;
+  },
+  signal?: AbortSignal,
+): Promise<DiffResponse> {
   return reqJson('/v1/git-studio/diff', {
     method: 'POST',
     body: JSON.stringify(params),
+    signal,
   });
 }
 
@@ -433,17 +506,48 @@ export function revertGitCommit(root: string, oid: string): Promise<GitOpResult>
   });
 }
 
-export function fetchProjectTree(root: string): Promise<ProjectTreeResponse> {
-  return reqJson(`/v1/git-studio/tree?root=${encodeURIComponent(root)}`);
+export function fetchProjectTree(root: string, signal?: AbortSignal): Promise<ProjectTreeResponse> {
+  return reqJson(`/v1/git-studio/tree?root=${encodeURIComponent(root)}`, { signal });
+}
+
+export function fetchProjectDir(
+  root: string,
+  rel = '',
+  signal?: AbortSignal,
+): Promise<DirectoryListingResponse> {
+  return reqJson(
+    `/v1/git-studio/dir?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`,
+    { signal },
+  );
+}
+
+export function fetchProjectFileIndex(
+  root: string,
+  signal?: AbortSignal,
+): Promise<FileIndexResponse> {
+  return reqJson(`/v1/git-studio/files-index?root=${encodeURIComponent(root)}`, { signal });
 }
 
 export function fetchCodeFile(
   root: string,
   path: string,
   blame = false,
+  signal?: AbortSignal,
 ): Promise<CodeFileResponse> {
   return reqJson(
     `/v1/git-studio/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&blame=${blame ? 'true' : 'false'}`,
+    { signal },
+  );
+}
+
+export function fetchCodeBlame(
+  root: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileBlameResponse> {
+  return reqJson(
+    `/v1/git-studio/blame?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`,
+    { signal },
   );
 }
 
@@ -463,9 +567,11 @@ export function searchProjectCode(
   query: string,
   caseSensitive = false,
   limit = 150,
+  signal?: AbortSignal,
 ): Promise<SearchCodeResponse> {
   return reqJson(
     `/v1/git-studio/search?root=${encodeURIComponent(root)}&query=${encodeURIComponent(query)}&caseSensitive=${caseSensitive ? 'true' : 'false'}&limit=${limit}`,
+    { signal },
   );
 }
 

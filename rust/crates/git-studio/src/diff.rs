@@ -7,6 +7,7 @@ use crate::runner::{
 use crate::types::{
     DiffHunk, DiffLine, DiffRequest, DiffResponse, FileChangeKind, FileDiff, GitStudioError,
     Result, SideBySideCell, SideBySideRow, WordSpan, MAX_DIFF_BYTES, MAX_FILE_DIFF_LINES,
+    MAX_MULTI_FILE_DIFF_BYTES, MAX_MULTI_FILE_DIFF_FILES, MAX_MULTI_FILE_DIFF_LINES,
 };
 
 fn parse_hunk_header(header: &str) -> Option<(u32, u32, u32, u32)> {
@@ -573,6 +574,11 @@ pub async fn read_diff(req: &DiffRequest) -> Result<DiffResponse> {
         }
     }
 
+    let has_path_filter = req
+        .path
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     if let Some(ref p) = req.path {
         let pt = p.trim();
         if !pt.is_empty() {
@@ -584,19 +590,66 @@ pub async fn read_diff(req: &DiffRequest) -> Result<DiffResponse> {
         args.push("--".to_string());
     }
 
-    let out = run_git_raw(&repo_root, &args, None, DEFAULT_GIT_TIMEOUT, MAX_DIFF_BYTES).await?;
-    if out.exit_code != 0 && !out.stderr.is_empty() {
+    let max_bytes = if has_path_filter {
+        MAX_DIFF_BYTES
+    } else {
+        MAX_MULTI_FILE_DIFF_BYTES
+    };
+    let out = run_git_raw(&repo_root, &args, None, DEFAULT_GIT_TIMEOUT, max_bytes).await?;
+    if out.exit_code != 0 && !out.truncated && !out.stderr.is_empty() {
         return Err(GitStudioError::GitFailed(out.stderr));
     }
 
     let text = out.stdout_lossy();
-    let (files, total_additions, total_deletions) = parse_unified_diff(&text);
+    let raw_truncated = out.truncated;
+    let (mut files, total_additions, total_deletions, capped_multi) =
+        tokio::task::spawn_blocking(move || {
+            let (mut parsed, add, del) = parse_unified_diff(&text);
+            let mut hit_cap = raw_truncated;
+            if !has_path_filter {
+                if parsed.len() > MAX_MULTI_FILE_DIFF_FILES {
+                    parsed.truncate(MAX_MULTI_FILE_DIFF_FILES);
+                    hit_cap = true;
+                }
+                let mut total_lines = 0usize;
+                for f in &mut parsed {
+                    for h in &mut f.hunks {
+                        if total_lines >= MAX_MULTI_FILE_DIFF_LINES {
+                            h.lines.clear();
+                            h.rows.clear();
+                            f.truncated = true;
+                            hit_cap = true;
+                            continue;
+                        }
+                        let rem = MAX_MULTI_FILE_DIFF_LINES - total_lines;
+                        if h.lines.len() > rem {
+                            h.lines.truncate(rem);
+                            if h.rows.len() > rem {
+                                h.rows.truncate(rem);
+                            }
+                            f.truncated = true;
+                            hit_cap = true;
+                        }
+                        total_lines += h.lines.len();
+                    }
+                    f.hunks.retain(|h| !h.lines.is_empty());
+                }
+            }
+            (parsed, add, del, hit_cap)
+        })
+        .await
+        .map_err(|e| GitStudioError::GitFailed(format!("diff parse failed: {e}")))?;
+    // Ensure clean summary counters if multi-file cap stripped trailing empty files.
+    if capped_multi && !has_path_filter && files.iter().any(|f| f.truncated) {
+        files.retain(|f| f.binary || !f.hunks.is_empty() || f.truncated);
+    }
+
     Ok(DiffResponse {
         repo_root: repo_root.to_string_lossy().into_owned(),
         scope,
         files,
         total_additions,
         total_deletions,
-        truncated: out.truncated,
+        truncated: capped_multi,
     })
 }

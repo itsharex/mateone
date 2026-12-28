@@ -7,10 +7,11 @@ use axum::{
 };
 use mateone_git_studio::{
     apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files,
-    list_branches_and_tags, list_project_tree, pull_changes, push_changes, read_code_file,
-    read_commit_detail, read_commit_graph, read_diff, read_status, revert_commit, save_code_file,
-    search_project_code, stage_all, stage_files, unstage_all, unstage_files, CommitLogQuery,
-    DiffRequest, GitStudioError, HunkActionRequest,
+    list_branches_and_tags, list_directory, list_file_index, list_project_tree, pull_changes,
+    push_changes, read_code_file, read_commit_detail, read_commit_graph, read_diff,
+    read_file_blame, read_status, revert_commit, save_code_file, search_project_code, stage_all,
+    stage_files, unstage_all, unstage_files, CommitLogQuery, DiffRequest, GitStudioError,
+    HunkActionRequest,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -107,6 +108,21 @@ pub struct ReadFileQuery {
     pub path: String,
     #[serde(default)]
     pub blame: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirQuery {
+    pub root: String,
+    #[serde(default)]
+    pub rel: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameQuery {
+    pub root: String,
+    pub path: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,6 +266,27 @@ async fn get_tree(Query(q): Query<RootQuery>) -> impl IntoResponse {
     }
 }
 
+async fn get_dir(Query(q): Query<DirQuery>) -> impl IntoResponse {
+    match list_directory(&q.root, q.rel.as_deref()).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_files_index(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match list_file_index(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_blame(Query(q): Query<BlameQuery>) -> impl IntoResponse {
+    match read_file_blame(&q.root, &q.path).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
 async fn get_file(Query(q): Query<ReadFileQuery>) -> impl IntoResponse {
     match read_code_file(&q.root, &q.path, q.blame).await {
         Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
@@ -289,7 +326,10 @@ pub fn git_studio_routes() -> Router<RuntimeAppState> {
         .route("/v1/git-studio/cherry-pick", post(post_cherry_pick))
         .route("/v1/git-studio/revert", post(post_revert))
         .route("/v1/git-studio/tree", get(get_tree))
+        .route("/v1/git-studio/dir", get(get_dir))
+        .route("/v1/git-studio/files-index", get(get_files_index))
         .route("/v1/git-studio/file", get(get_file))
+        .route("/v1/git-studio/blame", get(get_blame))
         .route("/v1/git-studio/file/save", post(post_file_save))
         .route("/v1/git-studio/search", get(get_search))
 }

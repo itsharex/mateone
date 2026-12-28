@@ -1,10 +1,62 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+use parking_lot::RwLock;
 
 use crate::runner::{detect_git_root, require_git_root, resolve_dir_root, run_git_ok};
 use crate::types::{
     BranchEntry, BranchesResponse, FileChangeKind, GitStatusResponse, Result, StatusFileEntry,
     TagEntry,
 };
+
+const STATUS_CACHE_TTL: Duration = Duration::from_secs(10);
+
+static STATUS_CACHE: LazyLock<RwLock<HashMap<PathBuf, (Instant, HashMap<String, String>)>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Returns the cached status map for `repo_root` in O(1) without ever spawning `git status`.
+pub fn cached_status_map(repo_root: &Path) -> HashMap<String, String> {
+    let guard = STATUS_CACHE.read();
+    if let Some((ts, map)) = guard.get(repo_root) {
+        if ts.elapsed() <= STATUS_CACHE_TTL {
+            return map.clone();
+        }
+    }
+    HashMap::new()
+}
+
+fn store_status_cache(
+    repo_root: &Path,
+    conflicted: &[StatusFileEntry],
+    unstaged: &[StatusFileEntry],
+    staged: &[StatusFileEntry],
+    untracked: &[StatusFileEntry],
+) {
+    let mut map = HashMap::with_capacity(
+        conflicted.len() + unstaged.len() + staged.len() + untracked.len(),
+    );
+    for e in conflicted {
+        map.insert(e.path.clone(), "U".to_string());
+    }
+    for e in unstaged {
+        map.entry(e.path.clone())
+            .or_insert_with(|| e.kind.short_code().to_string());
+    }
+    for e in staged {
+        map.entry(e.path.clone())
+            .or_insert_with(|| e.kind.short_code().to_string());
+    }
+    for e in untracked {
+        map.entry(e.path.clone()).or_insert_with(|| "?".to_string());
+    }
+    let mut guard = STATUS_CACHE.write();
+    if guard.len() > 32 {
+        guard.retain(|_, (ts, _)| ts.elapsed() <= STATUS_CACHE_TTL);
+    }
+    guard.insert(repo_root.to_path_buf(), (Instant::now(), map));
+}
 
 async fn detect_in_progress_op(repo_root: &Path) -> Option<String> {
     let args = vec!["rev-parse".to_string(), "--git-dir".to_string()];
@@ -262,6 +314,7 @@ pub async fn read_status(raw_root: &str) -> Result<GitStatusResponse> {
     }
 
     let total_changes = staged.len() + unstaged.len() + untracked.len() + conflicted.len();
+    store_status_cache(&repo_root, &conflicted, &unstaged, &staged, &untracked);
     let root_str = repo_root.to_string_lossy().into_owned();
     Ok(GitStatusResponse {
         root_path: root_str.clone(),
