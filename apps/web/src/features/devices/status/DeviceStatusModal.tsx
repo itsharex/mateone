@@ -240,6 +240,7 @@ export function DeviceStatusModal({ onNavigateSection }: DeviceStatusModalProps)
                   items={items}
                   overview={overview}
                   runtimeOnline={summary.runtimeOnline}
+                  loading={summary.loading}
                   harnessesCount={summary.harnessesCount}
                   permissionGap={permissionGap}
                   appVersion={appVersion}

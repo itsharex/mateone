@@ -29,6 +29,7 @@ export function ConnectionGraphCard({ overview }: ConnectionGraphCardProps) {
   const { t } = useI18n();
   const [probe, setProbe] = useState<RemoteProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
+  const [eventsExpanded, setEventsExpanded] = useState(false);
 
   const runProbe = useCallback(async () => {
     setProbing(true);
@@ -48,7 +49,8 @@ export function ConnectionGraphCard({ overview }: ConnectionGraphCardProps) {
   const peers = overview.peers.filter((p) => !p.revoked);
   const directPeers = peers.filter((p) => p.transport === 'lan' || p.transport === 'ssh');
   const relayedPeers = peers.filter((p) => p.transport !== 'lan' && p.transport !== 'ssh');
-  const events: RemotePresenceEvent[] = (overview.recentEvents ?? []).slice(0, 8);
+  const allEvents: RemotePresenceEvent[] = overview.recentEvents ?? [];
+  const events: RemotePresenceEvent[] = eventsExpanded ? allEvents : allEvents.slice(0, 8);
 
   const renderPeerNode = (p: PairedPeerView) => (
     <button
@@ -210,7 +212,21 @@ export function ConnectionGraphCard({ overview }: ConnectionGraphCardProps) {
           borderColor: 'var(--mo-border-default)',
         }}
       >
-        <h4 className="text-xs font-semibold">{t('statusDevices.recentEventsTitle')}</h4>
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold">{t('statusDevices.recentEventsTitle')}</h4>
+          {allEvents.length > 8 && (
+            <button
+              type="button"
+              onClick={() => setEventsExpanded((v) => !v)}
+              className="cursor-pointer text-[11px] font-medium hover:underline"
+              style={{ color: 'var(--mo-accent-primary)' }}
+            >
+              {eventsExpanded
+                ? t('statusDevices.collapseEvents')
+                : t('statusDevices.showAllEvents', { count: allEvents.length })}
+            </button>
+          )}
+        </div>
         {events.length === 0 ? (
           <p className="py-1 text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
             {t('statusDevices.noRecentEvents')}

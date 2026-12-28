@@ -31,6 +31,7 @@ interface DeviceStatusSidebarProps {
   items: UnifiedDeviceItem[];
   overview: RemoteOverview | null;
   runtimeOnline: boolean;
+  loading?: boolean;
   harnessesCount: number;
   permissionGap: boolean;
   appVersion: string;
@@ -61,6 +62,7 @@ export function DeviceStatusSidebar({
   items,
   overview,
   runtimeOnline,
+  loading = false,
   harnessesCount,
   permissionGap,
   appVersion,
@@ -533,7 +535,38 @@ export function DeviceStatusSidebar({
           </div>
         )}
 
-        {!isSearching && items.length === 0 && (
+        {!isSearching && loading && !overview && (
+          <div className="mt-3 space-y-2 px-2.5" role="status" aria-label="Loading">
+            {['w-3/4', 'w-2/3', 'w-1/2'].map((w) => (
+              <div key={w} className="flex items-center gap-2.5 py-1.5">
+                <span className="h-6 w-6 animate-pulse rounded-lg" style={{ backgroundColor: 'var(--mo-bg-elevated)' }} />
+                <span className={`h-2.5 animate-pulse rounded-full ${w}`} style={{ backgroundColor: 'var(--mo-bg-elevated)' }} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!isSearching && !loading && !runtimeOnline && (
+          <div
+            className="mx-1 mt-3 flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px]"
+            style={{
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderColor: 'rgba(245, 158, 11, 0.3)',
+              color: 'var(--mo-fg-secondary)',
+            }}
+          >
+            <span className="min-w-0 truncate">{t('statusDevices.staleBanner')}</span>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="shrink-0 cursor-pointer font-medium text-amber-600 hover:underline dark:text-amber-400"
+            >
+              {t('statusDevices.retry')}
+            </button>
+          </div>
+        )}
+
+        {!isSearching && items.length === 0 && (!loading || overview) && (
           <div className="px-3 py-5 text-center text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
             {t('statusDevices.noOtherDevices')}
           </div>
