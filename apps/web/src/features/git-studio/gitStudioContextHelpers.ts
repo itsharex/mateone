@@ -117,3 +117,31 @@ export function evictInactiveTabPayloads<
     evictPaths.has(tb.path) ? { ...tb, data: null, blame: null } : tb,
   );
 }
+
+import type { GitStatusResponse, StatusFileEntry } from './gitStudioApi';
+
+function encodeStatusGroup(entries: StatusFileEntry[]): string {
+  return entries
+    .map((e) => `${e.path}:${e.kind}:${e.indexStatus}${e.worktreeStatus}`)
+    .sort()
+    .join(',');
+}
+
+export function computeGitStatusSignature(status: GitStatusResponse | null): string {
+  if (!status) return '';
+  return [
+    status.repoRoot ?? status.rootPath,
+    status.isGitRepo ? '1' : '0',
+    status.branch ?? '',
+    status.headOid ?? '',
+    status.detached ? '1' : '0',
+    status.ahead,
+    status.behind,
+    status.inProgressOp ?? '',
+    status.totalChanges,
+    encodeStatusGroup(status.conflicted),
+    encodeStatusGroup(status.staged),
+    encodeStatusGroup(status.unstaged),
+    encodeStatusGroup(status.untracked),
+  ].join('|');
+}

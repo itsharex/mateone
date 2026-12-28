@@ -21,11 +21,14 @@ import { buildGitProjectPickerSections } from '../features/git-studio/GitProject
 import {
   appendGitignoreEntry,
   applyTabCloseAction,
+  computeGitStatusSignature,
   evictInactiveTabPayloads,
   joinWorkspacePath,
 } from '../features/git-studio/gitStudioContextHelpers';
 import gitCodeReaderRaw from '../features/git-studio/GitCodeReaderPanel.tsx?raw';
 import gitCommitPanelRaw from '../features/git-studio/GitCommitPanel.tsx?raw';
+import gitLogPanelRaw from '../features/git-studio/GitLogPanel.tsx?raw';
+import gitStudioViewRaw from '../features/git-studio/GitStudioView.tsx?raw';
 import type { ManagedProject } from '../features/projects/projectsStore';
 
 describe('Git Studio navigation and helpers', () => {
@@ -449,5 +452,37 @@ describe('Git Studio navigation and helpers', () => {
     // Oldest inactive (a.ts) evicted
     expect(byPath['a.ts'].data).toBeNull();
     expect(byPath['a.ts'].blame).toBeNull();
+  });
+
+  it('computes deterministic git status signatures and wires auto-refresh across panels', () => {
+    const base: GitStatusResponse = {
+      rootPath: '/repo',
+      isGitRepo: true,
+      repoRoot: '/repo',
+      branch: 'main',
+      headOid: 'abc12345',
+      detached: false,
+      ahead: 0,
+      behind: 0,
+      staged: [],
+      unstaged: [{ path: 'a.ts', kind: 'modified', indexStatus: ' ', worktreeStatus: 'M', staged: false, unstaged: true, conflicted: false, untracked: false }],
+      untracked: [],
+      conflicted: [],
+      totalChanges: 1,
+    };
+    const sig1 = computeGitStatusSignature(base);
+    expect(computeGitStatusSignature(null)).toBe('');
+    expect(computeGitStatusSignature({ ...base })).toBe(sig1);
+    expect(computeGitStatusSignature({ ...base, headOid: 'def67890' })).not.toBe(sig1);
+    expect(computeGitStatusSignature({ ...base, branch: 'feat/x' })).not.toBe(sig1);
+    expect(computeGitStatusSignature({ ...base, ahead: 1 })).not.toBe(sig1);
+    expect(computeGitStatusSignature({ ...base, unstaged: [], totalChanges: 0 })).not.toBe(sig1);
+
+    expect(gitStudioViewRaw).toContain('refreshRevision');
+    expect(gitStudioViewRaw).toContain('visibilitychange');
+    expect(gitStudioViewRaw).toContain('mateone:git-studio-refresh');
+    expect(gitStudioViewRaw).toContain('onRepoMutated={forceRefreshAll}');
+    expect(gitLogPanelRaw).toContain('lastSyncedRevRef');
+    expect(gitCodeReaderRaw).toContain('onRepoMutated');
   });
 });

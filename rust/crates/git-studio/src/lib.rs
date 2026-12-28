@@ -20,12 +20,12 @@ pub use pr::{
     resolve_pr_by_url,
 };
 pub use reader::{
-    list_directory, list_file_index, list_file_index_filtered, list_project_tree, read_code_file,
-    read_file_blame, save_code_file, search_project_code,
+    invalidate_reader_caches, list_directory, list_file_index, list_file_index_filtered,
+    list_project_tree, read_code_file, read_file_blame, save_code_file, search_project_code,
 };
 pub use runner::{detect_git_root, resolve_dir_root, validate_rel_path};
 pub use status::{
     cached_file_status, cached_status_map, cached_status_maps, invalidate_branches_cache,
-    list_branches_and_tags, list_branches_and_tags_filtered, read_status,
+    invalidate_status_cache, list_branches_and_tags, list_branches_and_tags_filtered, read_status,
 };
 pub use types::*;

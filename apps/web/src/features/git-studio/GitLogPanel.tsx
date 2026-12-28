@@ -40,6 +40,8 @@ import { gpuTransformStyle, useVirtualRows } from './useVirtualRows';
 
 export interface GitLogPanelProps {
   rootPath: string;
+  refreshRevision?: number;
+  isActive?: boolean;
   focusCommitOid?: string | null;
   preferredFilePath?: string | null;
   pathFilter?: string | null;
@@ -57,6 +59,8 @@ const LOG_FILES_WIDTH_KEY = 'mateone.gitStudio.logFilesWidth';
 
 export function GitLogPanel({
   rootPath,
+  refreshRevision,
+  isActive = true,
   focusCommitOid,
   preferredFilePath,
   pathFilter,
@@ -99,6 +103,8 @@ export function GitLogPanel({
   const [newBranchName, setNewBranchName] = useState('');
 
   const logAbortRef = useRef<AbortController | null>(null);
+  const lastSyncedRevRef = useRef<number>(refreshRevision ?? 0);
+  const latestTopOidRef = useRef<string | null>(null);
 
   // Only debounce free-text search/author inputs; mount/branch/path/jump fetch immediately!
   useEffect(() => {
@@ -144,6 +150,10 @@ export function GitLogPanel({
           ctrl.signal,
         );
         if (ctrl.signal.aborted) return;
+        const prevTopOid = latestTopOidRef.current;
+        if (!append) {
+          latestTopOidRef.current = res.commits[0]?.oid ?? null;
+        }
         setCommits((prev) => (append ? [...prev, ...res.commits] : res.commits));
         setMaxLanes((prev) => (append ? Math.max(prev, res.maxLanes) : res.maxLanes));
         setHasMore(res.hasMore);
@@ -152,9 +162,12 @@ export function GitLogPanel({
             const match = res.commits.find((c) => c.oid.startsWith(focusCommitOid));
             setSelectedOid(match ? match.oid : focusCommitOid);
           } else if (res.commits.length > 0) {
-            setSelectedOid((prev) =>
-              prev && res.commits.some((c) => c.oid === prev) ? prev : res.commits[0].oid,
-            );
+            const newTopOid = res.commits[0].oid;
+            setSelectedOid((prev) => {
+              if (!prev) return newTopOid;
+              if (prev === prevTopOid && newTopOid !== prevTopOid) return newTopOid;
+              return res.commits.some((c) => c.oid === prev) ? prev : newTopOid;
+            });
           } else {
             setSelectedOid(null);
           }
@@ -178,6 +191,14 @@ export function GitLogPanel({
     void loadCommits(0, false);
     return () => logAbortRef.current?.abort();
   }, [loadCommits]);
+
+  useEffect(() => {
+    if (!isActive || refreshRevision === undefined) return;
+    if (refreshRevision === lastSyncedRevRef.current) return;
+    lastSyncedRevRef.current = refreshRevision;
+    void loadBranches();
+    void loadCommits(0, false);
+  }, [isActive, refreshRevision, loadBranches, loadCommits]);
 
   useEffect(() => {
     if (focusCommitOid) {

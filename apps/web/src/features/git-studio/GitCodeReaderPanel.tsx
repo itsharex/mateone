@@ -76,6 +76,9 @@ interface OpenTab {
 
 export interface GitCodeReaderPanelProps {
   rootPath: string;
+  refreshRevision?: number;
+  isActive?: boolean;
+  onRepoMutated?: () => Promise<void> | void;
   initialFilePath?: string | null;
   initialLine?: number | null;
   initialSnippet?: CodeSnippetPayload | null;
@@ -170,6 +173,9 @@ function blameHeatColor(unixSec: number, minTs: number, maxTs: number): string {
 
 export function GitCodeReaderPanel({
   rootPath,
+  refreshRevision,
+  isActive = true,
+  onRepoMutated,
   initialFilePath,
   initialLine,
   initialSnippet,
@@ -547,6 +553,7 @@ export function GitCodeReaderPanel({
         setFilteredIndexPaths([]);
         void loadDirectory('');
         await openFile(targetPath);
+        void onRepoMutated?.();
       } catch (err) {
         onNotify(err instanceof Error ? err.message : String(err), true);
       } finally {
@@ -573,12 +580,13 @@ export function GitCodeReaderPanel({
       if (showBlame) {
         void loadBlameForTab(activeTab.path);
       }
+      void onRepoMutated?.();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
     } finally {
       setSaving(false);
     }
-  }, [activeTab, rootPath, saving, onNotify, t, showBlame, loadBlameForTab, snippetSavePath, loadDirectory, openFile]);
+  }, [activeTab, rootPath, saving, onNotify, t, showBlame, loadBlameForTab, snippetSavePath, loadDirectory, openFile, onRepoMutated]);
 
   // Keyboard shortcuts: Cmd+P quick open, Cmd+F in-file find, Cmd+Shift+O outline, Cmd+Shift+F search, Cmd+S save, Escape
   useEffect(() => {
@@ -847,6 +855,41 @@ export function GitCodeReaderPanel({
       void loadDirectory(d);
     }
   }, [expandedDirs, loadDirectory]);
+
+  const tabsSnapshotRef = useRef<OpenTab[]>(tabs);
+  tabsSnapshotRef.current = tabs;
+  const activePathSnapshotRef = useRef<string | null>(activePath);
+  activePathSnapshotRef.current = activePath;
+  const lastSyncedRevRef = useRef<number>(refreshRevision ?? 0);
+
+  useEffect(() => {
+    if (!isActive || refreshRevision === undefined || !rootPath) return;
+    if (refreshRevision === lastSyncedRevRef.current) return;
+    lastSyncedRevRef.current = refreshRevision;
+    refreshTree();
+    setTabs((prev) => prev.map((tb) => (tb.blame ? { ...tb, blame: null } : tb)));
+    const curPath = activePathSnapshotRef.current;
+    const cur = curPath ? tabsSnapshotRef.current.find((tb) => tb.path === curPath) : null;
+    if (cur && !cur.dirty && !cur.isVirtual) {
+      const target = cur.path;
+      void fetchCodeFile(rootPath, target, false)
+        .then((data) => {
+          setTabs((prev) =>
+            prev.map((tb) =>
+              tb.path === target && !tb.dirty
+                ? { ...tb, data, draft: data.content, error: null }
+                : tb,
+            ),
+          );
+          if (showBlame && !data.binary) {
+            void loadBlameForTab(target);
+          }
+        })
+        .catch(() => {
+          // keep current tab content silently if file vanished
+        });
+    }
+  }, [isActive, refreshRevision, rootPath, refreshTree, showBlame, loadBlameForTab]);
 
   // Scroll to target line when jumping from search results.
   useEffect(() => {

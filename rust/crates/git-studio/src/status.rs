@@ -48,6 +48,11 @@ fn merge_status_code(existing: &mut String, candidate: &str) {
     }
 }
 
+/// Invalidates cached Git status maps for `repo_root` after mutating operations.
+pub fn invalidate_status_cache(repo_root: &Path) {
+    STATUS_CACHE.write().remove(repo_root);
+}
+
 /// Invalidates cached branch/tag listings for `repo_root` after mutating Git operations.
 pub fn invalidate_branches_cache(repo_root: &Path) {
     BRANCHES_CACHE
@@ -612,5 +617,28 @@ mod tests {
         assert_eq!(dirs.get("src").map(String::as_str), Some("U"));
         assert_eq!(dirs.get("docs").map(String::as_str), Some("A"));
         assert_eq!(dirs.get("missing"), None);
+    }
+
+    #[test]
+    fn invalidate_status_cache_clears_entry_immediately() {
+        let fake_root = PathBuf::from("/tmp/mateone-test-invalidate-status-cache");
+        let entry = StatusFileEntry {
+            path: "src/main.rs".to_string(),
+            old_path: None,
+            kind: FileChangeKind::Modified,
+            index_status: " ".to_string(),
+            worktree_status: "M".to_string(),
+            staged: false,
+            unstaged: true,
+            conflicted: false,
+            untracked: false,
+        };
+        store_status_cache(&fake_root, &[], &[entry], &[], &[]);
+        assert_eq!(
+            cached_file_status(&fake_root, "src/main.rs").as_deref(),
+            Some("M")
+        );
+        invalidate_status_cache(&fake_root);
+        assert_eq!(cached_file_status(&fake_root, "src/main.rs"), None);
     }
 }

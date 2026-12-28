@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -30,6 +30,7 @@ import { GitLogPanel } from './GitLogPanel';
 import { GitCodeReaderPanel } from './GitCodeReaderPanel';
 import { GitPrPanel } from './GitPrPanel';
 import { GitProjectPicker } from './GitProjectPicker';
+import { computeGitStatusSignature } from './gitStudioContextHelpers';
 import {
   fetchGitRemote,
   fetchGitStatus,
@@ -94,19 +95,74 @@ export function GitStudioView({
   const [prNumber, setPrNumber] = useState<number | null>(() => initialTarget?.prNumber ?? null);
   const [prUrl, setPrUrl] = useState<string | null>(() => initialTarget?.prUrl ?? null);
 
-  const switchTab = useCallback((next: GitStudioTab) => {
-    setTab(next);
-    setVisitedTabs((prev) => {
-      if (prev.has(next)) return prev;
-      const copy = new Set(prev);
-      copy.add(next);
-      return copy;
-    });
-  }, []);
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const statusSigRef = useRef<string>('');
+  const lastStatusRefreshAtRef = useRef<number>(0);
   const [busyNet, setBusyNet] = useState<'fetch' | 'pull' | 'push' | null>(null);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
+
+  const notify = useCallback((text: string, isError = false) => {
+    setNotice({ text, isError });
+    window.setTimeout(() => {
+      setNotice((prev) => (prev?.text === text ? null : prev));
+    }, 3800);
+  }, []);
+
+  const refreshStatus = useCallback(
+    async (options?: { force?: boolean; silent?: boolean }) => {
+      const targetRoot = rootPath.trim();
+      if (!targetRoot) {
+        statusSigRef.current = '';
+        setStatus(null);
+        return;
+      }
+      lastStatusRefreshAtRef.current = Date.now();
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      try {
+        const res = await fetchGitStatus(targetRoot);
+        const nextSig = computeGitStatusSignature(res);
+        if (options?.force || nextSig !== statusSigRef.current) {
+          statusSigRef.current = nextSig;
+          setRefreshRevision((v) => v + 1);
+        }
+        setStatus(res);
+      } catch (err) {
+        if (!options?.silent) {
+          statusSigRef.current = '';
+          setStatus(null);
+          notify(err instanceof Error ? err.message : String(err), true);
+        }
+      } finally {
+        if (!options?.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [rootPath, notify],
+  );
+
+  const forceRefreshAll = useCallback(() => refreshStatus({ force: true }), [refreshStatus]);
+
+  const switchTab = useCallback(
+    (next: GitStudioTab) => {
+      const changed = next !== tab;
+      setTab(next);
+      setVisitedTabs((prev) => {
+        if (prev.has(next)) return prev;
+        const copy = new Set(prev);
+        copy.add(next);
+        return copy;
+      });
+      if (changed && Date.now() - lastStatusRefreshAtRef.current >= 1500) {
+        void refreshStatus({ silent: true });
+      }
+    },
+    [tab, refreshStatus],
+  );
 
   useEffect(() => {
     if (!rootPath.trim()) return;
@@ -163,33 +219,31 @@ export function GitStudioView({
     if (initialTarget.prUrl !== undefined) setPrUrl(initialTarget.prUrl ?? null);
   }, [initialTarget, switchTab]);
 
-  const notify = useCallback((text: string, isError = false) => {
-    setNotice({ text, isError });
-    window.setTimeout(() => {
-      setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 3800);
-  }, []);
-
-  const refreshStatus = useCallback(async () => {
-    if (!rootPath.trim()) {
-      setStatus(null);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetchGitStatus(rootPath.trim());
-      setStatus(res);
-    } catch (err) {
-      setStatus(null);
-      notify(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      setLoading(false);
-    }
-  }, [rootPath, notify]);
-
   useEffect(() => {
+    statusSigRef.current = '';
     void refreshStatus();
   }, [refreshStatus]);
+
+  // Passive auto-sync on window focus, tab visibility restore, or explicit refresh event
+  useEffect(() => {
+    if (!rootPath.trim()) return;
+    const maybeRefresh = () => {
+      if (document.hidden) return;
+      if (Date.now() - lastStatusRefreshAtRef.current < 1500) return;
+      void refreshStatus({ silent: true });
+    };
+    const onExternalRefresh = () => {
+      void refreshStatus({ force: true, silent: true });
+    };
+    window.addEventListener('focus', maybeRefresh);
+    document.addEventListener('visibilitychange', maybeRefresh);
+    window.addEventListener('mateone:git-studio-refresh', onExternalRefresh);
+    return () => {
+      window.removeEventListener('focus', maybeRefresh);
+      document.removeEventListener('visibilitychange', maybeRefresh);
+      window.removeEventListener('mateone:git-studio-refresh', onExternalRefresh);
+    };
+  }, [rootPath, refreshStatus]);
 
   const handleFetch = async () => {
     if (!rootPath || busyNet) return;
@@ -197,7 +251,7 @@ export function GitStudioView({
     try {
       await fetchGitRemote(rootPath);
       notify(t('gitStudio.toast.fetched'));
-      await refreshStatus();
+      await forceRefreshAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -211,7 +265,7 @@ export function GitStudioView({
     try {
       await pullGitChanges(rootPath);
       notify(t('gitStudio.toast.pulled'));
-      await refreshStatus();
+      await forceRefreshAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -225,7 +279,7 @@ export function GitStudioView({
     try {
       await pushGitChanges(rootPath);
       notify(t('gitStudio.toast.pushed'));
-      await refreshStatus();
+      await forceRefreshAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), true);
     } finally {
@@ -340,7 +394,7 @@ export function GitStudioView({
                 detached={status.detached}
                 ahead={status.ahead}
                 behind={status.behind}
-                onSwitched={refreshStatus}
+                onSwitched={forceRefreshAll}
                 onNotify={notify}
               />
             )}
@@ -393,7 +447,7 @@ export function GitStudioView({
           )}
           <button
             type="button"
-            onClick={() => void refreshStatus()}
+            onClick={() => void forceRefreshAll()}
             className="mo-hover inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border"
             style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
             title={t('gitStudio.action.refresh')}
@@ -498,7 +552,7 @@ export function GitStudioView({
                   rootPath={rootPath}
                   status={status}
                   loadingStatus={loading && !status}
-                  onRefresh={refreshStatus}
+                  onRefresh={forceRefreshAll}
                   onNotify={notify}
                   onOpenInReader={handleOpenInReader}
                   onSendToChat={onSendToChat}
@@ -509,12 +563,14 @@ export function GitStudioView({
               <div className={tab === 'log' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
                 <GitLogPanel
                   rootPath={rootPath}
+                  refreshRevision={refreshRevision}
+                  isActive={tab === 'log'}
                   focusCommitOid={focusCommitOid}
                   preferredFilePath={focusFilePath}
                   pathFilter={logPathFilter}
                   onClearPathFilter={() => setLogPathFilter(null)}
                   onOpenInReader={handleOpenInReader}
-                  onRefreshParent={refreshStatus}
+                  onRefreshParent={forceRefreshAll}
                   onNotify={notify}
                 />
               </div>
@@ -523,6 +579,9 @@ export function GitStudioView({
               <div className={tab === 'reader' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
                 <GitCodeReaderPanel
                   rootPath={rootPath}
+                  refreshRevision={refreshRevision}
+                  isActive={tab === 'reader'}
+                  onRepoMutated={forceRefreshAll}
                   initialFilePath={readerFilePath}
                   initialLine={readerLine}
                   initialSnippet={readerSnippet}
@@ -547,9 +606,11 @@ export function GitStudioView({
               <div className={tab === 'pr' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
                 <GitPrPanel
                   rootPath={rootPath}
+                  refreshRevision={refreshRevision}
+                  isActive={tab === 'pr'}
                   initialPrNumber={prNumber}
                   initialPrUrl={prUrl}
-                  onRefreshParent={refreshStatus}
+                  onRefreshParent={forceRefreshAll}
                   onOpenInReader={handleOpenInReader}
                   onSendToChat={onSendToChat}
                   onNotify={notify}

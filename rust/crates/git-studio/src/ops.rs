@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use crate::runner::{
     ensure_confined_existing_path, ensure_not_git_metadata, literal_pathspec, require_git_root,
     run_git_ok, run_git_raw, validate_git_ref, validate_oid, validate_rel_path,
@@ -6,6 +8,16 @@ use crate::runner::{
 use crate::types::{
     GitOpResult, GitStudioError, HunkActionRequest, Result, StashEntry, StashListResponse,
 };
+
+fn invalidate_repo_caches(repo_root: &Path, include_branches: bool, include_reader: bool) {
+    crate::status::invalidate_status_cache(repo_root);
+    if include_branches {
+        crate::status::invalidate_branches_cache(repo_root);
+    }
+    if include_reader {
+        crate::reader::invalidate_reader_caches(repo_root);
+    }
+}
 
 fn normalize_paths(paths: &[String]) -> Result<Vec<String>> {
     if paths.is_empty() {
@@ -26,6 +38,7 @@ pub async fn stage_files(raw_root: &str, paths: &[String]) -> Result<GitOpResult
     let mut args = vec!["add".to_string(), "--".to_string()];
     args.extend(specs);
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, false);
     Ok(GitOpResult {
         ok: true,
         message: format!("staged {} file(s)", paths.len()),
@@ -38,6 +51,7 @@ pub async fn stage_all(raw_root: &str) -> Result<GitOpResult> {
     let repo_root = require_git_root(raw_root).await?;
     let args = vec!["add".to_string(), "-A".to_string()];
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, false);
     Ok(GitOpResult {
         ok: true,
         message: "staged all changes".to_string(),
@@ -59,12 +73,15 @@ pub async fn unstage_files(raw_root: &str, paths: &[String]) -> Result<GitOpResu
     ];
     args.extend(specs.clone());
     match run_git_ok(&repo_root, &args).await {
-        Ok(out) => Ok(GitOpResult {
-            ok: true,
-            message: format!("unstaged {} file(s)", paths.len()),
-            oid: None,
-            output: out.stdout_lossy(),
-        }),
+        Ok(out) => {
+            invalidate_repo_caches(&repo_root, false, false);
+            Ok(GitOpResult {
+                ok: true,
+                message: format!("unstaged {} file(s)", paths.len()),
+                oid: None,
+                output: out.stdout_lossy(),
+            })
+        }
         Err(GitStudioError::GitFailed(msg)) if msg.contains("ambiguous argument 'HEAD'") || msg.contains("Failed to resolve 'HEAD'") => {
             let mut rm_args = vec![
                 "rm".to_string(),
@@ -75,6 +92,7 @@ pub async fn unstage_files(raw_root: &str, paths: &[String]) -> Result<GitOpResu
             ];
             rm_args.extend(specs);
             let out = run_git_ok(&repo_root, &rm_args).await?;
+            invalidate_repo_caches(&repo_root, false, false);
             Ok(GitOpResult {
                 ok: true,
                 message: format!("unstaged {} file(s)", paths.len()),
@@ -90,6 +108,7 @@ pub async fn unstage_all(raw_root: &str) -> Result<GitOpResult> {
     let repo_root = require_git_root(raw_root).await?;
     let args = vec!["reset".to_string(), "-q".to_string(), "HEAD".to_string()];
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, false);
     Ok(GitOpResult {
         ok: true,
         message: "unstaged all changes".to_string(),
@@ -178,6 +197,7 @@ pub async fn apply_hunk_action(req: &HunkActionRequest) -> Result<GitOpResult> {
         }));
     }
 
+    invalidate_repo_caches(&repo_root, false, false);
     Ok(GitOpResult {
         ok: true,
         message: format!("hunk {action}d for {rel}"),
@@ -217,6 +237,7 @@ pub async fn discard_files(
     }
 
     if include_untracked {
+        invalidate_repo_caches(&repo_root, false, true);
         return Ok(GitOpResult {
             ok: true,
             message: format!("removed {removed_untracked} untracked item(s)"),
@@ -232,6 +253,7 @@ pub async fn discard_files(
     ];
     args.extend(tracked_specs);
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, true);
     Ok(GitOpResult {
         ok: true,
         message: format!("discarded {} file(s)", paths.len()),
@@ -286,6 +308,7 @@ pub async fn commit_changes(
     .await
     .ok();
     let oid = head_out.map(|o| o.stdout_lossy().trim().to_string());
+    invalidate_repo_caches(&repo_root, true, true);
 
     Ok(GitOpResult {
         ok: true,
@@ -326,7 +349,7 @@ pub async fn push_changes(
             out.stderr
         }));
     }
-    crate::status::invalidate_branches_cache(&repo_root);
+    invalidate_repo_caches(&repo_root, true, false);
     Ok(GitOpResult {
         ok: true,
         message: "pushed".to_string(),
@@ -349,7 +372,7 @@ pub async fn pull_changes(raw_root: &str, rebase: bool) -> Result<GitOpResult> {
             out.stderr
         }));
     }
-    crate::status::invalidate_branches_cache(&repo_root);
+    invalidate_repo_caches(&repo_root, true, true);
     Ok(GitOpResult {
         ok: true,
         message: "pulled".to_string(),
@@ -367,7 +390,7 @@ pub async fn checkout_branch(raw_root: &str, target: &str, create: bool) -> Resu
         vec!["checkout".to_string(), name.clone()]
     };
     let out = run_git_ok(&repo_root, &args).await?;
-    crate::status::invalidate_branches_cache(&repo_root);
+    invalidate_repo_caches(&repo_root, true, true);
     Ok(GitOpResult {
         ok: true,
         message: if create {
@@ -384,6 +407,7 @@ pub async fn cherry_pick(raw_root: &str, raw_oid: &str) -> Result<GitOpResult> {
     let repo_root = require_git_root(raw_root).await?;
     let oid = validate_oid(raw_oid)?;
     let out = run_git_ok(&repo_root, &["cherry-pick".to_string(), oid.clone()]).await?;
+    invalidate_repo_caches(&repo_root, true, true);
     Ok(GitOpResult {
         ok: true,
         message: format!("cherry-picked {oid}"),
@@ -404,6 +428,7 @@ pub async fn revert_commit(raw_root: &str, raw_oid: &str) -> Result<GitOpResult>
         ],
     )
     .await?;
+    invalidate_repo_caches(&repo_root, true, true);
     Ok(GitOpResult {
         ok: true,
         message: format!("reverted {oid}"),
@@ -427,7 +452,7 @@ pub async fn fetch_remote(raw_root: &str, remote: Option<&str>) -> Result<GitOpR
             out.stderr
         }));
     }
-    crate::status::invalidate_branches_cache(&repo_root);
+    invalidate_repo_caches(&repo_root, true, false);
     Ok(GitOpResult {
         ok: true,
         message: "fetched".to_string(),
@@ -499,6 +524,7 @@ pub async fn stash_push(
         args.push(msg.to_string());
     }
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, true);
     Ok(GitOpResult {
         ok: true,
         message: "stashed changes".to_string(),
@@ -513,6 +539,7 @@ pub async fn stash_apply_or_pop(raw_root: &str, index: usize, pop: bool) -> Resu
     let subcmd = if pop { "pop" } else { "apply" };
     let args = vec!["stash".to_string(), subcmd.to_string(), selector.clone()];
     let out = run_git_ok(&repo_root, &args).await?;
+    invalidate_repo_caches(&repo_root, false, true);
     Ok(GitOpResult {
         ok: true,
         message: if pop {

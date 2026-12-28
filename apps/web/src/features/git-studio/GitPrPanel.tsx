@@ -56,6 +56,8 @@ import {
 
 export interface GitPrPanelProps {
   rootPath: string;
+  refreshRevision?: number;
+  isActive?: boolean;
   initialPrNumber?: number | null;
   initialPrUrl?: string | null;
   onRefreshParent: () => Promise<void> | void;
@@ -126,6 +128,8 @@ function formatPrBodyPlainText(raw: string): string {
 
 export function GitPrPanel({
   rootPath,
+  refreshRevision,
+  isActive = true,
   initialPrNumber,
   initialPrUrl,
   onRefreshParent,
@@ -177,6 +181,7 @@ export function GitPrPanel({
 
   const listAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
+  const lastSyncedRevRef = useRef<number>(refreshRevision ?? 0);
 
   const loadContext = useCallback(async () => {
     if (!rootPath) return;
@@ -192,6 +197,13 @@ export function GitPrPanel({
       setContext(null);
     }
   }, [rootPath]);
+
+  useEffect(() => {
+    if (!isActive || refreshRevision === undefined || !rootPath) return;
+    if (refreshRevision === lastSyncedRevRef.current) return;
+    lastSyncedRevRef.current = refreshRevision;
+    void loadContext();
+  }, [isActive, refreshRevision, rootPath, loadContext]);
 
   const loadList = useCallback(
     async (refresh = false) => {

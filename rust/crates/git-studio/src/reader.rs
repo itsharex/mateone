@@ -26,6 +26,12 @@ static IGNORE_CACHE: LazyLock<RwLock<HashMap<(PathBuf, String), (Instant, HashSe
 static INDEX_CACHE: LazyLock<RwLock<HashMap<PathBuf, (Instant, Vec<String>, bool)>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
+/// Invalidates cached file-index and ignore sets for `repo_root` after file/git mutations.
+pub fn invalidate_reader_caches(repo_root: &Path) {
+    INDEX_CACHE.write().remove(repo_root);
+    IGNORE_CACHE.write().retain(|(root, _), _| root != repo_root);
+}
+
 const SKIP_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -916,6 +922,9 @@ pub async fn save_code_file(
         let _ = std::fs::remove_file(&tmp_path);
         return Err(GitStudioError::Io(e));
     }
+
+    crate::status::invalidate_status_cache(&effective_root);
+    invalidate_reader_caches(&effective_root);
 
     Ok(SaveCodeFileResponse {
         root_path: effective_root.to_string_lossy().into_owned(),
