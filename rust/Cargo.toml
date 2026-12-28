@@ -19,6 +19,7 @@ members = [
     "crates/ssh-audit",
     "crates/ssh-agent-tools",
     "crates/artifact-engine",
+    "crates/git-studio",
 ]
 
 [workspace.package]
@@ -71,6 +72,7 @@ mateone-ssh-core = { path = "crates/ssh-core" }
 mateone-ssh-audit = { path = "crates/ssh-audit" }
 mateone-ssh-agent-tools = { path = "crates/ssh-agent-tools" }
 mateone-artifact-engine = { path = "crates/artifact-engine" }
+mateone-git-studio = { path = "crates/git-studio" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

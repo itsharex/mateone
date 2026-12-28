@@ -1,0 +1,295 @@
+use axum::{
+    extract::Query,
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use mateone_git_studio::{
+    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files,
+    list_branches_and_tags, list_project_tree, pull_changes, push_changes, read_code_file,
+    read_commit_detail, read_commit_graph, read_diff, read_status, revert_commit, save_code_file,
+    search_project_code, stage_all, stage_files, unstage_all, unstage_files, CommitLogQuery,
+    DiffRequest, GitStudioError, HunkActionRequest,
+};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::server::RuntimeAppState;
+
+fn map_err(err: GitStudioError) -> (StatusCode, Json<serde_json::Value>) {
+    let code = StatusCode::from_u16(err.status_code_u16())
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (code, Json(json!({ "error": err.to_string() })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootQuery {
+    pub root: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDetailQuery {
+    pub root: String,
+    pub oid: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathsRequest {
+    pub root: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscardRequest {
+    pub root: String,
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub untracked: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitRequest {
+    pub root: String,
+    pub message: String,
+    #[serde(default)]
+    pub amend: bool,
+    #[serde(default)]
+    pub stage_all: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PushRequest {
+    pub root: String,
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+    pub root: String,
+    #[serde(default)]
+    pub rebase: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutRequest {
+    pub root: String,
+    pub target: String,
+    #[serde(default)]
+    pub create: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OidActionRequest {
+    pub root: String,
+    pub oid: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadFileQuery {
+    pub root: String,
+    pub path: String,
+    #[serde(default)]
+    pub blame: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFileRequest {
+    pub root: String,
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchQuery {
+    pub root: String,
+    pub query: String,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+async fn get_status(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match read_status(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_branches(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match list_branches_and_tags(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_log(Json(req): Json<CommitLogQuery>) -> impl IntoResponse {
+    match read_commit_graph(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_commit_detail(Query(q): Query<CommitDetailQuery>) -> impl IntoResponse {
+    match read_commit_detail(&q.root, &q.oid).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_diff(Json(req): Json<DiffRequest>) -> impl IntoResponse {
+    match read_diff(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_stage(Json(req): Json<PathsRequest>) -> impl IntoResponse {
+    let result = if req.all {
+        stage_all(&req.root).await
+    } else {
+        stage_files(&req.root, &req.paths).await
+    };
+    match result {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_unstage(Json(req): Json<PathsRequest>) -> impl IntoResponse {
+    let result = if req.all {
+        unstage_all(&req.root).await
+    } else {
+        unstage_files(&req.root, &req.paths).await
+    };
+    match result {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_hunk(Json(req): Json<HunkActionRequest>) -> impl IntoResponse {
+    match apply_hunk_action(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_discard(Json(req): Json<DiscardRequest>) -> impl IntoResponse {
+    match discard_files(&req.root, &req.paths, req.untracked).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_commit(Json(req): Json<CommitRequest>) -> impl IntoResponse {
+    match commit_changes(&req.root, &req.message, req.amend, req.stage_all).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_push(Json(req): Json<PushRequest>) -> impl IntoResponse {
+    match push_changes(&req.root, req.remote.as_deref(), req.branch.as_deref()).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_pull(Json(req): Json<PullRequest>) -> impl IntoResponse {
+    match pull_changes(&req.root, req.rebase).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_checkout(Json(req): Json<CheckoutRequest>) -> impl IntoResponse {
+    match checkout_branch(&req.root, &req.target, req.create).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_cherry_pick(Json(req): Json<OidActionRequest>) -> impl IntoResponse {
+    match cherry_pick(&req.root, &req.oid).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_revert(Json(req): Json<OidActionRequest>) -> impl IntoResponse {
+    match revert_commit(&req.root, &req.oid).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_tree(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match list_project_tree(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_file(Query(q): Query<ReadFileQuery>) -> impl IntoResponse {
+    match read_code_file(&q.root, &q.path, q.blame).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_file_save(Json(req): Json<SaveFileRequest>) -> impl IntoResponse {
+    match save_code_file(&req.root, &req.path, &req.content).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_search(Query(q): Query<SearchQuery>) -> impl IntoResponse {
+    match search_project_code(&q.root, &q.query, q.case_sensitive, q.limit).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+pub fn git_studio_routes() -> Router<RuntimeAppState> {
+    Router::new()
+        .route("/v1/git-studio/status", get(get_status))
+        .route("/v1/git-studio/branches", get(get_branches))
+        .route("/v1/git-studio/log", post(post_log))
+        .route("/v1/git-studio/commit-detail", get(get_commit_detail))
+        .route("/v1/git-studio/diff", post(post_diff))
+        .route("/v1/git-studio/stage", post(post_stage))
+        .route("/v1/git-studio/unstage", post(post_unstage))
+        .route("/v1/git-studio/hunk", post(post_hunk))
+        .route("/v1/git-studio/discard", post(post_discard))
+        .route("/v1/git-studio/commit", post(post_commit))
+        .route("/v1/git-studio/push", post(post_push))
+        .route("/v1/git-studio/pull", post(post_pull))
+        .route("/v1/git-studio/checkout", post(post_checkout))
+        .route("/v1/git-studio/cherry-pick", post(post_cherry_pick))
+        .route("/v1/git-studio/revert", post(post_revert))
+        .route("/v1/git-studio/tree", get(get_tree))
+        .route("/v1/git-studio/file", get(get_file))
+        .route("/v1/git-studio/file/save", post(post_file_save))
+        .route("/v1/git-studio/search", get(get_search))
+}

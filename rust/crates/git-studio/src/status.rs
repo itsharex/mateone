@@ -1,0 +1,373 @@
+use std::path::Path;
+
+use crate::runner::{detect_git_root, require_git_root, resolve_dir_root, run_git_ok};
+use crate::types::{
+    BranchEntry, BranchesResponse, FileChangeKind, GitStatusResponse, Result, StatusFileEntry,
+    TagEntry,
+};
+
+async fn detect_in_progress_op(repo_root: &Path) -> Option<String> {
+    let args = vec!["rev-parse".to_string(), "--git-dir".to_string()];
+    let out = run_git_ok(repo_root, &args).await.ok()?;
+    let git_dir_raw = out.stdout_lossy().trim().to_string();
+    if git_dir_raw.is_empty() {
+        return None;
+    }
+    let git_dir = {
+        let p = Path::new(&git_dir_raw);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            repo_root.join(p)
+        }
+    };
+    if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        Some("REBASE".to_string())
+    } else if git_dir.join("MERGE_HEAD").exists() {
+        Some("MERGE".to_string())
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        Some("CHERRY_PICK".to_string())
+    } else if git_dir.join("REVERT_HEAD").exists() {
+        Some("REVERT".to_string())
+    } else if git_dir.join("BISECT_LOG").exists() {
+        Some("BISECT".to_string())
+    } else {
+        None
+    }
+}
+
+pub fn parse_porcelain_v2_z(raw: &[u8]) -> (Option<String>, Option<String>, bool, Option<String>, u32, u32, Vec<StatusFileEntry>) {
+    let mut branch: Option<String> = None;
+    let mut head_oid: Option<String> = None;
+    let mut detached = false;
+    let mut upstream: Option<String> = None;
+    let mut ahead: u32 = 0;
+    let mut behind: u32 = 0;
+    let mut entries: Vec<StatusFileEntry> = Vec::new();
+
+    let records: Vec<&[u8]> = raw.split(|&b| b == 0).collect();
+    let mut i = 0;
+    while i < records.len() {
+        let rec = records[i];
+        if rec.is_empty() {
+            i += 1;
+            continue;
+        }
+        let line = String::from_utf8_lossy(rec);
+        if let Some(rest) = line.strip_prefix("# ") {
+            if let Some(oid) = rest.strip_prefix("branch.oid ") {
+                if oid != "(initial)" {
+                    head_oid = Some(oid.to_string());
+                }
+            } else if let Some(name) = rest.strip_prefix("branch.head ") {
+                if name == "(detached)" {
+                    detached = true;
+                    branch = None;
+                } else {
+                    branch = Some(name.to_string());
+                }
+            } else if let Some(up) = rest.strip_prefix("branch.upstream ") {
+                upstream = Some(up.to_string());
+            } else if let Some(ab) = rest.strip_prefix("branch.ab ") {
+                for token in ab.split_whitespace() {
+                    if let Some(a) = token.strip_prefix('+') {
+                        ahead = a.parse::<u32>().unwrap_or(0);
+                    } else if let Some(b) = token.strip_prefix('-') {
+                        behind = b.parse::<u32>().unwrap_or(0);
+                    }
+                }
+            }
+            i += 1;
+            continue;
+        }
+
+        let tag = rec[0];
+        match tag {
+            b'1' => {
+                // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
+                let mut parts = line.splitn(9, ' ');
+                let _ = parts.next();
+                let xy = parts.next().unwrap_or("..");
+                for _ in 0..6 {
+                    let _ = parts.next();
+                }
+                let path = parts.next().unwrap_or("").to_string();
+                let mut chars = xy.chars();
+                let x = chars.next().unwrap_or('.');
+                let y = chars.next().unwrap_or('.');
+                let staged = x != '.' && x != ' ';
+                let unstaged = y != '.' && y != ' ';
+                let kind_char = if staged { x } else { y };
+                if !path.is_empty() {
+                    entries.push(StatusFileEntry {
+                        path,
+                        old_path: None,
+                        kind: FileChangeKind::from_xy_char(kind_char),
+                        index_status: x.to_string(),
+                        worktree_status: y.to_string(),
+                        staged,
+                        unstaged,
+                        conflicted: false,
+                        untracked: false,
+                    });
+                }
+                i += 1;
+            }
+            b'2' => {
+                // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>\0
+                let mut parts = line.splitn(10, ' ');
+                let _ = parts.next();
+                let xy = parts.next().unwrap_or("..");
+                for _ in 0..7 {
+                    let _ = parts.next();
+                }
+                let path = parts.next().unwrap_or("").to_string();
+                let old_path = if i + 1 < records.len() && !records[i + 1].is_empty() {
+                    i += 1;
+                    Some(String::from_utf8_lossy(records[i]).into_owned())
+                } else {
+                    None
+                };
+                let mut chars = xy.chars();
+                let x = chars.next().unwrap_or('.');
+                let y = chars.next().unwrap_or('.');
+                let staged = x != '.' && x != ' ';
+                let unstaged = y != '.' && y != ' ';
+                let kind_char = if staged { x } else { y };
+                if !path.is_empty() {
+                    entries.push(StatusFileEntry {
+                        path,
+                        old_path,
+                        kind: FileChangeKind::from_xy_char(kind_char),
+                        index_status: x.to_string(),
+                        worktree_status: y.to_string(),
+                        staged,
+                        unstaged,
+                        conflicted: false,
+                        untracked: false,
+                    });
+                }
+                i += 1;
+            }
+            b'u' => {
+                // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+                let mut parts = line.splitn(11, ' ');
+                let _ = parts.next();
+                let xy = parts.next().unwrap_or("UU");
+                for _ in 0..8 {
+                    let _ = parts.next();
+                }
+                let path = parts.next().unwrap_or("").to_string();
+                let mut chars = xy.chars();
+                let x = chars.next().unwrap_or('U');
+                let y = chars.next().unwrap_or('U');
+                if !path.is_empty() {
+                    entries.push(StatusFileEntry {
+                        path,
+                        old_path: None,
+                        kind: FileChangeKind::Conflicted,
+                        index_status: x.to_string(),
+                        worktree_status: y.to_string(),
+                        staged: false,
+                        unstaged: false,
+                        conflicted: true,
+                        untracked: false,
+                    });
+                }
+                i += 1;
+            }
+            b'?' => {
+                let path = line.strip_prefix("? ").unwrap_or("").to_string();
+                if !path.is_empty() {
+                    entries.push(StatusFileEntry {
+                        path,
+                        old_path: None,
+                        kind: FileChangeKind::Untracked,
+                        index_status: "?".to_string(),
+                        worktree_status: "?".to_string(),
+                        staged: false,
+                        unstaged: false,
+                        conflicted: false,
+                        untracked: true,
+                    });
+                }
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+
+    (branch, head_oid, detached, upstream, ahead, behind, entries)
+}
+
+pub async fn read_status(raw_root: &str) -> Result<GitStatusResponse> {
+    let dir = resolve_dir_root(raw_root)?;
+    let Some(repo_root) = detect_git_root(&dir).await else {
+        return Ok(GitStatusResponse {
+            root_path: dir.to_string_lossy().into_owned(),
+            is_git_repo: false,
+            repo_root: None,
+            branch: None,
+            head_oid: None,
+            detached: false,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            in_progress_op: None,
+            staged: Vec::new(),
+            unstaged: Vec::new(),
+            untracked: Vec::new(),
+            conflicted: Vec::new(),
+            total_changes: 0,
+        });
+    };
+
+    let args = vec![
+        "status".to_string(),
+        "--porcelain=v2".to_string(),
+        "--branch".to_string(),
+        "-z".to_string(),
+        "-uall".to_string(),
+    ];
+    let out = run_git_ok(&repo_root, &args).await?;
+    let (branch, head_oid, detached, upstream, ahead, behind, entries) =
+        parse_porcelain_v2_z(&out.stdout);
+    let in_progress_op = detect_in_progress_op(&repo_root).await;
+
+    let mut staged = Vec::new();
+    let mut unstaged = Vec::new();
+    let mut untracked = Vec::new();
+    let mut conflicted = Vec::new();
+
+    for e in entries {
+        if e.conflicted {
+            conflicted.push(e);
+        } else if e.untracked {
+            untracked.push(e);
+        } else {
+            if e.staged {
+                let mut s = e.clone();
+                s.kind = FileChangeKind::from_xy_char(s.index_status.chars().next().unwrap_or('M'));
+                staged.push(s);
+            }
+            if e.unstaged {
+                let mut u = e;
+                u.kind =
+                    FileChangeKind::from_xy_char(u.worktree_status.chars().next().unwrap_or('M'));
+                unstaged.push(u);
+            }
+        }
+    }
+
+    let total_changes = staged.len() + unstaged.len() + untracked.len() + conflicted.len();
+    let root_str = repo_root.to_string_lossy().into_owned();
+    Ok(GitStatusResponse {
+        root_path: root_str.clone(),
+        is_git_repo: true,
+        repo_root: Some(root_str),
+        branch,
+        head_oid,
+        detached,
+        upstream,
+        ahead,
+        behind,
+        in_progress_op,
+        staged,
+        unstaged,
+        untracked,
+        conflicted,
+        total_changes,
+    })
+}
+
+pub async fn list_branches_and_tags(raw_root: &str) -> Result<BranchesResponse> {
+    let repo_root = require_git_root(raw_root).await?;
+    let fmt = "%(refname)%00%(refname:short)%00%(objectname:short)%00%(HEAD)%00%(upstream:short)%00%(upstream:track)%00%(authordate:iso-strict)%00%(contents:subject)%1e";
+    let args = vec![
+        "for-each-ref".to_string(),
+        "--sort=-committerdate".to_string(),
+        format!("--format={fmt}"),
+        "refs/heads".to_string(),
+        "refs/remotes".to_string(),
+        "refs/tags".to_string(),
+    ];
+    let out = run_git_ok(&repo_root, &args).await?;
+    let text = out.stdout_lossy();
+
+    let mut current_branch: Option<String> = None;
+    let mut local_branches = Vec::new();
+    let mut remote_branches = Vec::new();
+    let mut tags = Vec::new();
+
+    for rec in text.split('\x1e') {
+        let rec = rec.trim_start_matches('\n');
+        if rec.is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = rec.split('\0').collect();
+        if cols.len() < 8 {
+            continue;
+        }
+        let full_ref = cols[0];
+        let short_name = cols[1];
+        let oid = cols[2];
+        let is_current = cols[3].trim() == "*";
+        let upstream = if cols[4].is_empty() {
+            None
+        } else {
+            Some(cols[4].to_string())
+        };
+        let track = cols[5].to_string();
+        let date = cols[6].to_string();
+        let subject = cols[7].trim().to_string();
+
+        if full_ref.starts_with("refs/heads/") {
+            if is_current {
+                current_branch = Some(short_name.to_string());
+            }
+            local_branches.push(BranchEntry {
+                name: short_name.to_string(),
+                full_ref: full_ref.to_string(),
+                oid: oid.to_string(),
+                is_remote: false,
+                is_current,
+                upstream,
+                track,
+                subject,
+                author_date: date,
+            });
+        } else if full_ref.starts_with("refs/remotes/") {
+            if short_name.ends_with("/HEAD") {
+                continue;
+            }
+            remote_branches.push(BranchEntry {
+                name: short_name.to_string(),
+                full_ref: full_ref.to_string(),
+                oid: oid.to_string(),
+                is_remote: true,
+                is_current: false,
+                upstream: None,
+                track: String::new(),
+                subject,
+                author_date: date,
+            });
+        } else if full_ref.starts_with("refs/tags/") {
+            tags.push(TagEntry {
+                name: short_name.to_string(),
+                oid: oid.to_string(),
+                subject,
+                date,
+            });
+        }
+    }
+
+    Ok(BranchesResponse {
+        repo_root: repo_root.to_string_lossy().into_owned(),
+        current_branch,
+        local_branches,
+        remote_branches,
+        tags,
+    })
+}

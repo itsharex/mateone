@@ -1,0 +1,269 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use mateone_git_studio::{
+    apply_hunk_action, commit_changes, discard_files, list_branches_and_tags, list_project_tree,
+    read_code_file, read_commit_detail, read_commit_graph, read_diff, read_status, save_code_file,
+    search_project_code, stage_files, unstage_files, validate_rel_path, CommitLogQuery,
+    DiffRequest, FileChangeKind, HunkActionRequest,
+};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn str(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "Tester")
+        .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+        .env("GIT_COMMITTER_NAME", "Tester")
+        .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {:?} failed", args);
+}
+
+fn init_repo(dir: &Path) {
+    git(dir, &["init", "-b", "main"]);
+    git(dir, &["config", "user.name", "Tester"]);
+    git(dir, &["config", "user.email", "tester@example.com"]);
+    git(dir, &["config", "commit.gpgsign", "false"]);
+}
+
+#[tokio::test]
+async fn full_workflow_status_graph_diff_hunk_blame_and_security() {
+    let tmp = TempDir::new("mateone-git-studio-it");
+    init_repo(tmp.path());
+
+    // Initial files including Chinese filename and multi-hunk file.
+    fs::write(tmp.path().join(".gitignore"), "ignored.log\n").unwrap();
+    fs::write(tmp.path().join("中文文档.md"), "# 初始标题\n正文第一行\n").unwrap();
+    let multi = (1..=30)
+        .map(|i| format!("line {i}: hello world"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(tmp.path().join("app.rs"), &multi).unwrap();
+    fs::write(tmp.path().join("old_name.txt"), "rename payload\n").unwrap();
+    fs::write(tmp.path().join("ignored.log"), "secret log\n").unwrap();
+
+    git(tmp.path(), &["add", ".gitignore", "中文文档.md", "app.rs", "old_name.txt"]);
+    git(tmp.path(), &["commit", "-m", "feat: initial commit with 中文"]);
+
+    // Create a feature branch and merge it back to test colored graph lanes.
+    git(tmp.path(), &["checkout", "-b", "feat/graph"]);
+    fs::write(tmp.path().join("feature.txt"), "branch line\n").unwrap();
+    git(tmp.path(), &["add", "feature.txt"]);
+    git(tmp.path(), &["commit", "-m", "feat: branch work"]);
+    git(tmp.path(), &["checkout", "main"]);
+    fs::write(tmp.path().join("main_only.txt"), "main line\n").unwrap();
+    git(tmp.path(), &["add", "main_only.txt"]);
+    git(tmp.path(), &["commit", "-m", "feat: main parallel work"]);
+    git(tmp.path(), &["merge", "--no-ff", "feat/graph", "-m", "merge: feat/graph"]);
+
+    // Branches & Graph
+    let br = list_branches_and_tags(tmp.str()).await.unwrap();
+    assert_eq!(br.current_branch.as_deref(), Some("main"));
+    assert!(br.local_branches.iter().any(|b| b.name == "feat/graph"));
+
+    let log = read_commit_graph(&CommitLogQuery {
+        root: tmp.str().to_string(),
+        branch: None,
+        all_refs: true,
+        author: None,
+        query: None,
+        path: None,
+        limit: Some(20),
+        skip: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(log.commits.len(), 4);
+    assert!(log.max_lanes >= 2, "expected merge topology >= 2 lanes, got {}", log.max_lanes);
+    assert!(log.commits[0].is_merge);
+
+    // Commit detail
+    let head_detail = read_commit_detail(tmp.str(), &log.commits[0].oid).await.unwrap();
+    assert_eq!(head_detail.subject, "merge: feat/graph");
+    assert!(head_detail.files.iter().any(|f| f.path == "feature.txt"));
+
+    // Create rename, modification (2 hunks), and untracked file.
+    git(tmp.path(), &["mv", "old_name.txt", "new_name.txt"]);
+    let modified = multi
+        .replace("line 2: hello world", "line 2: hello mateone")
+        .replace("line 28: hello world", "line 28: hello rust");
+    fs::write(tmp.path().join("app.rs"), &modified).unwrap();
+    fs::write(tmp.path().join("untracked_笔记.txt"), "new untracked content\n").unwrap();
+
+    let st = read_status(tmp.str()).await.unwrap();
+    assert!(st.is_git_repo);
+    assert!(st.staged.iter().any(|f| f.path == "new_name.txt" && f.kind == FileChangeKind::Renamed));
+    assert!(st.unstaged.iter().any(|f| f.path == "app.rs"));
+    assert!(st.untracked.iter().any(|f| f.path == "untracked_笔记.txt"));
+
+    // Side-by-side + word-level diff on app.rs
+    let diff = read_diff(&DiffRequest {
+        root: tmp.str().to_string(),
+        scope: "unstaged".to_string(),
+        path: Some("app.rs".to_string()),
+        oid: None,
+        base: None,
+        head: None,
+        context_lines: Some(2),
+    })
+    .await
+    .unwrap();
+    assert_eq!(diff.files.len(), 1);
+    let f = &diff.files[0];
+    assert_eq!(f.hunks.len(), 2, "expected 2 separate hunks");
+    let first_hunk_del = f.hunks[0].lines.iter().find(|l| l.kind == "del").unwrap();
+    assert!(
+        first_hunk_del.spans.iter().any(|s| s.changed && s.text.contains("world")),
+        "expected word-level diff span highlighting 'world', got {:?}",
+        first_hunk_del.spans
+    );
+
+    // Stage ONLY hunk 0
+    let hunk0 = &f.hunks[0];
+    apply_hunk_action(&HunkActionRequest {
+        root: tmp.str().to_string(),
+        path: "app.rs".to_string(),
+        action: "stage".to_string(),
+        file_header: f.file_header.clone().unwrap(),
+        raw_patch: hunk0.raw_patch.clone(),
+    })
+    .await
+    .unwrap();
+    let st_after_hunk = read_status(tmp.str()).await.unwrap();
+    assert!(st_after_hunk.staged.iter().any(|e| e.path == "app.rs"));
+    assert!(st_after_hunk.unstaged.iter().any(|e| e.path == "app.rs"));
+
+    // Commit staged changes (rename + hunk 0), leaving hunk 1 unstaged
+    let cmt = commit_changes(tmp.str(), "feat: rename and partial hunk", false, false)
+        .await
+        .unwrap();
+    assert!(cmt.ok && cmt.oid.is_some());
+
+    // Amend commit message
+    let amended = commit_changes(tmp.str(), "feat: rename and hunk 0 (amended)", true, false)
+        .await
+        .unwrap();
+    assert!(amended.ok);
+
+    // Untracked diff & discard
+    let udiff = read_diff(&DiffRequest {
+        root: tmp.str().to_string(),
+        scope: "untracked".to_string(),
+        path: Some("untracked_笔记.txt".to_string()),
+        oid: None,
+        base: None,
+        head: None,
+        context_lines: None,
+    })
+    .await
+    .unwrap();
+    assert_eq!(udiff.files[0].additions, 1);
+    discard_files(tmp.str(), &["untracked_笔记.txt".to_string()], true)
+        .await
+        .unwrap();
+    assert!(!tmp.path().join("untracked_笔记.txt").exists());
+
+    // Stage & unstage full file
+    stage_files(tmp.str(), &["app.rs".to_string()]).await.unwrap();
+    unstage_files(tmp.str(), &["app.rs".to_string()]).await.unwrap();
+    let st2 = read_status(tmp.str()).await.unwrap();
+    assert!(st2.staged.is_empty());
+    assert!(st2.unstaged.iter().any(|e| e.path == "app.rs"));
+
+    // Code Reader: .gitignore hides ignored.log, git status propagates to app.rs
+    let tree = list_project_tree(tmp.str()).await.unwrap();
+    assert!(tree.is_git_repo);
+    assert!(tree.nodes.iter().all(|n| n.name != "ignored.log"));
+    let app_node = tree.nodes.iter().find(|n| n.name == "app.rs").unwrap();
+    assert_eq!(app_node.git_status.as_deref(), Some("M"));
+
+    // Read file with blame porcelain
+    let code = read_code_file(tmp.str(), "app.rs", true).await.unwrap();
+    assert_eq!(code.language.as_deref(), Some("rust"));
+    assert_eq!(code.blame.len(), 30);
+    assert!(code.blame[1].summary.contains("amended"));
+    assert!(code.blame[27].is_uncommitted);
+
+    // Save code file atomically
+    let saved = save_code_file(tmp.str(), "docs/hello.md", "saved content\n")
+        .await
+        .unwrap();
+    assert_eq!(saved.line_count, 1);
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("docs/hello.md")).unwrap(),
+        "saved content\n"
+    );
+
+    // Search code
+    let hits = search_project_code(tmp.str(), "mateone", false, Some(20))
+        .await
+        .unwrap();
+    assert!(hits.matches.iter().any(|m| m.path == "app.rs" && m.line == 2));
+
+    // Security checks: block .., .git/config, absolute paths, symlink escape
+    assert!(validate_rel_path("../etc/passwd").is_err());
+    assert!(validate_rel_path("/etc/passwd").is_err());
+    assert!(save_code_file(tmp.str(), ".git/config", "evil").await.is_err());
+    assert!(read_code_file(tmp.str(), ".git/config", false).await.is_err());
+
+    #[cfg(unix)]
+    {
+        let outside = TempDir::new("mateone-git-outside");
+        fs::write(outside.path().join("secret.txt"), "top secret").unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.txt"),
+            tmp.path().join("escape_link.txt"),
+        )
+        .unwrap();
+        assert!(read_code_file(tmp.str(), "escape_link.txt", false).await.is_err());
+        assert!(save_code_file(tmp.str(), "escape_link.txt", "overwrite").await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn non_git_directory_works_for_reader_and_search() {
+    let tmp = TempDir::new("mateone-nongit-it");
+    fs::write(tmp.path().join("notes.txt"), "hello non-git world\n").unwrap();
+
+    let st = read_status(tmp.str()).await.unwrap();
+    assert!(!st.is_git_repo);
+
+    let tree = list_project_tree(tmp.str()).await.unwrap();
+    assert!(!tree.is_git_repo);
+    assert!(tree.nodes.iter().any(|n| n.name == "notes.txt"));
+
+    let hits = search_project_code(tmp.str(), "non-git", false, Some(10))
+        .await
+        .unwrap();
+    assert_eq!(hits.matches.len(), 1);
+}

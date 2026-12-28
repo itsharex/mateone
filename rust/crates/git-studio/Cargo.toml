@@ -1,0 +1,21 @@
+[package]
+name = "mateone-git-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust Git commit studio, topology graph engine, dual diff viewer, hunk staging, and minimalist code reader with blame"
+
+[dependencies]
+chrono.workspace = true
+memchr.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

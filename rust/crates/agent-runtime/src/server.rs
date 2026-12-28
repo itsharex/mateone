@@ -357,6 +357,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .merge(crate::server_collab::collab_routes())
         .merge(crate::apps_store::apps_routes())
         .merge(crate::server_artifacts::artifacts_routes())
+        .merge(crate::server_git_studio::git_studio_routes())
         .merge(crate::harness_sync::harness_sync_routes())
         .route("/v1/project-context/notes", get(list_context_notes).post(upsert_context_note))
         .route("/v1/project-context/sync-commit", post(sync_context_commit))
