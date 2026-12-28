@@ -69,6 +69,7 @@ interface McpListToolsResponse {
 interface McpCallToolResponse {
   result?: {
     content?: Array<{ type?: string; text?: string }>;
+    structuredContent?: unknown;
     isError?: boolean;
   };
   error?: { message?: string };
@@ -287,11 +288,19 @@ export async function callLocalMcpTool(
       };
     }
     const contentArr = json.result?.content;
-    const rawText = Array.isArray(contentArr)
+    const structured = json.result?.structuredContent;
+    const contentText = Array.isArray(contentArr)
       ? contentArr
           .map((item) => (typeof item?.text === 'string' ? item.text : JSON.stringify(item)))
           .join('\n')
-      : JSON.stringify(json.result ?? {});
+      : '';
+    let rawText = contentText;
+    if (structured !== undefined && structured !== null) {
+      rawText =
+        typeof structured === 'string' ? structured : JSON.stringify(structured);
+    } else if (!rawText) {
+      rawText = JSON.stringify(json.result ?? {});
+    }
     return {
       text: sanitizeMcpToolOutput(rawText),
       isError: Boolean(json.result?.isError),

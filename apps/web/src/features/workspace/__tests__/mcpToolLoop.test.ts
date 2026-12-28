@@ -62,7 +62,8 @@ describe('mcpToolLoop', () => {
             jsonrpc: '2.0',
             id: body.id,
             result: {
-              content: [{ type: 'text', text: '{"ok":true,"name":"Calculator"}' }],
+              content: [{ type: 'text', text: 'Executed computer_launch_app' }],
+              structuredContent: { ok: true, name: 'Calculator' },
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
