@@ -24,6 +24,7 @@ import {
   installDesktopLinkInterceptor,
   type ParsedArtifactLink,
 } from './lib/externalLink';
+import { OPEN_GIT_STUDIO_EVENT, type OpenGitStudioDetail } from './features/git-studio/gitStudioApi';
 import { AuthView, buildLocalOfflineProfile } from './components/AuthView';
 import { getConnectionConfig, saveConnectionConfig } from './lib/connection';
 import { AppShell } from './components/AppShell';
@@ -45,6 +46,9 @@ const AppsView = lazy(() =>
 );
 const ArtifactsView = lazy(() =>
   import('./features/artifacts/ArtifactsView').then((m) => ({ default: m.ArtifactsView })),
+);
+const GitStudioView = lazy(() =>
+  import('./features/git-studio/GitStudioView').then((m) => ({ default: m.GitStudioView })),
 );
 const ProjectsView = lazy(() =>
   import('./features/projects/ProjectsView').then((m) => ({ default: m.ProjectsView })),
@@ -151,6 +155,7 @@ function WorkspaceRoot() {
     const raw = new URLSearchParams(window.location.search).get('id');
     return raw && raw.trim() ? raw.trim() : null;
   });
+  const [gitStudioTarget, setGitStudioTarget] = useState<OpenGitStudioDetail | null>(null);
 
   const bumpSessions = useCallback(() => {
     setSessionsRefreshKey((n) => n + 1);
@@ -173,7 +178,24 @@ function WorkspaceRoot() {
       }
     };
     window.addEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
-    return () => window.removeEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
+    const onOpenGitStudio = (ev: Event) => {
+      const detail = (ev as CustomEvent<OpenGitStudioDetail>).detail;
+      if (!detail?.rootPath) return;
+      setGitStudioTarget(detail);
+      setSection('git');
+      setLastMainSection('git');
+      setActiveSessionId(null);
+      setSelectedCompanion(null);
+      const nextUrl = '/git';
+      if (window.location.pathname !== nextUrl) {
+        window.history.pushState({ section: 'git' }, '', nextUrl);
+      }
+    };
+    window.addEventListener(OPEN_GIT_STUDIO_EVENT, onOpenGitStudio);
+    return () => {
+      window.removeEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
+      window.removeEventListener(OPEN_GIT_STUDIO_EVENT, onOpenGitStudio);
+    };
   }, []);
 
   useEffect(() => {
@@ -184,7 +206,8 @@ function WorkspaceRoot() {
       (initialSection === 'admin' && window.location.pathname === '/admin') ||
       (initialSection === 'models' && window.location.pathname === '/models') ||
       (initialSection === 'ssh' && window.location.pathname === '/ssh') ||
-      (initialSection === 'artifacts' && window.location.pathname === '/artifacts')
+      (initialSection === 'artifacts' && window.location.pathname === '/artifacts') ||
+      (initialSection === 'git' && window.location.pathname === '/git')
         ? `${window.location.pathname}${window.location.search}`
         : sectionToPath(initialSection, initialSession);
     if (window.location.pathname + window.location.search !== normalizedPath) {
@@ -471,6 +494,18 @@ function WorkspaceRoot() {
               window.dispatchEvent(new CustomEvent('mateone:attach-context', { detail: { appIds } }));
             }, 60);
           }
+        }}
+      />
+    ) : section === 'git' ? (
+      <GitStudioView
+        initialTarget={gitStudioTarget}
+        onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        desktopSidebarCollapsed={desktopSidebarCollapsed}
+        onToggleDesktopSidebar={() => setDesktopSidebarCollapsed((v) => !v)}
+        onSendToChat={(prompt) => {
+          setPrefillDraft({ text: prompt, nonce: Date.now() });
+          setNewChatNonce((n) => n + 1);
+          navigateSection('chat', null);
         }}
       />
     ) : section === 'artifacts' ? (

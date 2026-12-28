@@ -3,6 +3,7 @@ export const NAV_SECTIONS = [
   'chat',
   'apps',
   'projects',
+  'git',
   'artifacts',
   'bots',
   'models',
@@ -57,6 +58,9 @@ export function parseSectionFromPath(pathname: string): NavSection {
   }
   if (firstSegment === 'ops' || firstSegment === 'terminal') {
     return 'ssh';
+  }
+  if (firstSegment === 'code' || firstSegment === 'git-studio') {
+    return 'git';
   }
   if (firstSegment === 'teams') {
     return 'orca';

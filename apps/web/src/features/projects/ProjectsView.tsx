@@ -5,6 +5,7 @@ import {
   FolderKanban,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   Loader2,
   Play,
   Plus,
@@ -36,6 +37,7 @@ import { ProjectIsolatedCopiesPanel } from './ProjectIsolatedCopiesPanel';
 import { ProjectAppRunnerBar } from './ProjectAppRunnerBar';
 import { ProjectScheduleCard } from './ProjectScheduleCard';
 import { ProjectVersionPanel } from './ProjectVersionPanel';
+import { openGitStudio } from '../git-studio/gitStudioApi';
 
 const KIND_APP_ICON: Record<ProjectKind, AppIconKey> = {
   code: 'code',
@@ -364,6 +366,16 @@ export function ProjectsView({
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
+                  <button
+                    type="button"
+                    data-testid="project-open-git-studio-btn"
+                    onClick={() => openGitStudio({ rootPath: activeProject.rootPath, tab: 'commit' })}
+                    className="mo-hover inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+                  >
+                    <GitBranch className="h-3.5 w-3.5" />
+                    <span>{t('gitStudio.entryButton')}</span>
+                  </button>
                   <button
                     type="button"
                     data-testid="project-enter-workspace-btn"

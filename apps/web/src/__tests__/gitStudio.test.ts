@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { parseSectionFromPath, sectionToPath } from '../lib/router';
+import { DEFAULT_NAV_ORDER, DEFAULT_PINNED_NAV_IDS } from '../components/sidebarNavPrefs';
+import { changeKindShort, statusBadgeColor } from '../features/git-studio/gitStudioApi';
+import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
+
+describe('Git Studio navigation and helpers', () => {
+  it('routes /git, /code, and /git-studio to git section', () => {
+    expect(parseSectionFromPath('/git')).toBe('git');
+    expect(parseSectionFromPath('/code')).toBe('git');
+    expect(parseSectionFromPath('/git-studio')).toBe('git');
+    expect(sectionToPath('git')).toBe('/git');
+  });
+
+  it('pins git right after projects in sidebar nav', () => {
+    const pIdx = DEFAULT_NAV_ORDER.indexOf('projects');
+    const gIdx = DEFAULT_NAV_ORDER.indexOf('git');
+    expect(pIdx).toBeGreaterThanOrEqual(0);
+    expect(gIdx).toBe(pIdx + 1);
+    expect(DEFAULT_PINNED_NAV_IDS).toContain('git');
+  });
+
+  it('maps change kinds and status colors consistently', () => {
+    expect(changeKindShort('modified')).toBe('M');
+    expect(changeKindShort('added')).toBe('A');
+    expect(changeKindShort('deleted')).toBe('D');
+    expect(changeKindShort('renamed')).toBe('R');
+    expect(changeKindShort('untracked')).toBe('?');
+    expect(statusBadgeColor('A')).toBe('#10b981');
+    expect(statusBadgeColor('D')).toBe('#ef4444');
+  });
+
+  it('infers languages and escapes unsafe HTML when highlighting', () => {
+    expect(inferLanguageFromPath('rust/crates/git-studio/src/lib.rs')).toBe('rust');
+    expect(inferLanguageFromPath('apps/web/src/App.tsx')).toBe('typescript');
+    expect(escapeHtml('<script>alert(1)</script>')).toBe('&lt;script&gt;alert(1)&lt;/script&gt;');
+    const html = highlightCodeLine('const x = "<img onerror=1>";', 'typescript');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img');
+  });
+});

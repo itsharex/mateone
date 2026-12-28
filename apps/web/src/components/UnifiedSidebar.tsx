@@ -45,6 +45,7 @@ import {
   EllipsisVertical,
   FolderKanban,
   FolderTree,
+  GitBranch,
   GitFork,
   GitPullRequest,
   Inbox,
@@ -608,6 +609,7 @@ export function UnifiedSidebar({
     () => ({
       apps: LayoutGrid,
       projects: FolderKanban,
+      git: GitBranch,
       artifacts: Layers,
       scheduler: Timer,
       skills: Plug,
@@ -625,6 +627,7 @@ export function UnifiedSidebar({
     () => ({
       apps: t('nav.apps'),
       projects: t('nav.projects'),
+      git: t('nav.git'),
       artifacts: t('nav.artifacts'),
       scheduler: t('nav.automations'),
       skills: t('nav.plugins'),

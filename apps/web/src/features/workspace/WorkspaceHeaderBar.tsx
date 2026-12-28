@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, FolderKanban, FolderPlus, LayoutGrid, Menu, PanelLeft, PanelRight, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowRight, FolderKanban, FolderPlus, GitBranch, LayoutGrid, Menu, PanelLeft, PanelRight, Shuffle, Sparkles } from 'lucide-react';
 import { useI18n, type I18nParams } from '../../i18n';
 import { DesktopWindowControls } from '../../components/DesktopWindowControls';
 import { ThemeLanguageControls } from '../../components/ThemeLanguageControls';
@@ -33,6 +33,7 @@ import {
 import { type SessionTelemetrySummary } from './sessionTelemetry';
 import { WorkspaceHeaderMoreMenu } from './WorkspaceHeaderMoreMenu';
 import { buildSuggestionSets, WORKSPACE_ROOT_STORAGE_KEY } from './workspaceTypes';
+import { openGitStudio } from '../git-studio/gitStudioApi';
 
 export interface WorkspaceHeaderBarProps {
   t?: (key: string, params?: I18nParams) => string;
@@ -122,6 +123,26 @@ export function WorkspaceHeaderBar({
       </div>
 
       <div data-tauri-drag-region="false" className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          data-testid="header-open-git-studio-btn"
+          onClick={() => {
+            let root = '';
+            try {
+              const saved = window.localStorage.getItem(WORKSPACE_ROOT_STORAGE_KEY);
+              if (saved && saved.trim() && saved.trim() !== '.') root = saved.trim();
+            } catch {
+              // ignore
+            }
+            openGitStudio({ rootPath: root || '.', tab: 'commit' });
+          }}
+          className="mo-hover inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium leading-none whitespace-nowrap transition-colors"
+          style={{ color: 'var(--mo-fg-muted)' }}
+          title={t('gitStudio.entryButton')}
+        >
+          <GitBranch className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden leading-none md:inline">{t('gitStudio.entryButton')}</span>
+        </button>
         <button
           type="button"
           onClick={onToggleInspector}
