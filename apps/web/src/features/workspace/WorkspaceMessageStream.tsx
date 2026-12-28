@@ -790,7 +790,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                     <>
                     <div
                       data-selection-quote-body="1"
-                      className="mo-user-bubble max-w-[82%] space-y-2 overflow-hidden rounded-3xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                      className="mo-user-bubble max-w-[82%] space-y-2 overflow-hidden rounded-3xl px-4 py-2.5 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                       style={{
                         color: 'var(--mo-fg-primary)',
                       }}
@@ -973,7 +973,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                     </span>
                   )}
                   <AssistantAvatar companion={turnCompanion} />
-                  <div data-selection-quote-body="1" className="min-w-0 flex-1 space-y-2 pt-0.5 text-sm">
+                  <div data-selection-quote-body="1" className="min-w-0 flex-1 space-y-2 pt-0.5">
                     {(persistedTools.length > 0 || (badge?.processNotes?.length ?? 0) > 0) && (
                       <PersistedToolCallsFold
                         tools={persistedTools}
@@ -1162,7 +1162,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
               return (
                 <div className="flex justify-end">
                   <div
-                    className="mo-user-bubble max-w-[82%] space-y-2 overflow-hidden rounded-3xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                    className="mo-user-bubble max-w-[82%] space-y-2 overflow-hidden rounded-3xl px-4 py-2.5 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                     style={{
                       color: 'var(--mo-fg-primary)',
                     }}
@@ -1200,7 +1200,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                   )}
                   pulsing
                 />
-                <div className="min-w-0 flex-1 space-y-2 pt-0.5 text-sm">
+                <div className="min-w-0 flex-1 space-y-2 pt-0.5">
                   {liveToolTimelineNode}
                   {livePermissionNode}
                   {cliThinking && (

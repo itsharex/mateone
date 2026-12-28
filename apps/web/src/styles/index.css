@@ -226,7 +226,7 @@ body,
 
 /* Markdown typography */
 .mo-markdown {
-  font-size: 14px;
+  font-size: calc(14px * var(--mo-chat-font-scale, 1));
   line-height: 1.7;
   color: var(--mo-fg-primary);
   word-break: break-word;
@@ -257,23 +257,23 @@ body,
 }
 
 .mo-markdown h1 {
-  font-size: 1.25rem;
+  font-size: 1.38em;
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--mo-border-default);
 }
 
 .mo-markdown h2 {
-  font-size: 1.1rem;
+  font-size: 1.2em;
   padding-bottom: 0.2em;
   border-bottom: 1px solid var(--mo-border-default);
 }
 
 .mo-markdown h3 {
-  font-size: 0.98rem;
+  font-size: 1.07em;
 }
 
 .mo-markdown h4 {
-  font-size: 0.9rem;
+  font-size: 0.98em;
   color: var(--mo-fg-secondary);
 }
 
@@ -715,8 +715,8 @@ body,
 }
 
 .mo-chat-text-scale .mo-markdown,
-.mo-chat-text-scale .mo-user-bubble {
-  font-size: inherit;
+.mo-user-bubble {
+  font-size: calc(14px * var(--mo-chat-font-scale, 1));
 }
 
 .mo-user-bubble {

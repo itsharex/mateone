@@ -509,7 +509,7 @@ function MarkdownTableCard({ children }: { children: ReactNode }) {
         </button>
       </div>
       <div className="overflow-x-auto">
-        <table ref={tableRef} className="w-full border-collapse text-left text-xs">
+        <table ref={tableRef} className="w-full border-collapse text-left text-[0.9em]">
           {children}
         </table>
       </div>
@@ -691,7 +691,7 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
             }
             return (
               <code
-                className="rounded border px-1.5 py-0.5 font-mono text-[12.5px]"
+                className="rounded border px-1.5 py-0.5 font-mono text-[0.89em]"
                 style={{
                   backgroundColor: 'var(--mo-code-bg)',
                   borderColor: 'var(--mo-border-default)',

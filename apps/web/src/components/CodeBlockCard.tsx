@@ -201,9 +201,10 @@ export function CodeBlockCard({
 
       <div className={`relative ${collapsed ? 'max-h-[340px] overflow-hidden' : ''}`}>
         <pre
-          className={`p-3 font-mono text-[12.5px] leading-relaxed ${
+          className={`p-3 font-mono leading-relaxed ${
             wrapped ? 'whitespace-pre-wrap break-words overflow-x-hidden' : 'overflow-x-auto'
           }`}
+          style={{ fontSize: 'calc(12.5px * var(--mo-chat-font-scale, 1))' }}
         >
           {children}
         </pre>

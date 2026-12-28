@@ -1,4 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import messageStreamSource from '../features/workspace/WorkspaceMessageStream.tsx?raw';
+import richCardSource from '../components/RichAnswerCard.tsx?raw';
+import codeBlockSource from '../components/CodeBlockCard.tsx?raw';
 
 const memoryStorage = new Map<string, string>();
 const cssProps = new Map<string, string>();
@@ -249,5 +252,13 @@ describe('P2-12 appearancePrefs', () => {
     expect(document.documentElement.style.getPropertyValue('--mo-chat-font-scale')).toBe('1.1');
 
     expect(resetAppearancePrefs()).toEqual({ fontScalePct: 100, userBubbleStyle: 'tinted' });
+  });
+
+  it('does not block --mo-chat-font-scale with fixed text-sm/px classes in chat cards', () => {
+    expect(messageStreamSource).not.toContain('min-w-0 flex-1 space-y-2 pt-0.5 text-sm');
+    expect(messageStreamSource).not.toContain('mo-user-bubble max-w-[82%] space-y-2 overflow-hidden rounded-3xl px-4 py-2.5 text-sm');
+    expect(richCardSource).toContain('text-[0.9em]');
+    expect(richCardSource).toContain('text-[0.89em]');
+    expect(codeBlockSource).toContain("calc(12.5px * var(--mo-chat-font-scale, 1))");
   });
 });
