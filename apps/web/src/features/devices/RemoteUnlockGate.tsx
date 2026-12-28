@@ -32,7 +32,11 @@ export function RemoteUnlockGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<GwAuthStatus | null>(null);
   const [loading, setLoading] = useState(isGateway);
   const [mode, setMode] = useState<'code' | 'token'>('code');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const pair = new URLSearchParams(window.location.search).get('pair');
+    return pair ? pair.replace(/\D/g, '').slice(0, 6) : '';
+  });
   const [token, setToken] = useState('');
   const [deviceName, setDeviceName] = useState(() => inferBrowserPeerName());
   const [submitting, setSubmitting] = useState(false);

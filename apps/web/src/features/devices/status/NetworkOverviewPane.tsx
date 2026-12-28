@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { renderSVG } from 'uqr';
 import {
   Check,
   Copy,
@@ -139,6 +140,22 @@ export function NetworkOverviewPane({
     ? `${overview.pairCode.code.slice(0, 3)} ${overview.pairCode.code.slice(3)}`
     : '--- ---';
 
+  const qrSvgMarkup = useMemo(() => {
+    if (!overview) return null;
+    const base =
+      overview.accessUrls.tunnelUrl ||
+      overview.accessUrls.tailscaleUrl ||
+      overview.accessUrls.customPublicUrl ||
+      overview.accessUrls.lanUrls[0];
+    if (!base) return null;
+    try {
+      const payload = `${base.replace(/\/+$/, '')}/?pair=${encodeURIComponent(overview.pairCode.code)}`;
+      return renderSVG(payload, { border: 1, ecc: 'M' });
+    } catch {
+      return null;
+    }
+  }, [overview]);
+
   const urls: Array<{ label: string; url: string }> = [];
   if (overview) {
     for (const lan of overview.accessUrls.lanUrls) urls.push({ label: 'LAN', url: lan });
@@ -260,7 +277,7 @@ export function NetworkOverviewPane({
               </div>
             </div>
 
-            {/* 6-digit Pairing Code */}
+            {/* 6-digit Pairing Code + Local SVG QR */}
             <div
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3"
               style={{
@@ -268,17 +285,31 @@ export function NetworkOverviewPane({
                 borderColor: 'var(--mo-border-default)',
               }}
             >
-              <div>
-                <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                  {t('statusDevices.pairCodeTitle')}
-                </div>
-                <div className="mt-0.5 flex items-baseline gap-2.5">
-                  <span className="font-mono text-lg font-semibold tracking-[0.18em]">
-                    {formattedCode}
-                  </span>
-                  <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--mo-fg-muted)' }}>
-                    {mm}:{ss}
-                  </span>
+              <div className="flex items-center gap-3.5">
+                {qrSvgMarkup && (
+                  <div
+                    data-testid="pairing-qr-svg"
+                    className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-white p-1.5 shadow-xs [&>svg]:h-full [&>svg]:w-full"
+                    dangerouslySetInnerHTML={{ __html: qrSvgMarkup }}
+                  />
+                )}
+                <div>
+                  <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    {t('statusDevices.pairCodeTitle')}
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2.5">
+                    <span className="font-mono text-lg font-semibold tracking-[0.18em]">
+                      {formattedCode}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--mo-fg-muted)' }}>
+                      {mm}:{ss}
+                    </span>
+                  </div>
+                  {qrSvgMarkup && (
+                    <div className="mt-1 text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                      {t('statusDevices.qrPairingHint')}
+                    </div>
+                  )}
                 </div>
               </div>
               <UiButton

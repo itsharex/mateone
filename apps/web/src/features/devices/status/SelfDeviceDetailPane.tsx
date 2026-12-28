@@ -397,6 +397,7 @@ export function SelfDeviceDetailPane({
       {cfg && (
         <SelfRemoteControlsCard
           cfg={cfg}
+          hardware={overview?.hardware}
           unattended={overview?.unattended}
           savingKey={savingKey}
           onToggle={(key) => void toggleConfig(key)}

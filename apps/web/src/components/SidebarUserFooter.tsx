@@ -127,7 +127,7 @@ export function SidebarUserFooter({
             style={{ color: 'var(--mo-fg-primary)' }}
           >
             <Settings className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-fg-secondary)' }} />
-            <span className="truncate">{t('nav.settings')}</span>
+            <span className="truncate">{t('statusDevices.menuSettings')}</span>
           </button>
         </div>
       )}

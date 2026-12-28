@@ -31,6 +31,7 @@ import { ShortcutCheatSheetModal } from './ShortcutCheatSheetModal';
 import { DeviceStatusModal } from '../features/devices/status/DeviceStatusModal';
 import { DeviceStatusHeaderPill } from '../features/devices/status/DeviceStatusHeaderPill';
 import { NewDeviceArrivalToast } from '../features/devices/status/NewDeviceArrivalToast';
+import { ControlledBanner } from '../features/devices/status/ControlledBanner';
 import { readUnreadSessionMap, subscribeUnreadChanges } from './sidebarUnread';
 import { ThemeLanguageControls } from './ThemeLanguageControls';
 import { UnifiedSidebar, type SidebarBotSummary } from './UnifiedSidebar';
@@ -395,6 +396,7 @@ export function AppShell({
       />
       <DeviceStatusModal onNavigateSection={(sec) => onSelectSection(sec)} />
       <NewDeviceArrivalToast />
+      <ControlledBanner />
     </div>
   );
 }

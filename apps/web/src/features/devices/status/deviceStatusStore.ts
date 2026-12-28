@@ -375,6 +375,8 @@ let pollTimer: number | null = null;
 let subscriberCount = 0;
 let inflightRefresh: Promise<void> | null = null;
 let lifecycleBound = false;
+let sseSource: EventSource | null = null;
+let sseDebounceTimer: number | null = null;
 
 function emitSummary() {
   for (const l of summaryListeners) l();
@@ -424,15 +426,49 @@ export async function refreshDeviceStatusSummary(): Promise<void> {
   return task;
 }
 
-function handleVisibilityOrConnectionChange() {
+function openSseStream() {
+  closeSseStream();
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  try {
+    const base = getConnectionConfig().localRuntimeUrl.replace(/\/+$/, '');
+    const es = new EventSource(`${base}/v1/remote/stream`);
+    es.addEventListener('remote_update', () => {
+      if (sseDebounceTimer !== null) return;
+      sseDebounceTimer = window.setTimeout(() => {
+        sseDebounceTimer = null;
+        void refreshDeviceStatusSummary();
+      }, 120);
+    });
+    sseSource = es;
+  } catch {
+    // fallback to 15s polling
+  }
+}
+
+function closeSseStream() {
+  if (sseDebounceTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(sseDebounceTimer);
+    sseDebounceTimer = null;
+  }
+  if (sseSource) {
+    sseSource.close();
+    sseSource = null;
+  }
+}
+
+function handleVisibilityOrConnectionChange(ev?: Event) {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
     void refreshDeviceStatusSummary();
+    if (ev?.type === CONNECTION_CHANGED_EVENT || !sseSource) {
+      openSseStream();
+    }
   }
 }
 
 function startSummaryPolling() {
   if (pollTimer !== null || typeof window === 'undefined') return;
   void refreshDeviceStatusSummary();
+  openSseStream();
   pollTimer = window.setInterval(() => {
     if (typeof document === 'undefined' || document.visibilityState === 'visible') {
       void refreshDeviceStatusSummary();
@@ -446,6 +482,7 @@ function startSummaryPolling() {
 }
 
 function stopSummaryPolling() {
+  closeSseStream();
   if (pollTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(pollTimer);
     pollTimer = null;
