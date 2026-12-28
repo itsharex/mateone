@@ -5,9 +5,9 @@ All notable changes to MateOne are documented per version in dedicated Markdown 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] (0.3.1-SNAPSHOT)
+## [0.3.1] - 2026-12-27
 
-Draft notes: [中文 (0.3.1.md)](docs/releases/zh-CN/0.3.1.md) · [English (0.3.1.md)](docs/releases/en/0.3.1.md)
+Full notes: [中文 (0.3.1.md)](docs/releases/zh-CN/0.3.1.md) · [English (0.3.1.md)](docs/releases/en/0.3.1.md)
 
 - **SSH & Automated Ops Workbench (`/ssh`)**: Pure-Rust crates (`ssh-core` / `ssh-audit` / `ssh-agent-tools` / `ops-platform`), `~/.ssh/config` auto-sync, OS keyring & SSH Agent auth, JumpHost & port forwards, multi-tab/split `xterm.js` WebGL terminal (`8–16ms` micro-batched streaming, Tauri `Channel` + WS), dual-pane SFTP uploader & LF/CRLF editor, high-risk guard with **Adversarial Review** TOCTOU gate, SQLite audit ledger, NDJSON replay, batch ops, and 13 `ssh_*` MCP tools.
 - **Remote Connection & Home Gateway**: Single-port Rust remote access engine with pairing unlock gate, Wake-on-LAN (WOL), SSH peer key distribution, lock-free telemetry, zero-buffering proxy, daemon autostart, and stress test report (`docs/performance/REMOTE_ACCESS_STRESS_TEST.md`).
