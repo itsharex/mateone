@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CloudDownload,
   Code2,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  GitPullRequest,
   History,
   Menu,
   PanelLeft,
@@ -26,12 +28,14 @@ import { GitBranchPicker } from './GitBranchPicker';
 import { GitCommitPanel } from './GitCommitPanel';
 import { GitLogPanel } from './GitLogPanel';
 import { GitCodeReaderPanel } from './GitCodeReaderPanel';
+import { GitPrPanel } from './GitPrPanel';
 import { GitProjectPicker } from './GitProjectPicker';
 import {
   fetchGitRemote,
   fetchGitStatus,
   pullGitChanges,
   pushGitChanges,
+  type CodeSnippetPayload,
   type GitStatusResponse,
   type GitStudioTab,
   type OpenGitStudioDetail,
@@ -45,6 +49,7 @@ export interface GitStudioViewProps {
   desktopSidebarCollapsed?: boolean;
   onToggleDesktopSidebar?: () => void;
   onSendToChat?: (prompt: string) => void;
+  onBackToChat?: (sessionId?: string | null) => void;
 }
 
 function resolveDefaultRoot(): string {
@@ -69,6 +74,7 @@ export function GitStudioView({
   desktopSidebarCollapsed,
   onToggleDesktopSidebar,
   onSendToChat,
+  onBackToChat,
 }: GitStudioViewProps) {
   const { t } = useI18n();
   const chrome = useDesktopChrome();
@@ -81,6 +87,12 @@ export function GitStudioView({
   const [focusFilePath, setFocusFilePath] = useState<string | null>(() => initialTarget?.preferredFilePath ?? null);
   const [logPathFilter, setLogPathFilter] = useState<string | null>(null);
   const [readerFilePath, setReaderFilePath] = useState<string | null>(() => initialTarget?.path ?? null);
+  const [readerLine, setReaderLine] = useState<number | null>(() => initialTarget?.line ?? null);
+  const [readerSnippet, setReaderSnippet] = useState<CodeSnippetPayload | null>(
+    () => initialTarget?.snippet ?? null,
+  );
+  const [prNumber, setPrNumber] = useState<number | null>(() => initialTarget?.prNumber ?? null);
+  const [prUrl, setPrUrl] = useState<string | null>(() => initialTarget?.prUrl ?? null);
 
   const switchTab = useCallback((next: GitStudioTab) => {
     setTab(next);
@@ -105,7 +117,7 @@ export function GitStudioView({
     }
   }, [rootPath]);
 
-  // ⌘1 / ⌘2 / ⌘3 tab shortcuts
+  // ⌘1 / ⌘2 / ⌘3 / ⌘4 tab shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
@@ -121,6 +133,9 @@ export function GitStudioView({
       } else if (e.key === '3') {
         e.preventDefault();
         switchTab('reader');
+      } else if (e.key === '4') {
+        e.preventDefault();
+        switchTab('pr');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -134,12 +149,18 @@ export function GitStudioView({
   }, []);
 
   useEffect(() => {
-    if (!initialTarget?.rootPath) return;
-    setRootPath(initialTarget.rootPath);
+    if (!initialTarget) return;
+    if (initialTarget.rootPath && initialTarget.rootPath.trim() && initialTarget.rootPath.trim() !== '.') {
+      setRootPath(initialTarget.rootPath.trim());
+    }
     if (initialTarget.tab) switchTab(initialTarget.tab);
     if (initialTarget.commitOid) setFocusCommitOid(initialTarget.commitOid);
     if (initialTarget.preferredFilePath) setFocusFilePath(initialTarget.preferredFilePath);
-    if (initialTarget.path) setReaderFilePath(initialTarget.path);
+    if (initialTarget.path !== undefined) setReaderFilePath(initialTarget.path ?? null);
+    if (initialTarget.line !== undefined) setReaderLine(initialTarget.line ?? null);
+    if (initialTarget.snippet !== undefined) setReaderSnippet(initialTarget.snippet ?? null);
+    if (initialTarget.prNumber !== undefined) setPrNumber(initialTarget.prNumber ?? null);
+    if (initialTarget.prUrl !== undefined) setPrUrl(initialTarget.prUrl ?? null);
   }, [initialTarget, switchTab]);
 
   const notify = useCallback((text: string, isError = false) => {
@@ -241,6 +262,7 @@ export function GitStudioView({
     },
     { id: 'log', label: t('gitStudio.tab.log'), icon: History },
     { id: 'reader', label: t('gitStudio.tab.reader'), icon: Code2 },
+    { id: 'pr', label: t('gitStudio.tab.pr'), icon: GitPullRequest },
   ];
 
   return (
@@ -279,6 +301,18 @@ export function GitStudioView({
               title={t('sidebar.expand')}
             >
               <PanelLeft className="h-4 w-4" />
+            </button>
+          )}
+          {onBackToChat && initialTarget?.returnSessionId !== undefined && (
+            <button
+              type="button"
+              data-testid="git-studio-back-to-chat-btn"
+              onClick={() => onBackToChat(initialTarget.returnSessionId)}
+              className="mo-hover inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('gitStudio.backToChat')}</span>
             </button>
           )}
           <GitBranch className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-fg-primary)' }} />
@@ -427,7 +461,7 @@ export function GitStudioView({
 
       {/* Main Body */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {!rootPath ? (
+        {!rootPath && tab !== 'pr' && !readerSnippet ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <FolderOpen className="h-10 w-10 opacity-35" />
             <p className="text-sm font-medium">{t('gitStudio.emptyNoProject')}</p>
@@ -440,7 +474,7 @@ export function GitStudioView({
               {t('gitStudio.picker.browseFolder')}
             </button>
           </div>
-        ) : status && !status.isGitRepo && tab !== 'reader' ? (
+        ) : status && !status.isGitRepo && tab !== 'reader' && tab !== 'pr' ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <GitBranch className="h-10 w-10 opacity-35" />
             <p className="text-sm font-medium">{t('gitStudio.notGitRepo')}</p>
@@ -489,6 +523,8 @@ export function GitStudioView({
                 <GitCodeReaderPanel
                   rootPath={rootPath}
                   initialFilePath={readerFilePath}
+                  initialLine={readerLine}
+                  initialSnippet={readerSnippet}
                   onOpenFileHistory={(path) => {
                     setLogPathFilter(path);
                     setFocusCommitOid(null);
@@ -501,6 +537,19 @@ export function GitStudioView({
                     setFocusFilePath(filePath ?? null);
                     switchTab('log');
                   }}
+                  onSendToChat={onSendToChat}
+                  onNotify={notify}
+                />
+              </div>
+            )}
+            {visitedTabs.has('pr') && (
+              <div className={tab === 'pr' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+                <GitPrPanel
+                  rootPath={rootPath}
+                  initialPrNumber={prNumber}
+                  initialPrUrl={prUrl}
+                  onRefreshParent={refreshStatus}
+                  onOpenInReader={handleOpenInReader}
                   onSendToChat={onSendToChat}
                   onNotify={notify}
                 />

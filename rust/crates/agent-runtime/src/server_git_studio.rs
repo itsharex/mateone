@@ -6,12 +6,15 @@ use axum::{
     Json, Router,
 };
 use mateone_git_studio::{
-    apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files, fetch_remote,
-    list_branches_and_tags, list_directory, list_file_index, list_project_tree, list_stashes,
-    pull_changes, push_changes, read_code_file, read_commit_detail, read_commit_graph, read_diff,
-    read_file_blame, read_status, revert_commit, save_code_file, search_project_code, stage_all,
-    stage_files, stash_apply_or_pop, stash_drop, stash_push, unstage_all, unstage_files,
-    CommitLogQuery, DiffRequest, GitStudioError, HunkActionRequest,
+    apply_hunk_action, checkout_branch, checkout_pr_branch, cherry_pick, comment_pull_request,
+    commit_changes, create_pull_request, detect_pr_context, discard_files, fetch_remote,
+    list_branches_and_tags, list_directory, list_file_index, list_project_tree, list_pull_requests,
+    list_stashes, merge_pull_request, pull_changes, push_changes, read_code_file, read_commit_detail,
+    read_commit_graph, read_diff, read_file_blame, read_pr_detail, read_status, resolve_pr_by_url,
+    revert_commit, save_code_file, search_project_code, stage_all, stage_files, stash_apply_or_pop,
+    stash_drop, stash_push, unstage_all, unstage_files, CheckoutPrRequest, CommentPrRequest,
+    CommitLogQuery, CreatePrRequest, DiffRequest, GitStudioError, HunkActionRequest,
+    MergePrRequest,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -176,6 +179,36 @@ pub struct SearchQuery {
     pub case_sensitive: bool,
     #[serde(default)]
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrListQuery {
+    pub root: String,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrDetailQuery {
+    pub root: String,
+    #[serde(default)]
+    pub number: u64,
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrResolveUrlQuery {
+    pub url: String,
 }
 
 async fn get_status(Query(q): Query<RootQuery>) -> impl IntoResponse {
@@ -377,6 +410,62 @@ async fn get_search(Query(q): Query<SearchQuery>) -> impl IntoResponse {
     }
 }
 
+async fn get_pr_context(Query(q): Query<RootQuery>) -> impl IntoResponse {
+    match detect_pr_context(&q.root).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_pr_list(Query(q): Query<PrListQuery>) -> impl IntoResponse {
+    match list_pull_requests(&q.root, q.state.as_deref(), q.remote.as_deref(), q.refresh).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_pr_detail(Query(q): Query<PrDetailQuery>) -> impl IntoResponse {
+    match read_pr_detail(&q.root, q.number, q.remote.as_deref(), q.url.as_deref()).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn get_pr_resolve_url(Query(q): Query<PrResolveUrlQuery>) -> impl IntoResponse {
+    match resolve_pr_by_url(&q.url).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_pr_create(Json(req): Json<CreatePrRequest>) -> impl IntoResponse {
+    match create_pull_request(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_pr_merge(Json(req): Json<MergePrRequest>) -> impl IntoResponse {
+    match merge_pull_request(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_pr_comment(Json(req): Json<CommentPrRequest>) -> impl IntoResponse {
+    match comment_pull_request(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
+async fn post_pr_checkout(Json(req): Json<CheckoutPrRequest>) -> impl IntoResponse {
+    match checkout_pr_branch(&req).await {
+        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Err(e) => map_err(e),
+    }
+}
+
 pub fn git_studio_routes() -> Router<RuntimeAppState> {
     Router::new()
         .route("/v1/git-studio/status", get(get_status))
@@ -406,4 +495,12 @@ pub fn git_studio_routes() -> Router<RuntimeAppState> {
         .route("/v1/git-studio/blame", get(get_blame))
         .route("/v1/git-studio/file/save", post(post_file_save))
         .route("/v1/git-studio/search", get(get_search))
+        .route("/v1/git-studio/pr/context", get(get_pr_context))
+        .route("/v1/git-studio/pr/list", get(get_pr_list))
+        .route("/v1/git-studio/pr/detail", get(get_pr_detail))
+        .route("/v1/git-studio/pr/resolve-url", get(get_pr_resolve_url))
+        .route("/v1/git-studio/pr/create", post(post_pr_create))
+        .route("/v1/git-studio/pr/merge", post(post_pr_merge))
+        .route("/v1/git-studio/pr/comment", post(post_pr_comment))
+        .route("/v1/git-studio/pr/checkout", post(post_pr_checkout))
 }

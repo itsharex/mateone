@@ -2,13 +2,16 @@ import { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Code2,
   FileDiff,
   GitBranch,
   RotateCcw,
   RotateCw,
 } from 'lucide-react';
 import type { TurnChangeSetItem } from '../../lib/engineeringApi';
+import { openGitStudio } from '../git-studio/gitStudioApi';
 import { getDiffFileBadgeTokens, getDiffLineTone } from './diffTheme';
+import { getStoredWorkspaceRoot } from './workspaceTypes';
 
 export interface TurnChangeSetCardProps {
   changeSet: TurnChangeSetItem;
@@ -138,6 +141,26 @@ export function TurnChangeSetCard({
             }}
           >
             {t('eng.changeset.openDiff')}
+          </button>
+          <button
+            type="button"
+            data-testid="changeset-open-workbench-btn"
+            onClick={() =>
+              openGitStudio({
+                rootPath: getStoredWorkspaceRoot() || '',
+                tab: 'commit',
+                preferredFilePath: changeSet.files[0]?.path,
+              })
+            }
+            className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-medium shadow-[0_1px_1px_rgba(0,0,0,0.03)]"
+            style={{
+              backgroundColor: 'var(--mo-diff-surface)',
+              borderColor: 'var(--mo-border-default)',
+              color: 'var(--mo-fg-secondary)',
+            }}
+          >
+            <GitBranch className="h-3 w-3" />
+            <span>{t('eng.changeset.openWorkbench')}</span>
           </button>
 
           {onRevert && !allReverted && !confirmingTurnRevert && (
@@ -289,6 +312,22 @@ export function TurnChangeSetCard({
                     >
                       -{file.removedLines}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="changeset-open-reader-btn"
+                    onClick={() =>
+                      openGitStudio({
+                        rootPath: getStoredWorkspaceRoot() || '',
+                        tab: 'reader',
+                        path: file.path,
+                      })
+                    }
+                    className="mo-hover inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded"
+                    style={{ color: 'var(--mo-fg-muted)' }}
+                    title={t('gitStudio.action.openInReader')}
+                  >
+                    <Code2 className="h-3 w-3" />
                   </button>
                   {isReverted ? (
                     <div className="flex shrink-0 items-center gap-1.5">

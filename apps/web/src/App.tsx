@@ -80,9 +80,6 @@ const ModelsView = lazy(() =>
 const OrcaTeamsView = lazy(() =>
   import('./features/orca/OrcaTeamsView').then((m) => ({ default: m.OrcaTeamsView })),
 );
-const PrTrackerView = lazy(() =>
-  import('./features/pr/PrTrackerView').then((m) => ({ default: m.PrTrackerView })),
-);
 const SchedulerView = lazy(() =>
   import('./features/scheduler/SchedulerView').then((m) => ({ default: m.SchedulerView })),
 );
@@ -163,6 +160,9 @@ function WorkspaceRoot() {
 
   useEffect(() => installDesktopLinkInterceptor(), []);
 
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
+
   useEffect(() => {
     const onOpenArtifact = (ev: Event) => {
       const detail = (ev as CustomEvent<ParsedArtifactLink>).detail;
@@ -180,8 +180,14 @@ function WorkspaceRoot() {
     window.addEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
     const onOpenGitStudio = (ev: Event) => {
       const detail = (ev as CustomEvent<OpenGitStudioDetail>).detail;
-      if (!detail?.rootPath) return;
-      setGitStudioTarget(detail);
+      if (!detail) return;
+      const returnSessionId =
+        detail.returnSessionId !== undefined
+          ? detail.returnSessionId
+          : section === 'chat'
+            ? activeSessionIdRef.current
+            : undefined;
+      setGitStudioTarget({ ...detail, returnSessionId });
       setSection('git');
       setLastMainSection('git');
       setActiveSessionId(null);
@@ -196,7 +202,7 @@ function WorkspaceRoot() {
       window.removeEventListener(OPEN_ARTIFACT_EVENT, onOpenArtifact);
       window.removeEventListener(OPEN_GIT_STUDIO_EVENT, onOpenGitStudio);
     };
-  }, []);
+  }, [section]);
 
   useEffect(() => {
     const initialSection = parseSectionFromPath(window.location.pathname);
@@ -496,16 +502,24 @@ function WorkspaceRoot() {
           }
         }}
       />
-    ) : section === 'git' ? (
+    ) : section === 'git' || section === 'prs' ? (
       <GitStudioView
-        initialTarget={gitStudioTarget}
+        initialTarget={
+          section === 'prs'
+            ? { ...(gitStudioTarget ?? { rootPath: '' }), tab: 'pr' }
+            : gitStudioTarget
+        }
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         desktopSidebarCollapsed={desktopSidebarCollapsed}
         onToggleDesktopSidebar={() => setDesktopSidebarCollapsed((v) => !v)}
+        onBackToChat={(sid) => {
+          navigateSection('chat', sid ?? null);
+        }}
         onSendToChat={(prompt) => {
+          const targetSid = gitStudioTarget?.returnSessionId ?? null;
           setPrefillDraft({ text: prompt, nonce: Date.now() });
-          setNewChatNonce((n) => n + 1);
-          navigateSection('chat', null);
+          if (!targetSid) setNewChatNonce((n) => n + 1);
+          navigateSection('chat', targetSid);
         }}
       />
     ) : section === 'artifacts' ? (
@@ -528,8 +542,6 @@ function WorkspaceRoot() {
       <DevicesView onNavigateSsh={() => navigateSection('ssh')} />
     ) : section === 'orca' ? (
       <OrcaTeamsView onOpenSession={(sid) => navigateSection('chat', sid)} />
-    ) : section === 'prs' ? (
-      <PrTrackerView />
     ) : section === 'scheduler' ? (
       <SchedulerView onOpenSession={(sid) => navigateSection('chat', sid)} />
     ) : section === 'ssh' ? (
@@ -625,8 +637,8 @@ function WorkspaceRoot() {
       onExitSettings={() =>
         navigateSection(lastMainSection, lastMainSection === 'chat' ? activeSessionId : null)
       }
-      hideTopHeader={section === 'chat' || section === 'git'}
-      fullBleed={section === 'chat' || section === 'git'}
+      hideTopHeader={section === 'chat' || section === 'git' || section === 'prs'}
+      fullBleed={section === 'chat' || section === 'git' || section === 'prs'}
       onSignOut={() => {
         setActiveDeviceId(null);
         void logoutSession();

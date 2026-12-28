@@ -39,6 +39,7 @@ import {
   statusBadgeColor,
   type BlameLine,
   type CodeFileResponse,
+  type CodeSnippetPayload,
   type DirEntryItem,
   type SearchMatchItem,
 } from './gitStudioApi';
@@ -56,11 +57,15 @@ interface OpenTab {
   blame: BlameLine[] | null;
   blameLoading: boolean;
   blameError: string | null;
+  isVirtual?: boolean;
+  suggestedPath?: string;
 }
 
 export interface GitCodeReaderPanelProps {
   rootPath: string;
   initialFilePath?: string | null;
+  initialLine?: number | null;
+  initialSnippet?: CodeSnippetPayload | null;
   onOpenFileHistory: (path: string) => void;
   onJumpToCommit: (oid: string, filePath?: string) => void;
   onSendToChat?: (prompt: string) => void;
@@ -153,6 +158,8 @@ function blameHeatColor(unixSec: number, minTs: number, maxTs: number): string {
 export function GitCodeReaderPanel({
   rootPath,
   initialFilePath,
+  initialLine,
+  initialSnippet,
   onOpenFileHistory,
   onJumpToCommit,
   onSendToChat,
@@ -197,6 +204,7 @@ export function GitCodeReaderPanel({
 
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
+  const [snippetSavePath, setSnippetSavePath] = useState('');
   // Default OFF for instant clean code opening (zero unexplained username column).
   const [showBlame, setShowBlame] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -312,8 +320,63 @@ export function GitCodeReaderPanel({
     [rootPath],
   );
 
+  const openVirtualSnippet = useCallback(
+    (snippet: CodeSnippetPayload, targetLine?: number | null) => {
+      const virtualKey = snippet.suggestedPath
+        ? `snippet:${snippet.suggestedPath}`
+        : `snippet:${snippet.language || 'code'}-${snippet.code.length}`;
+      const lineCount = snippet.code ? snippet.code.replace(/\r\n/g, '\n').split('\n').length : 0;
+      const virtualData: CodeFileResponse = {
+        rootPath: rootPath || '.',
+        path: snippet.suggestedPath || snippet.title || `${snippet.language || 'code'}.txt`,
+        sizeBytes: new TextEncoder().encode(snippet.code).length,
+        lineCount,
+        binary: false,
+        truncated: false,
+        readonly: false,
+        content: snippet.code,
+        language: snippet.language || inferLanguageFromPath(snippet.suggestedPath),
+        blame: [],
+      };
+      setActivePath(virtualKey);
+      setSnippetSavePath(snippet.suggestedPath || '');
+      setEditing(false);
+      setSelectedBlame(null);
+      setSelStart(null);
+      setSelEnd(null);
+      setHighlightLine(targetLine ?? null);
+      setTabs((prev) => {
+        const exists = prev.find((tb) => tb.path === virtualKey);
+        if (exists) {
+          return prev.map((tb) =>
+            tb.path === virtualKey
+              ? { ...tb, data: virtualData, draft: snippet.code, loading: false, error: null }
+              : tb,
+          );
+        }
+        return [
+          ...prev,
+          {
+            path: virtualKey,
+            data: virtualData,
+            loading: false,
+            error: null,
+            dirty: false,
+            draft: snippet.code,
+            blame: [],
+            blameLoading: false,
+            blameError: null,
+            isVirtual: true,
+            suggestedPath: snippet.suggestedPath,
+          },
+        ];
+      });
+    },
+    [rootPath],
+  );
+
   const openFile = useCallback(
-    async (path: string, targetLine?: number) => {
+    async (path: string, targetLine?: number, fallbackSnippet?: CodeSnippetPayload | null) => {
       setActivePath(path);
       setEditing(false);
       setSelectedBlame(null);
@@ -361,6 +424,15 @@ export function GitCodeReaderPanel({
         }
       } catch (err) {
         if (!isAbortError(err)) {
+          if (fallbackSnippet) {
+            // File not yet on disk: seamlessly replace loading tab with virtual snippet
+            setTabs((prev) => prev.filter((tb) => tb.path !== path));
+            openVirtualSnippet(
+              { ...fallbackSnippet, suggestedPath: fallbackSnippet.suggestedPath || path },
+              targetLine,
+            );
+            return;
+          }
           const msg = err instanceof Error ? err.message : String(err);
           setTabs((prev) =>
             prev.map((tb) => (tb.path === path ? { ...tb, loading: false, error: msg } : tb)),
@@ -368,14 +440,18 @@ export function GitCodeReaderPanel({
         }
       }
     },
-    [rootPath, showBlame, loadBlameForTab],
+    [rootPath, showBlame, loadBlameForTab, openVirtualSnippet],
   );
 
   useEffect(() => {
-    if (initialFilePath) {
-      void openFile(initialFilePath);
+    if (initialFilePath && rootPath && rootPath !== '.') {
+      void openFile(initialFilePath, initialLine ?? undefined, initialSnippet);
+    } else if (initialSnippet) {
+      openVirtualSnippet(initialSnippet, initialLine);
+    } else if (initialFilePath) {
+      void openFile(initialFilePath, initialLine ?? undefined);
     }
-  }, [initialFilePath, openFile]);
+  }, [initialFilePath, initialLine, initialSnippet, rootPath, openFile, openVirtualSnippet]);
 
   const activeTab = useMemo(
     () => tabs.find((tb) => tb.path === activePath) ?? null,
@@ -393,6 +469,29 @@ export function GitCodeReaderPanel({
 
   const handleSave = useCallback(async () => {
     if (!activeTab || !activeTab.data || activeTab.data.readonly || saving) return;
+    if (activeTab.isVirtual) {
+      const targetPath = snippetSavePath.trim().replace(/^\/+/, '');
+      if (!targetPath) {
+        onNotify(t('gitStudio.reader.saveToFileEmpty'), true);
+        return;
+      }
+      setSaving(true);
+      try {
+        await saveCodeFile(rootPath, targetPath, activeTab.draft);
+        onNotify(t('gitStudio.reader.saved', { path: targetPath }));
+        const virtualKey = activeTab.path;
+        setTabs((prev) => prev.filter((tb) => tb.path !== virtualKey));
+        setDirCache(new Map());
+        setFileIndex(null);
+        void loadDirectory('');
+        await openFile(targetPath);
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : String(err), true);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     setSaving(true);
     try {
       await saveCodeFile(rootPath, activeTab.path, activeTab.draft);
@@ -417,7 +516,7 @@ export function GitCodeReaderPanel({
     } finally {
       setSaving(false);
     }
-  }, [activeTab, rootPath, saving, onNotify, t, showBlame, loadBlameForTab]);
+  }, [activeTab, rootPath, saving, onNotify, t, showBlame, loadBlameForTab, snippetSavePath, loadDirectory, openFile]);
 
   // Keyboard shortcuts: Cmd+P quick open, Cmd+F in-file find, Cmd+Shift+O outline, Cmd+Shift+F search, Cmd+S save, Escape
   useEffect(() => {
@@ -1212,6 +1311,38 @@ export function GitCodeReaderPanel({
                 </>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Virtual Snippet Save-to-File Banner */}
+        {activeTab?.isVirtual && (
+          <div
+            data-testid="reader-snippet-save-bar"
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs"
+            style={{
+              borderColor: 'var(--mo-border-default)',
+              backgroundColor: 'var(--mo-diff-hunk-bg)',
+              color: 'var(--mo-diff-hunk-fg)',
+            }}
+          >
+            <span className="shrink-0 font-medium">{t('gitStudio.reader.snippetBadge')}</span>
+            <input
+              value={snippetSavePath}
+              onChange={(e) => setSnippetSavePath(e.target.value)}
+              placeholder={t('gitStudio.reader.saveToFilePlaceholder')}
+              className="h-6 min-w-[180px] flex-1 max-w-sm rounded border bg-transparent px-2 font-mono text-[11px] outline-none"
+              style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)', backgroundColor: 'var(--mo-bg-canvas)' }}
+            />
+            <button
+              type="button"
+              disabled={saving || !rootPath || rootPath === '.'}
+              onClick={() => void handleSave()}
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-2.5 text-[11px] font-semibold disabled:opacity-45"
+              style={{ backgroundColor: 'var(--mo-send-bg)', color: 'var(--mo-send-fg)' }}
+            >
+              <Save className="h-3 w-3" />
+              <span>{t('gitStudio.reader.saveToFile')}</span>
+            </button>
           </div>
         )}
 

@@ -4,10 +4,13 @@ import { DEFAULT_NAV_ORDER, DEFAULT_PINNED_NAV_IDS } from '../components/sidebar
 import {
   changeKindShort,
   fetchCodeFile,
+  inferCodeBlockFilePath,
+  parsePrUrlClient,
   searchProjectCode,
   statusBadgeColor,
   suggestCommitMessage,
   type GitStatusResponse,
+  type GitStudioTab,
 } from '../features/git-studio/gitStudioApi';
 import { extractCodeSymbols, findMatchesInLines } from '../features/git-studio/codeOutline';
 import { escapeHtml, highlightCodeLine, inferLanguageFromPath } from '../features/git-studio/syntaxHighlight';
@@ -239,5 +242,56 @@ describe('Git Studio navigation and helpers', () => {
       totalChanges: 3,
     };
     expect(suggestCommitMessage(multiStatus)).toBe('feat(web): update a.tsx, b.tsx (+1 files)');
+  });
+
+  it('parses GitHub, GitLab, and Gitee PR URLs and rejects invalid URLs', () => {
+    const prTab: GitStudioTab = 'pr';
+    expect(prTab).toBe('pr');
+
+    expect(parsePrUrlClient('https://github.com/mateaix/mateone/pull/108')).toEqual({
+      provider: 'github',
+      host: 'github.com',
+      owner: 'mateaix',
+      repo: 'mateone',
+      number: 108,
+      url: 'https://github.com/mateaix/mateone/pull/108',
+    });
+    expect(parsePrUrlClient('https://gitlab.example.com/team/sub/app/-/merge_requests/15?tab=diffs')).toEqual({
+      provider: 'gitlab',
+      host: 'gitlab.example.com',
+      owner: 'team/sub',
+      repo: 'app',
+      number: 15,
+      url: 'https://gitlab.example.com/team/sub/app/-/merge_requests/15?tab=diffs',
+    });
+    expect(parsePrUrlClient('https://gitee.com/mateos/mateone/pulls/9')).toEqual({
+      provider: 'gitee',
+      host: 'gitee.com',
+      owner: 'mateos',
+      repo: 'mateone',
+      number: 9,
+      url: 'https://gitee.com/mateos/mateone/pulls/9',
+    });
+    expect(parsePrUrlClient('https://github.com/mateaix/mateone/issues/12')).toBeNull();
+    expect(parsePrUrlClient('https://github.com/../evil/pull/1')).toBeNull();
+    expect(parsePrUrlClient('not-a-url')).toBeNull();
+  });
+
+  it('infers file paths from fenced code block info strings and leading comments', () => {
+    expect(inferCodeBlockFilePath('tsx:apps/web/src/App.tsx', 'export const x = 1;')).toBe(
+      'apps/web/src/App.tsx',
+    );
+    expect(inferCodeBlockFilePath('ts title="src/utils.ts"', 'export function ok() {}')).toBe(
+      'src/utils.ts',
+    );
+    expect(inferCodeBlockFilePath('rust', '// rust/crates/git-studio/src/pr.rs\npub fn hi() {}')).toBe(
+      'rust/crates/git-studio/src/pr.rs',
+    );
+    expect(inferCodeBlockFilePath('python', '# scripts/sync.py\nprint("ok")')).toBe(
+      'scripts/sync.py',
+    );
+    expect(inferCodeBlockFilePath('css', '/* styles/theme.css */\nbody {}')).toBe('styles/theme.css');
+    expect(inferCodeBlockFilePath('ts', '// plain comment\nconst a = 1;')).toBeNull();
+    expect(inferCodeBlockFilePath('ts', '// ../escape.ts\nconst a = 1;')).toBeNull();
   });
 });

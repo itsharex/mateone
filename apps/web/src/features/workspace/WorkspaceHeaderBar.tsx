@@ -128,13 +128,19 @@ export function WorkspaceHeaderBar({
           data-testid="header-open-git-studio-btn"
           onClick={() => {
             let root = '';
+            let currentSession: string | null = null;
             try {
               const saved = window.localStorage.getItem(WORKSPACE_ROOT_STORAGE_KEY);
               if (saved && saved.trim() && saved.trim() !== '.') root = saved.trim();
+              currentSession = new URLSearchParams(window.location.search).get('session');
             } catch {
               // ignore
             }
-            openGitStudio({ rootPath: root || '.', tab: 'commit' });
+            openGitStudio({
+              rootPath: root || '.',
+              tab: 'commit',
+              returnSessionId: currentSession,
+            });
           }}
           className="mo-hover inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium leading-none whitespace-nowrap transition-colors"
           style={{ color: 'var(--mo-fg-muted)' }}

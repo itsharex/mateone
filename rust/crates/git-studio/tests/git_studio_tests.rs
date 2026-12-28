@@ -3,11 +3,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use mateone_git_studio::{
-    apply_hunk_action, commit_changes, discard_files, list_branches_and_tags, list_directory,
-    list_file_index, list_project_tree, list_stashes, read_code_file, read_commit_detail,
-    read_commit_graph, read_diff, read_file_blame, read_status, save_code_file,
-    search_project_code, stage_files, stash_apply_or_pop, stash_drop, stash_push, unstage_files,
-    validate_rel_path, CommitLogQuery, DiffRequest, FileChangeKind, HunkActionRequest,
+    apply_hunk_action, commit_changes, detect_pr_context, discard_files, list_branches_and_tags,
+    list_directory, list_file_index, list_project_tree, list_stashes, parse_pr_url,
+    parse_remote_url, read_code_file, read_commit_detail, read_commit_graph, read_diff,
+    read_file_blame, read_status, save_code_file, search_project_code, stage_files,
+    stash_apply_or_pop, stash_drop, stash_push, unstage_files, validate_rel_path, CommitLogQuery,
+    DiffRequest, FileChangeKind, HunkActionRequest, PrProvider,
 };
 
 struct TempDir(PathBuf);
@@ -353,4 +354,95 @@ async fn stash_push_list_apply_pop_and_drop_workflow() {
     stash_apply_or_pop(tmp.str(), 0, true).await.unwrap();
     assert_eq!(fs::read_to_string(tmp.path().join("tracked.txt")).unwrap(), "v3-pop\n");
     assert!(list_stashes(tmp.str()).await.unwrap().stashes.is_empty());
+}
+
+#[tokio::test]
+async fn pr_url_parsing_and_local_pr_context() {
+    let gh_ssh = parse_remote_url("git@github.com:mateaix/mateone.git", "github").unwrap();
+    assert_eq!(gh_ssh.provider, PrProvider::Github);
+    assert_eq!(gh_ssh.owner, "mateaix");
+    assert_eq!(gh_ssh.repo, "mateone");
+    assert_eq!(gh_ssh.web_url, "https://github.com/mateaix/mateone");
+
+    let gh_https = parse_remote_url("https://github.com/mateaix/mateone", "origin").unwrap();
+    assert_eq!(gh_https.provider, PrProvider::Github);
+
+    let gl_nested =
+        parse_remote_url("ssh://git@git.example.com/team/sub/service.git", "origin").unwrap();
+    assert_eq!(gl_nested.provider, PrProvider::Gitlab);
+    assert_eq!(gl_nested.owner, "team/sub");
+    assert_eq!(gl_nested.repo, "service");
+
+    let gitee = parse_remote_url("https://gitee.com/mateos/mateone.git", "gitee").unwrap();
+    assert_eq!(gitee.provider, PrProvider::Gitee);
+
+    assert!(parse_remote_url("C:\\local\\repo", "local").is_none());
+    assert!(parse_remote_url("https://github.com/../evil/repo", "bad").is_none());
+
+    assert_eq!(
+        parse_pr_url("https://github.com/mateaix/mateone/pull/42"),
+        Some((
+            PrProvider::Github,
+            "github.com".to_string(),
+            "mateaix".to_string(),
+            "mateone".to_string(),
+            42
+        ))
+    );
+    assert_eq!(
+        parse_pr_url("https://gitlab.example.com/org/sub/app/-/merge_requests/19#notes"),
+        Some((
+            PrProvider::Gitlab,
+            "gitlab.example.com".to_string(),
+            "org/sub".to_string(),
+            "app".to_string(),
+            19
+        ))
+    );
+    assert_eq!(
+        parse_pr_url("https://gitee.com/mateos/mateone/pulls/7"),
+        Some((
+            PrProvider::Gitee,
+            "gitee.com".to_string(),
+            "mateos".to_string(),
+            "mateone".to_string(),
+            7
+        ))
+    );
+    assert!(parse_pr_url("https://github.com/../evil/pull/1").is_none());
+    assert!(parse_pr_url("https://github.com/a/b/pull/0").is_none());
+
+    // Local repo context test with remote & feature branch ahead of main
+    let tmp = TempDir::new("mateone-pr-ctx-it");
+    init_repo(tmp.path());
+    fs::write(tmp.path().join("README.md"), "base\n").unwrap();
+    git(tmp.path(), &["add", "README.md"]);
+    git(tmp.path(), &["commit", "-m", "init"]);
+    git(
+        tmp.path(),
+        &["remote", "add", "origin", "https://gitee.com/mateos/mateone.git"],
+    );
+    git(
+        tmp.path(),
+        &["remote", "add", "github", "https://github.com/mateaix/mateone.git"],
+    );
+    git(tmp.path(), &["checkout", "-b", "feat/pr-workbench"]);
+    fs::write(tmp.path().join("a.txt"), "1\n").unwrap();
+    git(tmp.path(), &["add", "a.txt"]);
+    git(tmp.path(), &["commit", "-m", "c1"]);
+    fs::write(tmp.path().join("b.txt"), "2\n").unwrap();
+    git(tmp.path(), &["add", "b.txt"]);
+    git(tmp.path(), &["commit", "-m", "c2"]);
+
+    let ctx = detect_pr_context(tmp.str()).await.unwrap();
+    assert_eq!(ctx.current_branch.as_deref(), Some("feat/pr-workbench"));
+    assert_eq!(ctx.default_base.as_deref(), Some("main"));
+    assert_eq!(ctx.ahead_of_base, 2);
+    assert_eq!(ctx.behind_base, 0);
+    assert_eq!(ctx.remotes.len(), 2);
+    assert_eq!(ctx.primary_remote.as_ref().map(|r| r.name.as_str()), Some("github"));
+    assert_eq!(
+        ctx.compare_url.as_deref(),
+        Some("https://github.com/mateaix/mateone/compare/main...feat/pr-workbench?expand=1")
+    );
 }

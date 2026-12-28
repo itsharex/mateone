@@ -53,7 +53,9 @@ import { parseLocalFileReference } from '../lib/localPathLinks';
 import { getDiffLineTone } from '../features/workspace/diffTheme';
 import { parseMarkdownDiffLines } from '../features/workspace/diffViewHelpers';
 import { CodeBlockCard } from './CodeBlockCard';
+import { ChatPrLinkChip } from './ChatPrLinkChip';
 import { LocalFileLinkChip } from './LocalFileLinkChip';
+import { parsePrUrlClient } from '../features/git-studio/gitStudioApi';
 import { MarkdownHtmlPreviewBlock } from './MarkdownHtmlPreviewBlock';
 import { MarkdownSvgBlock } from './MarkdownSvgBlock';
 import { MermaidLightboxModal } from './MermaidLightboxModal';
@@ -735,6 +737,13 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
                     </button>
                   </span>
                 );
+              }
+            }
+            if (href) {
+              const prRef = parsePrUrlClient(href);
+              if (prRef) {
+                const label = extractNodeText(children).trim();
+                return <ChatPrLinkChip prRef={prRef} label={label || undefined} />;
               }
             }
             if (

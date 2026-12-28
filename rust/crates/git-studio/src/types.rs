@@ -529,3 +529,262 @@ pub struct StashListResponse {
     pub repo_root: String,
     pub stashes: Vec<StashEntry>,
 }
+
+// ---------------------------------------------------------------------------
+// Pull Request / Merge Request Workbench Types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrProvider {
+    Github,
+    Gitlab,
+    Gitee,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrStateKind {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrCheckState {
+    Passed,
+    Failed,
+    Running,
+    Queued,
+    Cancelled,
+    TimedOut,
+    Skipped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrApprovalState {
+    Approved,
+    ChangesRequested,
+    ReviewRequired,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrRemoteInfo {
+    pub name: String,
+    pub provider: PrProvider,
+    pub host: String,
+    pub owner: String,
+    pub repo: String,
+    pub web_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrContextResponse {
+    pub repo_root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_base: Option<String>,
+    pub ahead_of_base: u32,
+    pub behind_base: u32,
+    pub remotes: Vec<PrRemoteInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_remote: Option<PrRemoteInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compare_url: Option<String>,
+    pub authenticated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrCheckItem {
+    pub id: String,
+    pub name: String,
+    pub state: PrCheckState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrChecksSummary {
+    pub total: u32,
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+    pub skipped: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrReviewerVerdict {
+    pub login: String,
+    /// "approved" | "changesRequested" | "commented"
+    pub verdict: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub submitted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrCommentItem {
+    pub id: String,
+    pub author: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    pub created_at: String,
+    pub is_review_comment: bool,
+    pub resolved: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrChangedFile {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    pub kind: FileChangeKind,
+    pub additions: u32,
+    pub deletions: u32,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrSummaryItem {
+    pub number: u64,
+    pub title: String,
+    pub state: PrStateKind,
+    pub author: String,
+    pub head_branch: String,
+    pub base_branch: String,
+    pub url: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub draft: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mergeable: Option<bool>,
+    pub conflicts: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed_files: Option<u32>,
+    pub comments_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<PrChecksSummary>,
+    pub is_current_branch: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrListResponse {
+    pub repo_root: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<PrRemoteInfo>,
+    pub authenticated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_branch_pr: Option<PrSummaryItem>,
+    pub prs: Vec<PrSummaryItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrDetailResponse {
+    pub pr: PrSummaryItem,
+    pub body: String,
+    pub checks: Vec<PrCheckItem>,
+    pub checks_summary: PrChecksSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_state: Option<PrApprovalState>,
+    pub reviewers: Vec<PrReviewerVerdict>,
+    pub comments: Vec<PrCommentItem>,
+    pub unresolved_comments: u32,
+    pub files: Vec<PrChangedFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePrRequest {
+    pub root: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub push_first: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePrRequest {
+    pub root: String,
+    pub number: u64,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentPrRequest {
+    pub root: String,
+    pub number: u64,
+    pub body: String,
+    #[serde(default)]
+    pub remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutPrRequest {
+    pub root: String,
+    pub number: u64,
+    #[serde(default)]
+    pub remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvePrUrlResponse {
+    pub ok: bool,
+    pub provider: PrProvider,
+    pub host: String,
+    pub owner: String,
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<PrSummaryItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}

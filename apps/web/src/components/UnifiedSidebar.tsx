@@ -644,7 +644,7 @@ export function UnifiedSidebar({
   const pinnedNavItems = useMemo(
     () =>
       navPrefs.order
-        .filter((id) => navPrefs.pinnedIds.includes(id) && !navPrefs.hiddenIds.includes(id))
+        .filter((id) => id !== 'prs' && navPrefs.pinnedIds.includes(id) && !navPrefs.hiddenIds.includes(id))
         .map((id) => ({ id, label: navLabels[id], icon: navIcons[id] })),
     [navPrefs, navLabels, navIcons],
   );
@@ -652,7 +652,7 @@ export function UnifiedSidebar({
   const moreItems = useMemo(
     () =>
       navPrefs.order
-        .filter((id) => !navPrefs.pinnedIds.includes(id) && !navPrefs.hiddenIds.includes(id))
+        .filter((id) => id !== 'prs' && !navPrefs.pinnedIds.includes(id) && !navPrefs.hiddenIds.includes(id))
         .map((id) => ({ id, label: navLabels[id], icon: navIcons[id] })),
     [navPrefs, navLabels, navIcons],
   );

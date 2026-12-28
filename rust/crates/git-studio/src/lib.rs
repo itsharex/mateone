@@ -1,6 +1,7 @@
 pub mod diff;
 pub mod graph;
 pub mod ops;
+pub mod pr;
 pub mod reader;
 pub mod runner;
 pub mod status;
@@ -12,6 +13,11 @@ pub use ops::{
     apply_hunk_action, checkout_branch, cherry_pick, commit_changes, discard_files, fetch_remote,
     list_stashes, pull_changes, push_changes, revert_commit, stage_all, stage_files,
     stash_apply_or_pop, stash_drop, stash_push, unstage_all, unstage_files,
+};
+pub use pr::{
+    checkout_pr_branch, comment_pull_request, create_pull_request, detect_pr_context,
+    list_pull_requests, merge_pull_request, parse_pr_url, parse_remote_url, read_pr_detail,
+    resolve_pr_by_url,
 };
 pub use reader::{
     list_directory, list_file_index, list_project_tree, read_code_file, read_file_blame,

@@ -25,6 +25,7 @@ import type {
 } from '../../lib/engineeringApi';
 import { openWorkspaceFileNative, type ExecutionPlane } from '../../lib/localRuntime';
 import { getWorkspaceFilePreviewKind, isBinaryPreviewKind } from './filePreviewKind';
+import { openGitStudio } from '../git-studio/gitStudioApi';
 import { WorkspaceMediaPreview } from './WorkspaceMediaPreview';
 import { useI18n } from '../../i18n';
 import { RichAnswerCard } from '../../components/RichAnswerCard';
@@ -592,6 +593,26 @@ export function WorkspaceInspectorDrawer(props: WorkspaceInspectorDrawerProps) {
                           )}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openGitStudio({
+                            rootPath: workspaceRoot && workspaceRoot !== '.' ? workspaceRoot : '',
+                            tab: 'reader',
+                            path: selectedFile.relativePath,
+                          })
+                        }
+                        className="mo-hover inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 font-sans text-[10px] font-medium"
+                        style={{
+                          borderColor: 'var(--mo-border-default)',
+                          color: 'var(--mo-fg-primary)',
+                          backgroundColor: 'var(--mo-bg-surface)',
+                        }}
+                        title={t('gitStudio.action.openInReader')}
+                      >
+                        <Code2 className="h-3 w-3" />
+                        <span>{t('gitStudio.tab.reader')}</span>
+                      </button>
                       <span className="shrink-0">
                         {selectedFile.sizeBytes} bytes{' '}
                         {selectedFile.truncated ? '(truncated)' : ''}

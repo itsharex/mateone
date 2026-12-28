@@ -1,15 +1,27 @@
 import { getConnectionConfig } from '../../lib/connection';
 
-export type GitStudioTab = 'commit' | 'log' | 'reader';
+export type GitStudioTab = 'commit' | 'log' | 'reader' | 'pr';
 
 export const OPEN_GIT_STUDIO_EVENT = 'mateone:open-git-studio';
+
+export interface CodeSnippetPayload {
+  code: string;
+  language?: string;
+  suggestedPath?: string;
+  title?: string;
+}
 
 export interface OpenGitStudioDetail {
   rootPath: string;
   tab?: GitStudioTab;
   path?: string;
+  line?: number;
   commitOid?: string;
   preferredFilePath?: string;
+  prNumber?: number;
+  prUrl?: string;
+  snippet?: CodeSnippetPayload;
+  returnSessionId?: string | null;
 }
 
 export function openGitStudio(detail: OpenGitStudioDetail): void {
@@ -376,6 +388,139 @@ export interface StashListResponse {
   stashes: StashEntry[];
 }
 
+export type PrProvider = 'github' | 'gitlab' | 'gitee';
+export type PrStateKind = 'open' | 'draft' | 'merged' | 'closed';
+export type PrCheckState =
+  | 'passed'
+  | 'failed'
+  | 'running'
+  | 'queued'
+  | 'cancelled'
+  | 'timedOut'
+  | 'skipped';
+export type PrApprovalState = 'approved' | 'changesRequested' | 'reviewRequired';
+
+export interface PrRemoteInfo {
+  name: string;
+  provider: PrProvider;
+  host: string;
+  owner: string;
+  repo: string;
+  webUrl: string;
+}
+
+export interface PrContextResponse {
+  repoRoot: string;
+  currentBranch?: string;
+  defaultBase?: string;
+  aheadOfBase: number;
+  behindBase: number;
+  remotes: PrRemoteInfo[];
+  primaryRemote?: PrRemoteInfo;
+  compareUrl?: string;
+  authenticated: boolean;
+  authProvider?: string;
+  authHint?: string;
+}
+
+export interface PrCheckItem {
+  id: string;
+  name: string;
+  state: PrCheckState;
+  url?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface PrChecksSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  pending: number;
+  skipped: number;
+}
+
+export interface PrReviewerVerdict {
+  login: string;
+  verdict: 'approved' | 'changesRequested' | 'commented' | string;
+  submittedAt?: string;
+}
+
+export interface PrCommentItem {
+  id: string;
+  author: string;
+  body: string;
+  path?: string;
+  line?: number;
+  createdAt: string;
+  isReviewComment: boolean;
+  resolved: boolean;
+}
+
+export interface PrChangedFile {
+  path: string;
+  oldPath?: string;
+  kind: FileChangeKind;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+}
+
+export interface PrSummaryItem {
+  number: number;
+  title: string;
+  state: PrStateKind;
+  author: string;
+  headBranch: string;
+  baseBranch: string;
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  draft: boolean;
+  mergeable?: boolean | null;
+  conflicts: boolean;
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  commentsCount: number;
+  checks?: PrChecksSummary;
+  isCurrentBranch: boolean;
+}
+
+export interface PrListResponse {
+  repoRoot: string;
+  remote?: PrRemoteInfo;
+  authenticated: boolean;
+  authHint?: string;
+  currentBranch?: string;
+  currentBranchPr?: PrSummaryItem;
+  prs: PrSummaryItem[];
+}
+
+export interface PrDetailResponse {
+  pr: PrSummaryItem;
+  body: string;
+  checks: PrCheckItem[];
+  checksSummary: PrChecksSummary;
+  approvalState?: PrApprovalState;
+  reviewers: PrReviewerVerdict[];
+  comments: PrCommentItem[];
+  unresolvedComments: number;
+  files: PrChangedFile[];
+}
+
+export interface ResolvePrUrlResponse {
+  ok: boolean;
+  provider: PrProvider;
+  host: string;
+  owner: string;
+  repo: string;
+  number: number;
+  url: string;
+  summary?: PrSummaryItem;
+  error?: string;
+}
+
 export function fetchGitStatus(root: string, signal?: AbortSignal): Promise<GitStatusResponse> {
   return reqJson(`/v1/git-studio/status?root=${encodeURIComponent(root)}`, { signal });
 }
@@ -532,6 +677,179 @@ export function dropGitStash(root: string, index: number): Promise<GitOpResult> 
     method: 'POST',
     body: JSON.stringify({ root, index }),
   });
+}
+
+export function fetchPrContext(root: string, signal?: AbortSignal): Promise<PrContextResponse> {
+  return reqJson(`/v1/git-studio/pr/context?root=${encodeURIComponent(root)}`, { signal });
+}
+
+export function fetchPrList(
+  params: { root: string; state?: 'open' | 'closed' | 'all'; remote?: string; refresh?: boolean },
+  signal?: AbortSignal,
+): Promise<PrListResponse> {
+  const qs = new URLSearchParams({ root: params.root });
+  if (params.state) qs.set('state', params.state);
+  if (params.remote) qs.set('remote', params.remote);
+  if (params.refresh) qs.set('refresh', 'true');
+  return reqJson(`/v1/git-studio/pr/list?${qs.toString()}`, { signal });
+}
+
+export function fetchPrDetail(
+  params: { root: string; number?: number; remote?: string; url?: string },
+  signal?: AbortSignal,
+): Promise<PrDetailResponse> {
+  const qs = new URLSearchParams({ root: params.root || '.' });
+  if (params.number) qs.set('number', String(params.number));
+  if (params.remote) qs.set('remote', params.remote);
+  if (params.url) qs.set('url', params.url);
+  return reqJson(`/v1/git-studio/pr/detail?${qs.toString()}`, { signal });
+}
+
+export function resolvePrByUrl(url: string, signal?: AbortSignal): Promise<ResolvePrUrlResponse> {
+  return reqJson(`/v1/git-studio/pr/resolve-url?url=${encodeURIComponent(url)}`, { signal });
+}
+
+export function createPullRequest(params: {
+  root: string;
+  title: string;
+  body?: string;
+  head?: string;
+  base?: string;
+  draft?: boolean;
+  remote?: string;
+  pushFirst?: boolean;
+}): Promise<PrSummaryItem> {
+  return reqJson('/v1/git-studio/pr/create', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function mergePullRequest(params: {
+  root: string;
+  number: number;
+  method?: 'merge' | 'squash' | 'rebase';
+  remote?: string;
+}): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/pr/merge', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function commentPullRequest(params: {
+  root: string;
+  number: number;
+  body: string;
+  remote?: string;
+}): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/pr/comment', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function checkoutPrBranch(params: {
+  root: string;
+  number: number;
+  remote?: string;
+}): Promise<GitOpResult> {
+  return reqJson('/v1/git-studio/pr/checkout', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export interface ParsedPrUrl {
+  provider: PrProvider;
+  host: string;
+  owner: string;
+  repo: string;
+  number: number;
+  url: string;
+}
+
+export function parsePrUrlClient(href: string): ParsedPrUrl | null {
+  const trimmed = (href ?? '').trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const segs = parsed.pathname.split('/').filter(Boolean);
+  if (segs.length < 4) return null;
+  const safeSeg = (s: string) => s !== '.' && s !== '..' && /^[A-Za-z0-9_.-]+$/.test(s);
+
+  const dashIdx = segs.indexOf('-');
+  if (dashIdx >= 2 && segs[dashIdx + 1] === 'merge_requests' && segs[dashIdx + 2]) {
+    const num = Number(segs[dashIdx + 2]);
+    const repoSegs = segs.slice(0, dashIdx);
+    if (!Number.isSafeInteger(num) || num <= 0 || repoSegs.some((s) => !safeSeg(s))) return null;
+    return {
+      provider: 'gitlab',
+      host,
+      owner: repoSegs.slice(0, -1).join('/'),
+      repo: repoSegs[repoSegs.length - 1],
+      number: num,
+      url: trimmed,
+    };
+  }
+
+  if (segs[2] === 'pull' && safeSeg(segs[0]) && safeSeg(segs[1])) {
+    const num = Number(segs[3]);
+    if (!Number.isSafeInteger(num) || num <= 0) return null;
+    return {
+      provider: 'github',
+      host,
+      owner: segs[0],
+      repo: segs[1],
+      number: num,
+      url: trimmed,
+    };
+  }
+
+  if (segs[2] === 'pulls' && safeSeg(segs[0]) && safeSeg(segs[1])) {
+    const num = Number(segs[3]);
+    if (!Number.isSafeInteger(num) || num <= 0) return null;
+    return {
+      provider: 'gitee',
+      host,
+      owner: segs[0],
+      repo: segs[1],
+      number: num,
+      url: trimmed,
+    };
+  }
+
+  return null;
+}
+
+export function inferCodeBlockFilePath(lang: string, rawText: string): string | null {
+  const cleanLang = (lang ?? '').trim();
+  // Info string formats: `tsx:src/App.tsx`, `ts title="src/a.ts"`, `rust file=src/main.rs`
+  const colonMatch = cleanLang.match(/^[A-Za-z0-9_+-]+:([^\s"'`]+\.[A-Za-z0-9]{1,10})$/);
+  if (colonMatch) return colonMatch[1].replace(/^\.\//, '');
+  const attrMatch = cleanLang.match(/(?:title|file|path)=["']?([^"'\s]+\.[A-Za-z0-9]{1,10})["']?/i);
+  if (attrMatch) return attrMatch[1].replace(/^\.\//, '');
+
+  // Leading comment hint inside the first 2 lines: `// apps/web/src/App.tsx`, `# rust/src/lib.rs`, `/* a.css */`
+  const lines = (rawText ?? '').replace(/\r\n/g, '\n').split('\n').slice(0, 2);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const commentMatch = trimmed.match(
+      /^(?:\/\/|#|\/\*|<!--|--)\s*(?:file:\s*)?([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.[A-Za-z0-9]{1,10})(?:\s*\*\/|\s*-->)?\s*$/i,
+    );
+    if (commentMatch) {
+      const candidate = commentMatch[1].replace(/^\.\//, '');
+      if (!candidate.includes('..') && !/^https?:/i.test(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
 }
 
 export function checkoutGitBranch(root: string, target: string, create = false): Promise<GitOpResult> {

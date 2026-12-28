@@ -18,6 +18,7 @@ import {
   type ParsedLocalFileRef,
 } from '../lib/localPathLinks';
 import { openPathInEditor, revealPathInFileManager } from '../lib/localRuntime';
+import { openGitStudio } from '../features/git-studio/gitStudioApi';
 import { getStoredWorkspaceRoot } from '../features/workspace/workspaceTypes';
 
 interface ContextMenuState {
@@ -74,6 +75,18 @@ export function LocalFileLinkChip({
   const handleOpenInspector = () => {
     const { relPath } = resolveLivePaths();
     dispatchOpenLocalFile(relPath, 'open', fileRef.line);
+    setMenu(null);
+  };
+
+  const handleOpenInCodeReader = () => {
+    const liveRoot = getStoredWorkspaceRoot();
+    const { relPath } = resolveLivePaths();
+    openGitStudio({
+      rootPath: liveRoot && liveRoot !== '.' ? liveRoot : '',
+      tab: 'reader',
+      path: relPath,
+      line: fileRef.line,
+    });
     setMenu(null);
   };
 
@@ -156,6 +169,15 @@ export function LocalFileLinkChip({
             >
               <FileCode2 className="h-3.5 w-3.5 opacity-75" />
               <span>{t('fileLink.openInspector')}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleOpenInCodeReader}
+              className="mo-hover flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left"
+            >
+              <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+              <span>{t('fileLink.openInCodeReader')}</span>
             </button>
             <button
               type="button"

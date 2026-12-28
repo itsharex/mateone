@@ -4,10 +4,13 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
+  ExternalLink,
   Terminal,
   WrapText,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { inferCodeBlockFilePath, openGitStudio } from '../features/git-studio/gitStudioApi';
+import { getStoredWorkspaceRoot } from '../features/workspace/workspaceTypes';
 
 export const LONG_CODE_COLLAPSE_THRESHOLD = 28;
 
@@ -78,6 +81,23 @@ export function CodeBlockCard({
     window.setTimeout(() => setSentToTerm(false), 1200);
   };
 
+  const handleOpenInReader = () => {
+    const rootPath = getStoredWorkspaceRoot();
+    const inferredPath = inferCodeBlockFilePath(lang, rawText);
+    openGitStudio({
+      rootPath: rootPath && rootPath !== '.' ? rootPath : '',
+      tab: 'reader',
+      path: inferredPath ?? undefined,
+      snippet: {
+        code: rawText,
+        language: lang,
+        suggestedPath: inferredPath ?? undefined,
+      },
+    });
+  };
+
+  const showOpenReaderBtn = !isStreaming && rawText.trim().length > 0;
+
   return (
     <div
       className="my-3 overflow-hidden rounded-xl border"
@@ -110,6 +130,19 @@ export function CodeBlockCard({
           )}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
+          {showOpenReaderBtn && (
+            <button
+              type="button"
+              data-testid="code-block-open-reader-btn"
+              onClick={handleOpenInReader}
+              title={t('codeBlock.openInReader')}
+              className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
+              style={{ color: 'var(--mo-fg-muted)' }}
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span className="hidden sm:inline">{t('codeBlock.openInReader')}</span>
+            </button>
+          )}
           {showTerminalBtn && (
             <button
               type="button"
