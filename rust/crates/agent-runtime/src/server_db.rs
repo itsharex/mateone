@@ -606,32 +606,22 @@ async fn inspect_basic(
         Ok(pair) => pair,
         Err(e) => return json_err(StatusCode::BAD_GATEWAY, e.to_string()),
     };
-    let ping_ms = drv.ping().await.ok();
-    let fp = drv.fingerprint().await.ok();
-    let schemas = drv.list_schemas().await.ok();
-    let tables = drv.list_tables(None, None).await.unwrap_or_default();
-    let score = if ping_ms.is_some() { 92 } else { 30 };
-    ok_json(
-        StatusCode::OK,
-        json!({
-            "connectionId": asset.id,
-            "name": asset.name,
-            "engine": asset.engine,
-            "variant": fp.as_ref().map(|f| f.variant.clone()).unwrap_or_else(|| asset.engine.display_name().to_string()),
-            "version": fp.as_ref().map(|f| f.server_version.clone()).unwrap_or_else(|| "unknown".into()),
-            "healthScore": score,
-            "grade": if score >= 90 { "A" } else if score >= 75 { "B" } else { "C" },
-            "metrics": {
-                "pingMs": ping_ms,
-                "schemaCount": schemas.as_ref().map(|s| s.schemas.len()).unwrap_or(0),
-                "tableCount": tables.len(),
-                "isReplica": fp.as_ref().map(|f| f.is_read_only_replica).unwrap_or(false),
-            },
-            "findings": [],
-            "skippedChecks": [],
-            "summary": format!("Basic health check passed ({} ms, {} tables). Full dialect inspection engine arrives in Batch 2.", ping_ms.unwrap_or(0), tables.len()),
-        }),
-    )
+    let report = mateone_db_inspector::inspect_connection(&asset, drv.as_ref()).await;
+    if let Some(ref audit) = state.db_ops.audit {
+        audit.record(
+            &asset.id,
+            &asset.name,
+            asset.engine.as_str(),
+            "health_inspect",
+            "INSPECT_DATABASE",
+            SqlRiskClass::SafeRead,
+            &format!("score:{}", report.health_score),
+            Some(report.findings.len() as u64),
+            report.elapsed_ms,
+            None,
+        );
+    }
+    ok_json(StatusCode::OK, report)
 }
 
 async fn list_audit(

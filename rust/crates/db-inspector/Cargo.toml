@@ -1,0 +1,21 @@
+[package]
+name = "mateone-db-inspector"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Real dialect-aware data-source health inspection engine with graceful privilege degradation, scoring, and Markdown reporting"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+mateone-db-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

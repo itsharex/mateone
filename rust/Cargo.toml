@@ -22,6 +22,7 @@ members = [
     "crates/git-studio",
     "crates/db-core",
     "crates/db-guard",
+    "crates/db-inspector",
 ]
 
 [workspace.package]
@@ -83,6 +84,7 @@ mateone-artifact-engine = { path = "crates/artifact-engine" }
 mateone-git-studio = { path = "crates/git-studio" }
 mateone-db-core = { path = "crates/db-core" }
 mateone-db-guard = { path = "crates/db-guard" }
+mateone-db-inspector = { path = "crates/db-inspector" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

@@ -17,27 +17,33 @@ import { sshTransport } from '../ssh/sshTransport';
 import type { SshHostAsset } from '../ssh/sshTypes';
 import {
   deleteDbConnection,
+  describeDbTable,
   discoverDatabases,
+  explainDbSql,
   inspectDatabase,
+  listDbAudit,
   listDbConnections,
   listDbTables,
   parseDbDsn,
   runDbReadonlyQuery,
   saveDbConnection,
   testDbConnection,
+  type DbAuditEntry,
   type DbConnectionAsset,
   type DbEnvironment,
   type DbInspectionReport,
   type DbSslMode,
   type DiscoveredDataSource,
   type QueryResult,
+  type TableDetail,
   type TableSummary,
   type UpsertDbConnectionPayload,
 } from './dbApi';
+import { DbInspectionReportPanel } from './DbInspectionReportPanel';
 import { DbQueryResultCard } from './DbQueryResultCard';
 import { DB_ENGINE_META, DbEngineIcon, PRIMARY_DB_ENGINES, type DbEngineId } from './icons/dbIcons';
 
-type DrawerTab = 'connections' | 'console' | 'inspect';
+type DrawerTab = 'connections' | 'console' | 'inspect' | 'audit';
 
 export function DatabaseConnectorDrawer({
   open,
@@ -87,11 +93,15 @@ export function DatabaseConnectorDrawer({
   const [activeId, setActiveId] = useState<string>(initialConnectionId ?? '');
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [tableSearch, setTableSearch] = useState('');
+  const [tableDetail, setTableDetail] = useState<TableDetail | null>(null);
   const [sqlText, setSqlText] = useState('SELECT 1 AS ok');
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
+  const [explainText, setExplainText] = useState<string | null>(null);
   const [queryBusy, setQueryBusy] = useState(false);
   const [report, setReport] = useState<DbInspectionReport | null>(null);
   const [inspectBusy, setInspectBusy] = useState(false);
+  const [auditEntries, setAuditEntries] = useState<DbAuditEntry[]>([]);
+  const [auditBusy, setAuditBusy] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -238,6 +248,7 @@ export function DatabaseConnectorDrawer({
     if (!activeId || !sqlText.trim()) return;
     setQueryBusy(true);
     setError(null);
+    setExplainText(null);
     try {
       const res = await runDbReadonlyQuery(activeId, sqlText);
       setQueryResult(res);
@@ -247,6 +258,50 @@ export function DatabaseConnectorDrawer({
       setQueryBusy(false);
     }
   };
+
+  const handleExplain = async () => {
+    if (!activeId || !sqlText.trim()) return;
+    setQueryBusy(true);
+    setError(null);
+    try {
+      const res = await explainDbSql(activeId, sqlText);
+      setExplainText(res.planText || '无执行计划文本返回');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setQueryBusy(false);
+    }
+  };
+
+  const handleInspectTable = async (tb: TableSummary) => {
+    setSqlText(`SELECT * FROM ${tb.name} LIMIT 50`);
+    if (!activeId) return;
+    try {
+      const detail = await describeDbTable(activeId, tb.name, tb.schema);
+      setTableDetail(detail);
+    } catch {
+      setTableDetail(null);
+    }
+  };
+
+  const handleLoadAudit = useCallback(async () => {
+    setAuditBusy(true);
+    setError(null);
+    try {
+      const rows = await listDbAudit(activeId || undefined, 100);
+      setAuditEntries(rows);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAuditBusy(false);
+    }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (open && tab === 'audit') {
+      void handleLoadAudit();
+    }
+  }, [open, tab, handleLoadAudit]);
 
   const handleInspect = async () => {
     if (!activeId) return;
@@ -310,6 +365,7 @@ export function DatabaseConnectorDrawer({
               ['connections', '连接与自动发现'],
               ['console', '表结构与查询'],
               ['inspect', '数据源巡检'],
+              ['audit', '审计日志'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -778,13 +834,45 @@ export function DatabaseConnectorDrawer({
                     <button
                       key={`${tb.schema}.${tb.name}`}
                       type="button"
-                      onClick={() => setSqlText(`SELECT * FROM ${tb.name} LIMIT 50`)}
+                      onClick={() => void handleInspectTable(tb)}
                       className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] hover:border-blue-500/50"
                       style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-secondary)' }}
                     >
                       {tb.name}
                     </button>
                   ))}
+                </div>
+              )}
+
+              {tableDetail && (
+                <div
+                  className="space-y-1.5 rounded-xl border p-2.5 text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+                      {tableDetail.schema}.{tableDetail.name} · {tableDetail.columns.length} 列 · {tableDetail.indexes.length} 索引
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTableDetail(null)}
+                      className="cursor-pointer opacity-60 hover:opacity-100"
+                    >
+                      收起
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {tableDetail.columns.map((col) => (
+                      <span
+                        key={col.name}
+                        className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                        style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                      >
+                        {col.isPrimaryKey ? '🔑 ' : ''}
+                        {col.name}: <span className="opacity-70">{col.dataType}</span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -796,7 +884,16 @@ export function DatabaseConnectorDrawer({
                 style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-primary)' }}
                 placeholder="输入只读 SQL（自动 AST 校验 + LIMIT 保护 + 敏感列脱敏）"
               />
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleExplain}
+                  disabled={queryBusy || !activeId}
+                  className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium hover:opacity-85 disabled:opacity-50"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+                >
+                  EXPLAIN 计划
+                </button>
                 <button
                   type="button"
                   onClick={handleRunSql}
@@ -808,6 +905,14 @@ export function DatabaseConnectorDrawer({
                   执行只读查询
                 </button>
               </div>
+              {explainText && (
+                <pre
+                  className="max-h-40 overflow-auto rounded-xl border p-2.5 font-mono text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-secondary)' }}
+                >
+                  {explainText}
+                </pre>
+              )}
               {queryResult && <DbQueryResultCard result={queryResult} />}
             </div>
           )}
@@ -840,43 +945,75 @@ export function DatabaseConnectorDrawer({
                 </button>
               </div>
               {report ? (
-                <div
-                  className="space-y-3 rounded-xl border p-4 text-xs"
-                  style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <DbEngineIcon engine={report.engine} size={24} />
-                      <div>
-                        <div className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-                          {report.variant} {report.version}
-                        </div>
-                        <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                          {report.summary}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-2xl font-bold" style={{ color: report.healthScore >= 85 ? '#10b981' : report.healthScore >= 65 ? '#f59e0b' : '#ef4444' }}>
-                        {report.healthScore}
-                      </div>
-                      <div className="text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                        评级 {report.grade}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {Object.entries(report.metrics).map(([k, v]) => (
-                      <div key={k} className="rounded-lg border p-2" style={{ borderColor: 'var(--mo-border-default)' }}>
-                        <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>{k}</div>
-                        <div className="truncate font-mono text-xs font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>{String(v ?? '—')}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <DbInspectionReportPanel
+                  report={report}
+                  onAskAiToFix={
+                    onAttachToChat
+                      ? (prompt) => {
+                          onAttachToChat(prompt);
+                          onClose();
+                        }
+                      : undefined
+                  }
+                />
               ) : (
                 <div className="rounded-xl border border-dashed px-4 py-8 text-center text-xs" style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}>
-                  选择数据源后点击「运行巡检」查看真实指标与健康评分。
+                  选择数据源后点击「运行巡检」查看真实指标、P0/P1/P2 问题与修复 SQL。
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'audit' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--mo-fg-muted)' }}>
+                  SQL 审计账本（{auditEntries.length}）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleLoadAudit()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                >
+                  <RefreshCw className={`h-3 w-3 ${auditBusy ? 'animate-spin' : ''}`} />
+                  刷新
+                </button>
+              </div>
+              {auditEntries.length === 0 ? (
+                <div className="rounded-xl border border-dashed px-4 py-8 text-center text-xs" style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}>
+                  暂无 SQL 执行审计记录。
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {auditEntries.map((row) => (
+                    <div
+                      key={row.id}
+                      className="space-y-1 rounded-lg border p-2.5 text-[11px]"
+                      style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+                            {row.connectionName}
+                          </span>
+                          <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[9.5px] dark:bg-white/10">
+                            {row.classification}
+                          </span>
+                          <span className="rounded bg-blue-500/12 px-1.5 py-0.5 font-mono text-[9.5px] text-blue-600 dark:text-blue-300">
+                            {row.decision}
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--mo-fg-muted)' }}>
+                          {row.elapsedMs}ms · {new Date(row.tsMs).toLocaleTimeString()}
+                        </span>
+                      </div>
+                      <div className="truncate font-mono opacity-80" title={row.sqlPreview}>
+                        {row.sqlPreview}
+                      </div>
+                      {row.error && <div className="text-red-500">{row.error}</div>}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
