@@ -15,6 +15,7 @@ import {
   evaluateGoalTurnOutcome,
   parseGoalVerdict,
 } from './goalProtocol';
+import { DEFAULT_WAITING_RECHECK_MS, NETWORK_OUTAGE_REASON } from './goalRecovery';
 import type { SessionView } from './workspaceTypes';
 
 const CONTINUATION_DEBOUNCE_MS = 350;
@@ -56,6 +57,8 @@ export function useSessionGoal({
   selectedIdRef.current = selectedId;
   const loadSeqRef = useRef(0);
   const continuationTimerRef = useRef<number | null>(null);
+  const recoveryTimerRef = useRef<number | null>(null);
+  const waitingTimerRef = useRef<number | null>(null);
   const dispatchRef = useRef(onDispatchGoalTurn);
   dispatchRef.current = onDispatchGoalTurn;
 
@@ -66,15 +69,138 @@ export function useSessionGoal({
     }
   }, []);
 
+  const cancelAllTimers = useCallback(() => {
+    cancelContinuationTimer();
+    if (recoveryTimerRef.current != null) {
+      window.clearTimeout(recoveryTimerRef.current);
+      recoveryTimerRef.current = null;
+    }
+    if (waitingTimerRef.current != null) {
+      window.clearTimeout(waitingTimerRef.current);
+      waitingTimerRef.current = null;
+    }
+  }, [cancelContinuationTimer]);
+
   useEffect(() => {
     return () => {
-      cancelContinuationTimer();
+      cancelAllTimers();
     };
-  }, [cancelContinuationTimer]);
+  }, [cancelAllTimers]);
+
+  // Auto-recovery timer for usageLimited (rate limit / overload / network outage)
+  useEffect(() => {
+    if (recoveryTimerRef.current != null) {
+      window.clearTimeout(recoveryTimerRef.current);
+      recoveryTimerRef.current = null;
+    }
+    if (!goal || goal.status !== 'usageLimited' || !goal.sessionId) return;
+    const targetId = goal.id;
+    const targetSid = goal.sessionId;
+    const delayMs =
+      goal.usageResetAt != null
+        ? Math.max(1_000, Math.min(6 * 60 * 60 * 1000, goal.usageResetAt - Date.now()))
+        : 60_000;
+
+    const triggerRecovery = () => {
+      const current = goalRef.current;
+      if (!current || current.id !== targetId || current.status !== 'usageLimited') return;
+      if (selectedIdRef.current !== targetSid) return;
+      void updateSessionGoal(current.id, {
+        status: 'active',
+        usageResetAt: null,
+        waitingSince: null,
+      })
+        .then((updated) => {
+          if (goalRef.current?.id !== updated.id) return;
+          loadSeqRef.current += 1;
+          goalRef.current = updated;
+          setGoal(updated);
+          const directive = buildContinuationGoalDirective(updated.objective, updated.lastReason);
+          dispatchRef.current(directive, targetSid);
+        })
+        .catch(() => {
+          // keep usageLimited state for manual resume or next online event
+        });
+    };
+
+    recoveryTimerRef.current = window.setTimeout(() => {
+      recoveryTimerRef.current = null;
+      triggerRecovery();
+    }, delayMs);
+
+    const onOnline =
+      goal.lastReason === NETWORK_OUTAGE_REASON
+        ? () => {
+            if (recoveryTimerRef.current != null) {
+              window.clearTimeout(recoveryTimerRef.current);
+            }
+            recoveryTimerRef.current = window.setTimeout(() => {
+              recoveryTimerRef.current = null;
+              triggerRecovery();
+            }, 1_500);
+          }
+        : null;
+    if (onOnline) {
+      window.addEventListener('online', onOnline);
+    }
+
+    return () => {
+      if (recoveryTimerRef.current != null) {
+        window.clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = null;
+      }
+      if (onOnline) {
+        window.removeEventListener('online', onOnline);
+      }
+    };
+  }, [goal?.id, goal?.status, goal?.usageResetAt, goal?.lastReason, goal?.sessionId]);
+
+  // 30-minute safety-net recheck timer for goals parked in active + waiting
+  useEffect(() => {
+    if (waitingTimerRef.current != null) {
+      window.clearTimeout(waitingTimerRef.current);
+      waitingTimerRef.current = null;
+    }
+    if (!goal || goal.status !== 'active' || goal.waitingSince == null || !goal.sessionId) return;
+    const targetId = goal.id;
+    const targetSid = goal.sessionId;
+    const elapsedWaiting = Math.max(0, Date.now() - goal.waitingSince);
+    const delayMs = Math.max(1_000, DEFAULT_WAITING_RECHECK_MS - elapsedWaiting);
+
+    waitingTimerRef.current = window.setTimeout(() => {
+      waitingTimerRef.current = null;
+      const current = goalRef.current;
+      if (!current || current.id !== targetId) return;
+      if (current.status !== 'active' || current.waitingSince == null) return;
+      if (selectedIdRef.current !== targetSid) return;
+      void updateSessionGoal(current.id, { waitingSince: null })
+        .then((updated) => {
+          if (goalRef.current?.id !== updated.id) return;
+          loadSeqRef.current += 1;
+          goalRef.current = updated;
+          setGoal(updated);
+          const directive = buildContinuationGoalDirective(
+            updated.objective,
+            'Periodic safety-net check after waiting period',
+          );
+          dispatchRef.current(directive, targetSid);
+        })
+        .catch(() => {
+          // ignore
+        });
+    }, delayMs);
+
+    return () => {
+      if (waitingTimerRef.current != null) {
+        window.clearTimeout(waitingTimerRef.current);
+        waitingTimerRef.current = null;
+      }
+    };
+  }, [goal?.id, goal?.status, goal?.waitingSince, goal?.sessionId]);
 
   // Load session-bound goal whenever selectedId changes
   useEffect(() => {
-    cancelContinuationTimer();
+    cancelAllTimers();
     const seq = ++loadSeqRef.current;
     if (!selectedId) {
       setGoal(null);
@@ -92,7 +218,7 @@ export function useSessionGoal({
         if (loadSeqRef.current !== seq) return;
         setGoal(null);
       });
-  }, [selectedId, cancelContinuationTimer]);
+  }, [selectedId, cancelAllTimers]);
 
   const openCreateDialog = useCallback((initialObjective = '') => {
     setDialogMode('create');
@@ -184,13 +310,14 @@ export function useSessionGoal({
   );
 
   const pauseGoal = useCallback(async () => {
-    cancelContinuationTimer();
+    cancelAllTimers();
     const current = goalRef.current;
-    if (!current || current.status !== 'active') return;
+    if (!current || (current.status !== 'active' && current.status !== 'usageLimited')) return;
     try {
       const updated = await updateSessionGoal(current.id, {
         status: 'paused',
         waitingSince: null,
+        usageResetAt: null,
       });
       loadSeqRef.current += 1;
       goalRef.current = updated;
@@ -198,10 +325,10 @@ export function useSessionGoal({
     } catch {
       // keep previous state on network error
     }
-  }, [cancelContinuationTimer]);
+  }, [cancelAllTimers]);
 
   const resumeGoal = useCallback(async () => {
-    cancelContinuationTimer();
+    cancelAllTimers();
     const current = goalRef.current;
     if (!current) return;
     const targetSid = current.sessionId;
@@ -213,6 +340,8 @@ export function useSessionGoal({
         noProgressStreak: 0,
         waitingSince: null,
         usageResetAt: null,
+        networkFirstFailedAt: null,
+        networkOnlineAttempts: 0,
       });
       loadSeqRef.current += 1;
       goalRef.current = updated;
@@ -222,10 +351,10 @@ export function useSessionGoal({
     } catch {
       // ignore
     }
-  }, [cancelContinuationTimer]);
+  }, [cancelAllTimers]);
 
   const clearGoal = useCallback(async () => {
-    cancelContinuationTimer();
+    cancelAllTimers();
     const current = goalRef.current;
     if (!current) return;
     loadSeqRef.current += 1;
@@ -236,15 +365,15 @@ export function useSessionGoal({
     } catch {
       // keep cleared locally
     }
-  }, [cancelContinuationTimer]);
+  }, [cancelAllTimers]);
 
   const onUserStop = useCallback(() => {
-    cancelContinuationTimer();
+    cancelAllTimers();
     const current = goalRef.current;
-    if (current && current.status === 'active') {
+    if (current && (current.status === 'active' || current.status === 'usageLimited')) {
       void pauseGoal();
     }
-  }, [cancelContinuationTimer, pauseGoal]);
+  }, [cancelAllTimers, pauseGoal]);
 
   const onTurnFinished = useCallback(
     async (payload: GoalTurnFinishPayload) => {

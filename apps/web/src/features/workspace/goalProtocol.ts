@@ -1,4 +1,5 @@
 import type { GoalStatus, GoalUpdatePatch, SessionGoalRecord } from './goalApi';
+import { computeGoalRecoveryDecision } from './goalRecovery';
 
 export type GoalSlashCommand =
   | { action: 'open-dialog' }
@@ -307,18 +308,15 @@ export function evaluateGoalTurnOutcome(
   }
 
   if (input.errored) {
+    const recovery = computeGoalRecoveryDecision(goal, input.errorMessage, input.nowMs);
     return {
-      nextStatus: 'blocked',
+      nextStatus: recovery.nextStatus,
       shouldContinue: false,
       patch: {
         ...objectivePatch,
-        status: 'blocked',
         turnsUsed: nextTurns,
         tokensUsed: nextTokens,
-        lastReason: input.errorMessage?.trim()
-          ? `turn failed: ${input.errorMessage.trim().slice(0, 240)}`
-          : 'turn failed: unknown error',
-        waitingSince: null,
+        ...recovery.patch,
       },
     };
   }

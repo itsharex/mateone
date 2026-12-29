@@ -15,6 +15,13 @@ import {
   BUDGET_TURNS_REASON,
   NO_PROGRESS_LIMIT_REASON,
 } from './goalProtocol';
+import {
+  CAPACITY_OVERLOAD_REASON,
+  NETWORK_OUTAGE_REASON,
+  USAGE_LIMIT_REASON,
+  formatGoalRetryTime,
+  redactGoalSecretText,
+} from './goalRecovery';
 import { formatCompactTokens } from './sessionTelemetry';
 
 function formatElapsedCompact(ms: number): string {
@@ -24,13 +31,6 @@ function formatElapsedCompact(ms: number): string {
   const s = totalSec % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
-function redactDisplayReason(raw: string): string {
-  return raw
-    .replace(/\b(?:sk|gsk|xai|hf|pk|ak)_[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
-    .replace(/\bBearer\s+[A-Za-z0-9_.-]{8,}\b/gi, 'Bearer [redacted]')
-    .trim();
 }
 
 export interface GoalIndicatorProps {
@@ -58,18 +58,28 @@ export function GoalIndicator({
     goal?.status === 'usageLimited';
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const isBackoff = goal?.status === 'usageLimited' && goal.usageResetAt != null;
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning && !isBackoff) return;
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [isRunning]);
+  }, [isRunning, isBackoff]);
 
   if (!goal) return null;
 
+  const isCapacityBackoff =
+    goal.status === 'usageLimited' && goal.lastReason === CAPACITY_OVERLOAD_REASON;
+  const isNetworkWaiting =
+    goal.status === 'usageLimited' && goal.lastReason === NETWORK_OUTAGE_REASON;
+
   const statusLabel = isWaiting
     ? t('goal.status.waiting')
-    : t(`goal.status.${goal.status}`);
+    : isCapacityBackoff
+      ? t('goal.status.capacityLimited')
+      : isNetworkWaiting
+        ? t('goal.status.networkWaiting')
+        : t(`goal.status.${goal.status}`);
 
   const elapsedMs = isWaiting
     ? Math.max(0, (goal.waitingSince ?? goal.startedAt) - goal.startedAt)
@@ -104,10 +114,15 @@ export function GoalIndicator({
     if (reason === NO_PROGRESS_LIMIT_REASON) return t('goal.reason.noProgressLimit');
     if (reason === BUDGET_TURNS_REASON) return t('goal.reason.maxTurns');
     if (reason === BUDGET_TOKENS_REASON) return t('goal.reason.budgetTokens');
-    return redactDisplayReason(reason);
+    if (reason === USAGE_LIMIT_REASON) return t('goal.reason.usageLimit');
+    if (reason === CAPACITY_OVERLOAD_REASON) return t('goal.reason.capacityOverload');
+    if (reason === NETWORK_OUTAGE_REASON) return t('goal.reason.networkOutage');
+    return redactGoalSecretText(reason);
   };
 
   const detailReason = formatReason(goal.lastReason);
+  const retryText =
+    goal.status === 'usageLimited' ? formatGoalRetryTime(goal.usageResetAt, nowMs) : '';
   const canResume =
     goal.status === 'paused' ||
     goal.status === 'blocked' ||
@@ -135,6 +150,16 @@ export function GoalIndicator({
         <span className="shrink-0 font-medium" style={{ color: accentColor }}>
           {statusLabel}
         </span>
+
+        {retryText && (
+          <span
+            data-testid="goal-indicator-retry-at"
+            className="shrink-0 font-mono text-[11px]"
+            style={{ color: accentColor }}
+          >
+            {t('goal.retryAt', { time: retryText })}
+          </span>
+        )}
 
         <span
           className="min-w-0 flex-1 truncate"
@@ -225,7 +250,31 @@ export function GoalIndicator({
         </div>
       </div>
 
-      {(goal.status === 'blocked' || goal.status === 'budgetLimited') && detailReason && (
+      {isComplete && (
+        <div
+          data-testid="goal-indicator-summary"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[11px]"
+          style={{
+            borderColor: 'rgba(22,163,74,0.28)',
+            backgroundColor: 'rgba(22,163,74,0.05)',
+            color: 'var(--mo-fg-secondary)',
+          }}
+        >
+          <span className="min-w-0 flex-1 break-words">
+            {detailReason || t('goal.complete.summary', {
+              turns: goal.turnsUsed,
+              tokens: formatCompactTokens(goal.tokensUsed),
+            })}
+          </span>
+          <span className="shrink-0 font-mono text-[10.5px] tabular-nums" style={{ color: '#16a34a' }}>
+            {t('goal.turns', { used: goal.turnsUsed })}
+            {goal.tokensUsed > 0 ? ` · ${formatCompactTokens(goal.tokensUsed)}` : ''}
+            {` · ${formatElapsedCompact(elapsedMs)}`}
+          </span>
+        </div>
+      )}
+
+      {(goal.status === 'blocked' || goal.status === 'budgetLimited' || goal.status === 'usageLimited') && detailReason && (
         <div
           data-testid="goal-indicator-reason"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[11px]"

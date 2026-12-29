@@ -18,6 +18,7 @@ import {
   isCompanionControlKind,
   isCompanionControlPrompt,
 } from './companionControl';
+import { formatGoalListEntry } from '../features/workspace/goalRecovery';
 
 const LOCALE_STORAGE_KEY = 'mateone.locale';
 
@@ -1235,7 +1236,12 @@ export async function executeSetupPlan(
         id: string;
         title: string;
         status?: string;
-        checkIntervalMs?: number;
+        turnsUsed?: number;
+        maxTurns?: number | null;
+        tokensUsed?: number;
+        waitingSince?: number | null;
+        usageResetAt?: number | null;
+        checkIntervalMs?: number | null;
         progressPct?: number;
         objective?: string;
       }>
@@ -1249,13 +1255,7 @@ export async function executeSetupPlan(
         details: [translate(loc, 'concierge.exec.goalListHint')],
       };
     }
-    const details = list.map((g) => {
-      const status = g.status || 'active';
-      const mins = g.checkIntervalMs ? Math.max(1, Math.round(g.checkIntervalMs / 60_000)) : null;
-      const pct = typeof g.progressPct === 'number' ? ` · ${g.progressPct}%` : '';
-      const cadence = mins ? ` · ${mins}m` : '';
-      return `[${status}] ${g.title}${pct}${cadence}`;
-    });
+    const details = list.map(formatGoalListEntry);
     return {
       ok: true,
       kind: 'goal_list',
