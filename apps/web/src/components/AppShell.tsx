@@ -112,6 +112,7 @@ export function AppShell({
   const [cmdOpen, setCmdOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState(false);
+  const [toolkitRestoreNonce, setToolkitRestoreNonce] = useState(0);
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(
     () => Object.keys(readUnreadSessionMap()).length,
@@ -144,7 +145,10 @@ export function AppShell({
       }
     };
     const onOpenShortcuts = () => setShortcutsOpen(true);
-    const onOpenToolkit = () => setToolkitOpen(true);
+    const onOpenToolkit = () => {
+      setToolkitOpen(true);
+      setToolkitRestoreNonce((n) => n + 1);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('mateone:open-shortcuts', onOpenShortcuts);
     window.addEventListener(OPEN_DEV_TOOLKIT_EVENT, onOpenToolkit);
@@ -421,6 +425,7 @@ export function AppShell({
         <Suspense fallback={null}>
           <DevToolkitModal
             open={toolkitOpen}
+            restoreNonce={toolkitRestoreNonce}
             onClose={() => setToolkitOpen(false)}
           />
         </Suspense>
