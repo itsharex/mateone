@@ -28,6 +28,10 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { UiContextMenu, UiProcessLoader, type UiContextMenuItem } from '../../components/ui';
+import {
+  computeMarkdownTableColumnLayout,
+  extractTableGridFromChildren,
+} from '../../components/markdownTableLayout';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { isTauriDesktop } from '../../lib/connection';
 import { revealPathInFileManager } from '../../lib/localRuntime';
@@ -1878,19 +1882,41 @@ export function GitCodeReaderPanel({
                         {children}
                       </code>
                     ),
-                  table: ({ children }) => (
-                    <div className="my-3 overflow-x-auto">
-                      <table
-                        className="w-full border-collapse text-xs"
-                        style={{ borderColor: 'var(--mo-border-default)' }}
-                      >
-                        {children}
-                      </table>
-                    </div>
-                  ),
+                  table: ({ children }) => {
+                    const grid = extractTableGridFromChildren(children);
+                    const layout = computeMarkdownTableColumnLayout(grid, 760);
+                    return (
+                      <div className="my-3 overflow-x-auto">
+                        <table
+                          className="mo-md-table w-full border-collapse text-xs"
+                          style={{
+                            borderColor: 'var(--mo-border-default)',
+                            ...(layout.columnCount > 0
+                              ? {
+                                  tableLayout: 'fixed' as const,
+                                  minWidth:
+                                    layout.minTableWidthPx > 0
+                                      ? `${layout.minTableWidthPx}px`
+                                      : undefined,
+                                }
+                              : {}),
+                          }}
+                        >
+                          {layout.columnCount > 0 && (
+                            <colgroup>
+                              {layout.widthsPct.map((pct, idx) => (
+                                <col key={idx} style={{ width: `${pct.toFixed(3)}%` }} />
+                              ))}
+                            </colgroup>
+                          )}
+                          {children}
+                        </table>
+                      </div>
+                    );
+                  },
                   th: ({ children }) => (
                     <th
-                      className="border px-2.5 py-1.5 text-left font-semibold"
+                      className="border px-2.5 py-1.5 text-left align-top font-semibold break-words [overflow-wrap:anywhere]"
                       style={{
                         borderColor: 'var(--mo-border-default)',
                         backgroundColor: 'var(--mo-bg-surface)',
@@ -1900,7 +1926,10 @@ export function GitCodeReaderPanel({
                     </th>
                   ),
                   td: ({ children }) => (
-                    <td className="border px-2.5 py-1.5" style={{ borderColor: 'var(--mo-border-default)' }}>
+                    <td
+                      className="border px-2.5 py-1.5 align-top break-words [overflow-wrap:anywhere]"
+                      style={{ borderColor: 'var(--mo-border-default)' }}
+                    >
                       {children}
                     </td>
                   ),

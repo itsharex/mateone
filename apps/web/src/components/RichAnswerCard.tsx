@@ -4,6 +4,7 @@ import {
   createContext,
   isValidElement,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -13,6 +14,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly';
@@ -48,7 +50,12 @@ import {
   Network,
   Sparkles,
   Table2,
+  X,
 } from 'lucide-react';
+import {
+  computeMarkdownTableColumnLayout,
+  extractTableGridFromChildren,
+} from './markdownTableLayout';
 import { useI18n } from '../i18n';
 import { parseLocalFileReference } from '../lib/localPathLinks';
 import { getDiffLineTone } from '../features/workspace/diffTheme';
@@ -469,7 +476,62 @@ function BarChartBlock({ title, data }: { title?: string; data: Array<{ label: s
 function MarkdownTableCard({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const tableRef = useRef<HTMLTableElement | null>(null);
-  const [tsv, setTsv] = useState('');
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(720);
+  const [scrollFade, setScrollFade] = useState({ left: false, right: false });
+
+  const grid = useMemo(() => extractTableGridFromChildren(children), [children]);
+  const layout = useMemo(
+    () => computeMarkdownTableColumnLayout(grid, containerWidth),
+    [grid, containerWidth],
+  );
+  const lightboxLayout = useMemo(
+    () => computeMarkdownTableColumnLayout(grid, 1120),
+    [grid],
+  );
+
+  const syncScrollFade = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setScrollFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.floor(el.clientWidth);
+      if (next > 120) {
+        setContainerWidth((prev) => (Math.abs(prev - next) >= 4 ? next : prev));
+      }
+      syncScrollFade();
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [syncScrollFade]);
+
+  useEffect(() => {
+    syncScrollFade();
+  }, [layout, syncScrollFade]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLightboxOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen]);
 
   const handleCopyTsv = () => {
     const tbl = tableRef.current;
@@ -479,10 +541,47 @@ function MarkdownTableCard({ children }: { children: ReactNode }) {
         .map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())
         .join('\t'),
     );
-    const out = rows.join('\n');
-    setTsv(out);
-    void copyTextToClipboard(out);
+    void copyTextToClipboard(rows.join('\n'));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
+
+  const tableStyle =
+    layout.columnCount > 0
+      ? {
+          tableLayout: 'fixed' as const,
+          minWidth: layout.minTableWidthPx > 0 ? `${layout.minTableWidthPx}px` : undefined,
+        }
+      : undefined;
+
+  const colgroup =
+    layout.columnCount > 0 ? (
+      <colgroup>
+        {layout.widthsPct.map((pct, idx) => (
+          <col key={idx} style={{ width: `${pct.toFixed(3)}%` }} />
+        ))}
+      </colgroup>
+    ) : null;
+
+  const lightboxTableStyle =
+    lightboxLayout.columnCount > 0
+      ? {
+          tableLayout: 'fixed' as const,
+          minWidth:
+            lightboxLayout.minTableWidthPx > 0
+              ? `${lightboxLayout.minTableWidthPx}px`
+              : undefined,
+        }
+      : undefined;
+
+  const lightboxColgroup =
+    lightboxLayout.columnCount > 0 ? (
+      <colgroup>
+        {lightboxLayout.widthsPct.map((pct, idx) => (
+          <col key={idx} style={{ width: `${pct.toFixed(3)}%` }} />
+        ))}
+      </colgroup>
+    ) : null;
 
   return (
     <div
@@ -500,21 +599,140 @@ function MarkdownTableCard({ children }: { children: ReactNode }) {
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Table2 className="h-3 w-3" />
           <span>{t('richCard.tableTitle')}</span>
+          {grid.rows.length > 0 && layout.columnCount > 0 && (
+            <span className="font-mono text-[10px] opacity-65 tabular-nums">
+              {grid.rows.length}×{layout.columnCount}
+            </span>
+          )}
         </span>
-        <button
-          type="button"
-          onClick={handleCopyTsv}
-          className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
-        >
-          <Copy className="h-3 w-3" />
-          <span>{tsv ? t('richCard.copiedTsv') : 'TSV'}</span>
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
+            title={t('richCard.fullscreen')}
+            aria-label={t('richCard.fullscreen')}
+          >
+            <Maximize2 className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyTsv}
+            className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
+          >
+            {copied ? (
+              <Check className="h-3 w-3" style={{ color: 'var(--mo-fg-primary)' }} />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+            <span>{copied ? t('richCard.copiedTsv') : 'TSV'}</span>
+          </button>
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table ref={tableRef} className="w-full border-collapse text-left text-[0.9em]">
-          {children}
-        </table>
+      <div className="relative">
+        <div ref={scrollRef} onScroll={syncScrollFade} className="overflow-x-auto">
+          <table
+            ref={tableRef}
+            data-testid="markdown-table"
+            className="mo-md-table w-full border-collapse text-left text-[0.9em]"
+            style={tableStyle}
+          >
+            {colgroup}
+            {children}
+          </table>
+        </div>
+        {scrollFade.left && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5"
+            style={{
+              background: 'linear-gradient(to right, var(--mo-bg-canvas), transparent)',
+            }}
+          />
+        )}
+        {scrollFade.right && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6"
+            style={{
+              background: 'linear-gradient(to left, var(--mo-bg-canvas), transparent)',
+            }}
+          />
+        )}
       </div>
+
+      {lightboxOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-6 backdrop-blur-[2px]"
+            onClick={() => setLightboxOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('richCard.tableTitle')}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[86vh] w-[min(1180px,92vw)] flex-col overflow-hidden rounded-2xl border shadow-2xl"
+              style={{
+                backgroundColor: 'var(--mo-bg-canvas)',
+                borderColor: 'var(--mo-border-default)',
+                color: 'var(--mo-fg-primary)',
+              }}
+            >
+              <div
+                className="flex shrink-0 items-center justify-between border-b px-4 py-2.5 text-xs"
+                style={{
+                  borderColor: 'var(--mo-border-default)',
+                  backgroundColor: 'var(--mo-bg-surface)',
+                  color: 'var(--mo-fg-muted)',
+                }}
+              >
+                <span className="inline-flex items-center gap-2 font-medium">
+                  <Table2 className="h-3.5 w-3.5" />
+                  <span style={{ color: 'var(--mo-fg-primary)' }}>{t('richCard.tableTitle')}</span>
+                  {grid.rows.length > 0 && layout.columnCount > 0 && (
+                    <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                      {grid.rows.length}×{layout.columnCount}
+                    </span>
+                  )}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyTsv}
+                    className="mo-hover inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px]"
+                  >
+                    {copied ? (
+                      <Check className="h-3 w-3" style={{ color: 'var(--mo-fg-primary)' }} />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copied ? t('richCard.copiedTsv') : 'TSV'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(false)}
+                    className="mo-hover inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md"
+                    aria-label="Close"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto p-4">
+                <table
+                  className="mo-md-table w-full border-collapse text-left text-[0.92em]"
+                  style={lightboxTableStyle}
+                >
+                  {lightboxColgroup}
+                  {children}
+                </table>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -790,7 +1008,10 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
           },
           tr({ children }) {
             return (
-              <tr className="border-b last:border-b-0" style={{ borderColor: 'var(--mo-border-default)' }}>
+              <tr
+                className="mo-md-table-row border-b last:border-b-0"
+                style={{ borderColor: 'var(--mo-border-default)' }}
+              >
                 {children}
               </tr>
             );
@@ -798,7 +1019,7 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
           th({ children }) {
             return (
               <th
-                className="border-b px-3 py-2 font-semibold"
+                className="border-b px-3 py-2 align-bottom font-semibold break-words [overflow-wrap:anywhere]"
                 style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
               >
                 {children}
@@ -806,7 +1027,11 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
             );
           },
           td({ children }) {
-            return <td className="px-3 py-2 align-top">{children}</td>;
+            return (
+              <td className="px-3 py-2.5 align-top leading-relaxed break-words [overflow-wrap:anywhere]">
+                {children}
+              </td>
+            );
           },
         }}
       >

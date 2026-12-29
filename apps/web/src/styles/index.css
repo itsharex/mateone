@@ -360,6 +360,31 @@ body,
   padding: 0.5em 0;
 }
 
+.mo-md-table tbody tr:hover {
+  background-color: var(--mo-bg-surface);
+}
+
+.mo-md-table th,
+.mo-md-table td {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mo-md-table td > p:first-child,
+.mo-md-table th > p:first-child {
+  margin-top: 0;
+}
+
+.mo-md-table td > p:last-child,
+.mo-md-table th > p:last-child {
+  margin-bottom: 0;
+}
+
+.mo-md-table code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 /* Highlight.js theme-aware tokens (GitHub Light & GitHub Dark) */
 .hljs {
   color: var(--mo-fg-primary);
