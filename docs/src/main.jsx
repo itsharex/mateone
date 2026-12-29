@@ -408,13 +408,21 @@ export function App({ start, guide, sizes }) {
   const product = page.id === 'product';
   const isHome = page.id === 'home';
   const topNav = topNavLabels[lang] || topNavLabels.en;
+  const archiveGroups = [26, 25];
+  const isArchivedPage = (p) => archiveGroups.includes(p.group) || p.id === 'blender-mcp';
+  const primaryGroups = sectionOrder.filter((g) => !archiveGroups.includes(g));
+  const archiveItems = pages.filter(isArchivedPage);
   const nav = (
     <nav aria-label={t[0]}>
-      {sectionOrder.map((group) => {
-        const items = pages.filter((p) => p.group === group && p.id !== 'home');
+      {primaryGroups.map((group) => {
+        const items = pages.filter((p) => p.group === group && p.id !== 'home' && !isArchivedPage(p));
         if (!items.length) return null;
         return (
-          <details key={group} className="nav-group" open={group === page.group || isHome && group === 2}>
+          <details
+            key={group}
+            className="nav-group"
+            open={(group === page.group && !isArchivedPage(page)) || (isHome && group === 2)}
+          >
             <summary>
               <strong>{t[group]}</strong>
               <span className="nav-count">{items.length}</span>
@@ -431,6 +439,34 @@ export function App({ start, guide, sizes }) {
           </details>
         );
       })}
+      {archiveItems.length > 0 && (
+        <details className="nav-group nav-archive" open={isArchivedPage(page)}>
+          <summary>
+            <strong>{t[28]}</strong>
+            <span className="nav-count">{archiveItems.length}</span>
+            <ChevronDown />
+          </summary>
+          <div className="nav-items">
+            {archiveGroups.map((group) => {
+              const items = pages.filter(
+                (p) => p.group === group || (group === 26 && p.id === 'blender-mcp'),
+              );
+              if (!items.length) return null;
+              return (
+                <div key={group} className="nav-subgroup">
+                  <div className="nav-sublabel">{t[group]}</div>
+                  {items.map((p) => (
+                    <a key={p.id} href={link(p)} aria-current={p === page ? 'page' : undefined} onClick={close}>
+                      <p.Icon />
+                      {p.menu}
+                    </a>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
     </nav>
   );
   const sections = page.sections.map(({ heading }, i) => (
@@ -487,31 +523,33 @@ export function App({ start, guide, sizes }) {
           </a>
           <nav className="top-nav" aria-label={topNav.aria}>
             {isHome
-              ? topNav.homeLinks.map(([target, label]) => (
-                  <a key={target} href={target.startsWith('#') ? target : guideURL(lang, target)}>
+              ? topNav.homeLinks.map(([target, label]) =>
+                  target.startsWith('#') ? (
+                    <a
+                      key={target}
+                      href={target}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        document.getElementById(target.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                    >
+                      {label}
+                    </a>
+                  ) : (
+                    <a key={target} href={guideURL(lang, target)}>
+                      {label}
+                    </a>
+                  ),
+                )
+              : topNav.groupTabs.map(([group, label, targetId]) => (
+                  <a
+                    key={group}
+                    href={guideURL(lang, targetId)}
+                    aria-current={page.group === group ? 'true' : undefined}
+                  >
                     {label}
                   </a>
-                ))
-              : (
-                  <>
-                    {topNav.groupTabs.map(([group, label, targetId]) => (
-                      <a
-                        key={group}
-                        href={guideURL(lang, targetId)}
-                        aria-current={page.id !== 'changelog' && page.group === group ? 'true' : undefined}
-                      >
-                        {label}
-                      </a>
-                    ))}
-                    <a
-                      key="changelog"
-                      href={guideURL(lang, 'changelog')}
-                      aria-current={page.id === 'changelog' ? 'page' : undefined}
-                    >
-                      {topNav.changelogLabel}
-                    </a>
-                  </>
-                )}
+                ))}
           </nav>
           <div
             className="controls"

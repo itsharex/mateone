@@ -28,7 +28,7 @@ Constraints:
 
 - **Automatic local snapshots**: Managed projects save a snapshot after each turn, letting you click Revert Turn or single-file Revert immediately if a slice drifts.
 - **Multi-file refactors**: Open an isolated Git worktree first and merge back only after every check is green.
-- **What to watch in `/diff`**: See [Code review](../workspace/review.md) — watch for accidental default-value, branch, or error-handling edits disguised as code moves.
+- **What to watch in `/diff`**: See [Code review](../workspace/diff-review.md) — watch for accidental default-value, branch, or error-handling edits disguised as code moves.
 
 ## Delete Compatibility Shims Only After Parity Holds
 

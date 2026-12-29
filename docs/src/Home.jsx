@@ -321,6 +321,9 @@ export function Home({ page, lang, Markdown: Renderer, imageSizes }) {
               opener.current = e.currentTarget;
               setDemoTab('team');
               screen(true);
+              requestAnimationFrame(() =>
+                document.getElementById('live-demo')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+              );
             }}
           >
             <Play fill="currentColor" /> {c.ctaDemo}
@@ -636,7 +639,7 @@ export function Home({ page, lang, Markdown: Renderer, imageSizes }) {
           </table>
         </div>
         <p className="compare-more">
-          <a href={guideURL(lang, 'compare')}>
+          <a href={guideURL(lang, c.compare.moreLink[1])}>
             {c.compare.moreLink[0]} <ArrowRight />
           </a>
         </p>

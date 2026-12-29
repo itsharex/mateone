@@ -4,7 +4,7 @@ Hacer clic a ciegas en coordenadas casi siempre falla. Sigue el ciclo **Observar
 
 ## Elegir objetivo y permisos del sistema
 
-Ve a `/settings` → **Automatización** (ver [Configuración de conexión](../start/settings.md)):
+Ve a `/settings` → **Automatización** (ver [Configuración de conexión](../support/config-schema.md)):
 
 - **Mi navegador (extensión Chrome/Edge)**: Reutiliza tus sesiones iniciadas mediante la extensión MV3 incluida (código de 6 dígitos, ZIP o abrir carpeta).
 - **Navegador aislado (Chrome CDP integrado)**: Ventana independiente sin tocar tus pestañas diarias. Si está en barra lateral o sin extensión conectada, cae automáticamente a Chrome aislado y normaliza dominios sin esquema (`baidu.com` → `https://baidu.com`).

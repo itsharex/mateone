@@ -116,12 +116,17 @@ const server = await createServer({
 try {
   const { Markdown, imageSizes } = await server.ssrLoadModule('/src/markdown.jsx');
   const { App } = await server.ssrLoadModule('/src/main.jsx');
-  const { languages, labels, loadGuide } = await server.ssrLoadModule('/src/catalog.js');
+  const { languages, labels, loadGuide, ROUTE_REDIRECTS } = await server.ssrLoadModule('/src/catalog.js');
   const path = (lang, id) => {
     const file = './' + lang + '-' + id + '.html';
     return site ? new URL(file, site).href : file;
   };
   for (const lang of Object.keys(languages)) {
+    for (const [oldId, targetId] of Object.entries(ROUTE_REDIRECTS)) {
+      const targetHref = './' + lang + '-' + targetId + '.html';
+      const redirectHtml = `<!doctype html><html lang="${lang}" data-redirect="true"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${targetHref}"><link rel="canonical" href="${path(lang, targetId)}"><title>Redirecting…</title><script>location.replace(${JSON.stringify(targetHref)}+location.hash)</script></head><body><a href="${targetHref}">Continue</a></body></html>`;
+      await writeFile(`dist/${lang}-${oldId}.html`, redirectHtml);
+    }
     const pages = await loadGuide(lang);
     const landingPage = pages.find((p) => p.id === 'home');
     landingPage.script = scripts[lang];

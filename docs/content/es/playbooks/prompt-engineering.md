@@ -4,7 +4,7 @@ Pedir "arregla el fallo de inicio de sesión" suele provocar cambios innecesario
 
 ## Por qué fallan los prompts vagos
 
-Compara los cuatro errores más habituales junto con `/files` y `/diff`, descritos en [Consejos de chat](../workspace/chat.md).
+Compara los cuatro errores más habituales junto con `/files` y `/diff`, descritos en [Consejos de chat](../workspace/cli-management.md).
 
 | Prompt vago | Por qué falla | Prompt preciso |
 | --- | --- | --- |

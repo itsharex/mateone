@@ -12,7 +12,7 @@ MateOne은 두 가지 3D 작업 방식을 지원합니다. 처음부터 건축�
 
 ## Blender와 uvx 설치 및 확인
 
-터미널에서 아래 명령으로 Blender를 설치하고 `blender`와 `uvx` 동작을 확인하세요. 로컬 CLI 기본 설정은 [로컬 도구](../models/local.md)를 참고하세요.
+터미널에서 아래 명령으로 Blender를 설치하고 `blender`와 `uvx` 동작을 확인하세요. 로컬 CLI 기본 설정은 [로컬 도구](../models/supported-clis.md)를 참고하세요.
 
 ```bash
 brew install --cask blender

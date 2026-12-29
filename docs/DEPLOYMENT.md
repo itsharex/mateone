@@ -9,7 +9,7 @@
 | 读取本机仓库、调用已安装的 CLI | `make start` | [个人工作台](http://127.0.0.1:5173/chat?mode=local) |
 | 在容器内试用，已有可拉取的镜像 | `docker-compose.prebuilt.yml` | [容器工作台](http://127.0.0.1:3000) |
 | 从源码构建团队环境 | `docker-compose.yml` | [团队工作台](http://127.0.0.1:3000) |
-| 团队统一管理账号，成员在本机执行任务 | `docker-compose.backend.yml` 和桌面端 | [配置混合模式](content/zh-CN/start/settings.md) |
+| 团队统一管理账号，成员在本机执行任务 | `docker-compose.backend.yml` 和桌面端 | [配置混合模式](content/zh-CN/support/config-schema.md) |
 
 本机引擎和前两种 Compose 配置都使用宿主机的 `8081–8084`。同一台机器上切换方案前，先停止原来的进程或容器。容器默认看不到宿主机仓库。
 
@@ -26,7 +26,7 @@ make start
 
 保持终端运行，打开上表中的个人工作台。首次启动会编译缺失的 Web 资源。如果修改过前端，运行 `npm --prefix apps/web run build` 更新已有产物，或改用 `make dev-local` 热更新。
 
-安装预编译包的条件见[安装指南](content/zh-CN/start/install.md)。安装后 `mateone start --open` 会打开浏览器。关闭标签页后，本机定时任务仍依赖运行中的 Rust 进程。
+安装预编译包的条件见[安装指南](content/zh-CN/start/quickstart.md)。安装后 `mateone start --open` 会打开浏览器。关闭标签页后，本机定时任务仍依赖运行中的 Rust 进程。
 
 另开终端检查模型桥接和文件服务，两个请求都应返回 HTTP 200。再发送一条不带附件的消息，验证模型连接。
 
@@ -108,8 +108,8 @@ make dev-local  # 免 JDK 纯本地热更新开发（Rust + React :5173）
 > 若手动分终端启动 `java/`，因为存在跨模块依赖，修改跨模块代码后需先运行 `mvn -DskipTests install` 再启动 `spring-boot:run`。
 
 ### 3. 桌面端打包与本地数据备份
-- 桌面端使用和排查说明见 [桌面应用指南](content/zh-CN/start/desktop.md)，打包步骤见 [桌面打包](content/zh-CN/engineering/packaging.md)。
-- 升级或迁移前请先按 [本地数据指南](content/zh-CN/engineering/storage.md) 备份 `~/.mateone/` 目录（内含 `local-workspace.json`、`memory.db` 与 `schedules.json`）。
+- 桌面端使用和排查说明见 [桌面应用指南](content/zh-CN/start/quickstart.md)，打包步骤见 [桌面打包](content/zh-CN/support/architecture-dev.md)。
+- 升级或迁移前请先按 [本地数据指南](content/zh-CN/security/data-privacy.md) 备份 `~/.mateone/` 目录（内含 `local-workspace.json`、`memory.db` 与 `schedules.json`）。
 
 ### 4. 提交前常用验收与运维端点
 

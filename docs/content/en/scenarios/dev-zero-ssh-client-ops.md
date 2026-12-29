@@ -31,5 +31,5 @@ Giving an agent server access works only with strict boundaries:
 ## Quick Checklist
 
 - Group staging and production hosts for safe read-only batch checks.
-- Missing local Docker or `kubectl` runtimes degrade cleanly without errors; see [API & DevToolkit](../workspace/dev-workbench.md).
+- Missing local Docker or `kubectl` runtimes degrade cleanly without errors; see [API & DevToolkit](../workspace/workbench-tools.md).
 - Watch Host Metrics for a minute after any restart to verify error rates and load settle.

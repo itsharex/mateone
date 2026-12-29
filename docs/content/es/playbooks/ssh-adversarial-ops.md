@@ -25,7 +25,7 @@ Entrega una tabla con hechos, posibles causas y próximos pasos (propón los cam
 
 - Los comandos peligrosos o cambios de servicio se detienen automáticamente en una **tarjeta de Revisión Adversarial**.
 - Revisa el comando, riesgos resaltados, impacto y Diff antes de aprobar; ajusta scripts desde el editor SFTP (manejo automático LF/CRLF).
-- En despliegues críticos deja constancia en [Aprobaciones de flujo](../workspace/workflow.md).
+- En despliegues críticos deja constancia en [Aprobaciones de flujo](../workspace/automation-and-goals.md).
 
 ## Registro de auditoría y reproducción de sesiones
 

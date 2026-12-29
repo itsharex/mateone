@@ -12,7 +12,7 @@ Enlaces rotos en la documentación, dependencias viejas, pruebas intermitentes y
 ## Tarjetas sin Cron frente a `/scheduler` visual
 
 - **Un solo proyecto**: Elige un preajuste (`Diario 08:30`, `Laborables 09:00`, `Cada hora`) en la ficha del proyecto.
-- **Varios proyectos**: Abre `/scheduler` (ver [Tareas programadas](../workspace/agents.md)) con el constructor visual Cron y modo script; el historial se conserva aunque borres la tarea.
+- **Varios proyectos**: Abre `/scheduler` (ver [Tareas programadas](../workspace/automation-and-goals.md)) con el constructor visual Cron y modo script; el historial se conserva aunque borres la tarea.
 
 ## Plantilla para un resumen matutino accionable
 
@@ -32,4 +32,4 @@ Entrega un resumen de máximo 20 líneas:
 ## Conectar alertas a IM y aprobación humana
 
 - En equipos, envía las alertas a canales IM para revisarlas en el flujo diario.
-- Lanza las correcciones de forma explícita y pasa cualquier publicación por `/workflows` ([Aprobaciones de flujo](../workspace/workflow.md)).
+- Lanza las correcciones de forma explícita y pasa cualquier publicación por `/workflows` ([Aprobaciones de flujo](../workspace/automation-and-goals.md)).

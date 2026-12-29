@@ -12,7 +12,7 @@
 
 ## `/teams`에서 겹치지 않는 파일 소유권 정하기
 
-`/teams`([팀 분담](../workspace/orca.md))를 열고 편집 역할마다 격리 Worktree를 지정한 뒤 인수인계 계약을 명시합니다.
+`/teams`([팀 분담](../workspace/automation-and-goals.md))를 열고 편집 역할마다 격리 Worktree를 지정한 뒤 인수인계 계약을 명시합니다.
 
 ```text
 목표: 프로젝트 로그 API에 최대 줄 수 제한(maxLines, 기본 500)을 추가한다.
@@ -32,4 +32,4 @@
 
 ## 릴리스 전 사람 승인 게이트 추가
 
-`/workflows`([워크플로우 승인](../workspace/workflow.md))에서 병렬 점검 노드를 `APPROVAL` 노드로 합류시킵니다. 구현 Diff, 미해결 P0/P1 없음, 테스트 통과가 모두 확인될 때만 승인하세요.
+`/workflows`([워크플로우 승인](../workspace/automation-and-goals.md))에서 병렬 점검 노드를 `APPROVAL` 노드로 합류시킵니다. 구현 Diff, 미해결 P0/P1 없음, 테스트 통과가 모두 확인될 때만 승인하세요.

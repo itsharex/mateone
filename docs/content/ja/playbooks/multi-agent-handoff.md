@@ -12,7 +12,7 @@
 
 ## `/teams` で重複しないファイル担当を決める
 
-`/teams`（[チーム分担](../workspace/orca.md)）を開き、編集担当に隔離 Worktree を割り当てて引き継ぎ規約を明記します。
+`/teams`（[チーム分担](../workspace/automation-and-goals.md)）を開き、編集担当に隔離 Worktree を割り当てて引き継ぎ規約を明記します。
 
 ```text
 目的：プロジェクトログ取得 API に最大行数トリム（既定 500 行）を追加する。
@@ -32,4 +32,4 @@
 
 ## リリース前に人の承認ゲートを挟む
 
-`/workflows`（[承認フロー](../workspace/workflow.md)）で並列チェックを `APPROVAL` ノードへ合流させ、実装差分・P0/P1 解消・テスト合格が揃ってから承認します。
+`/workflows`（[承認フロー](../workspace/automation-and-goals.md)）で並列チェックを `APPROVAL` ノードへ合流させ、実装差分・P0/P1 解消・テスト合格が揃ってから承認します。

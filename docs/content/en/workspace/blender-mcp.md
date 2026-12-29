@@ -12,7 +12,7 @@ MateOne supports two complementary 3D workflows: **headless Blender CLI scripts*
 
 ## Install and Verify Blender & uvx
 
-Run these commands in a terminal to install Blender and verify both `blender` and `uvx`. For local CLI setup basics, see [Local tools](../models/local.md).
+Run these commands in a terminal to install Blender and verify both `blender` and `uvx`. For local CLI setup basics, see [Local tools](../models/supported-clis.md).
 
 ```bash
 brew install --cask blender

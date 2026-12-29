@@ -17,7 +17,7 @@ One in ten checkout clicks on staging returns `500`. Waiting for an engineer to 
 ## Search Across Containers and DB Audits by TraceID
 
 - Switch to **Unified Logs** and pick Docker, K8s, database security audit logs, or safe local `.log`/`.jsonl` files.
-- Enter the failing `TraceID` or exception keyword; JSON log lines parse automatically while sensitive OS paths stay blocked. See [API & DevToolkit](../workspace/dev-workbench.md).
+- Enter the failing `TraceID` or exception keyword; JSON log lines parse automatically while sensitive OS paths stay blocked. See [API & DevToolkit](../workspace/workbench-tools.md).
 
 ## Hand Filtered Errors Straight to AI Root-Cause Attribution
 

@@ -23,7 +23,7 @@
 ## 需要视觉冲击力时：Blender 3D 与空间评论锚点
 
 - 涉及建筑、展厅或产品结构展示时，按 [Blender 3D 教程](../workspace/blender-mcp.md) 调用无头脚本或 `uvx blender-mcp` 导出 `.glb` 模型，直接在右侧检查器拖拽旋转、切换线框。
-- 将成品发布至 **Artifacts** 后还可以打上 3D 空间评论锚点，记录每个机位与材质的修改意见，详见[产物与设备](../workspace/artifacts-and-devices.md)。
+- 将成品发布至 **Artifacts** 后还可以打上 3D 空间评论锚点，记录每个机位与材质的修改意见，详见[产物与设备](../workspace/automation-and-goals.md)。
 
 ## 交付前核对清单
 

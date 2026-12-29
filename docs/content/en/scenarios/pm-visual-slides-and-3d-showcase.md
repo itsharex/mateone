@@ -23,7 +23,7 @@ You need a 6-slide business PPTX deck, a dense comparison table mixing short lab
 ## Add Interactive 3D Showcases When Slides Aren't Enough
 
 - Follow the [Blender 3D guide](../workspace/blender-mcp.md) to export `.glb` assets via headless CLI or `uvx blender-mcp` and orbit them right inside the inspector.
-- Publish scenes to **Artifacts** to pin spatial 3D review comments on exact angles and materials; see [Artifacts & Devices](../workspace/artifacts-and-devices.md).
+- Publish scenes to **Artifacts** to pin spatial 3D review comments on exact angles and materials; see [Artifacts & Devices](../workspace/automation-and-goals.md).
 
 ## Pre-Delivery Checklist
 

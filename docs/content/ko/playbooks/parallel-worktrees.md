@@ -12,7 +12,7 @@
 
 ## `/teams`에서 격리 Worktree 경주 시작하기
 
-`/teams`(자세한 내용은 [팀 분담](../workspace/orca.md))를 열고 각 멤버에게 **격리 Worktree**를 지정한 뒤 같은 기준을 보냅니다.
+`/teams`(자세한 내용은 [팀 분담](../workspace/automation-and-goals.md))를 열고 각 멤버에게 **격리 Worktree**를 지정한 뒤 같은 기준을 보냅니다.
 
 ```text
 동일한 결함을 격리 Worktree에서 각자 해결하세요:
@@ -34,7 +34,7 @@ git status --short
 git diff --stat
 ```
 
-Diff 크기, 동일 테스트 결과, 불필요한 미추적 파일·의존성 추가 여부를 비교합니다. 스테이징 점검은 [코드 검토](../workspace/review.md)를 참고하세요.
+Diff 크기, 동일 테스트 결과, 불필요한 미추적 파일·의존성 추가 여부를 비교합니다. 스테이징 점검은 [코드 검토](../workspace/diff-review.md)를 참고하세요.
 
 ## 승자 병합 및 패자 정리
 

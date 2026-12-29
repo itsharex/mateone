@@ -14,7 +14,7 @@
 
 ## 在 `/teams` 启动隔离 Worktree 竞速
 
-打开 `/teams`（详见[团队分工](../workspace/orca.md)），为每位成员勾选独立的 **隔离 Worktree**，把同一组验收测试发给双方：
+打开 `/teams`（详见[团队分工](../workspace/automation-and-goals.md)），为每位成员勾选独立的 **隔离 Worktree**，把同一组验收测试发给双方：
 
 ```text
 同一缺陷，两套隔离方案各自独立完成，互不修改对方目录：
@@ -36,7 +36,7 @@ git status --short
 git diff --stat
 ```
 
-重点对比三项指标：改动行数是否更小、是否通过同一套测试、有没有意外引入未跟踪文件或额外依赖；审查技巧见[代码审查](../workspace/review.md)。
+重点对比三项指标：改动行数是否更小、是否通过同一套测试、有没有意外引入未跟踪文件或额外依赖；审查技巧见[代码审查](../workspace/diff-review.md)。
 
 ## 合入赢家，清理败者
 

@@ -4,7 +4,7 @@ Blindly clicking coordinates on websites or desktop apps fails quickly. Follow a
 
 ## Choose the Right Target and OS Permissions
 
-Open `/settings` → **Automation** (connection overview in [Connection settings](../start/settings.md)):
+Open `/settings` → **Automation** (connection overview in [Connection settings](../support/config-schema.md)):
 
 - **My Browser (Chrome/Edge extension)**: Reuses your existing logins via the bundled MV3 extension (6-digit pairing code, ZIP download, or open folder).
 - **Isolated Browser (built-in Chrome CDP)**: Clean dedicated window separate from daily tabs. When set to Sidebar or when the extension is disconnected, automation automatically falls back to isolated Chrome and normalizes bare hostnames (e.g. `baidu.com` → `https://baidu.com`).

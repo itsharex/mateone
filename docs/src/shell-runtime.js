@@ -11,7 +11,7 @@ export const languages = {
 };
 
 const fallbackUI =
-  'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering|Playbooks';
+  'Docs|Search docs|Getting Started|Workflows|Reference & Troubleshooting|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Supported CLIs|Source repository|Team & Self-Hosting|Playbooks|Role Scenarios|Security & DLP|Scenarios & Playbooks';
 
 export const themes = ['dark', 'light', 'system'];
 
@@ -48,26 +48,67 @@ const ICONS = {
 
 const THEME_ICONS = [ICONS.moon, ICONS.sun, ICONS.monitor];
 
+const ROUTE_REDIRECTS = {
+  compare: 'product',
+  intro: 'quickstart',
+  install: 'quickstart',
+  desktop: 'quickstart',
+  settings: 'config-schema',
+  models: 'quickstart',
+  provider: 'cli-setup-guides',
+  local: 'supported-clis',
+  manage: 'cli-management',
+  accounts: 'cli-management',
+  chat: 'cli-management',
+  review: 'diff-review',
+  'git-studio': 'diff-review',
+  orca: 'automation-and-goals',
+  workflow: 'automation-and-goals',
+  agents: 'automation-and-goals',
+  'artifacts-and-devices': 'automation-and-goals',
+  database: 'workbench-tools',
+  'dev-workbench': 'workbench-tools',
+  storage: 'data-privacy',
+  architecture: 'architecture-dev',
+  packaging: 'architecture-dev',
+  help: 'troubleshooting',
+};
+
 const VALID_IDS = new Set([
   'home',
   'product',
-  'intro',
-  'compare',
-  'install',
-  'desktop',
-  'settings',
-  'models',
-  'provider',
-  'local',
-  'manage',
-  'accounts',
-  'chat',
+  'quickstart',
+  'concepts',
+  'cli-management',
   'arena',
-  'review',
-  'orca',
-  'agents',
-  'workflow',
+  'diff-review',
+  'workbench-tools',
+  'automation-and-goals',
+  'dlp',
+  'data-privacy',
+  'supported-clis',
+  'cli-setup-guides',
+  'deployment-modes',
+  'self-hosting',
+  'config-schema',
+  'shortcuts',
+  'troubleshooting',
+  'architecture-dev',
+  'changelog',
   'blender-mcp',
+  'dev-all-in-one-workspace',
+  'dev-zero-ssh-client-ops',
+  'dev-zero-db-client-sql',
+  'dev-zero-api-client-toolkit',
+  'dev-ide-free-git-review',
+  'pm-canvas-prototype-no-design-tool',
+  'pm-from-prd-to-working-mvp',
+  'pm-visual-slides-and-3d-showcase',
+  'qa-script-and-api-regression',
+  'qa-ssh-logs-and-bug-triage',
+  'qa-har-diff-and-prd-acceptance',
+  'team-incident-warroom-closed-loop',
+  'solo-engineer-remote-workstation',
   'prompt-engineering',
   'plan-before-code',
   'context-and-memory',
@@ -81,11 +122,6 @@ const VALID_IDS = new Set([
   'ssh-adversarial-ops',
   'browser-computer-automation',
   'scheduled-engineering-audits',
-  'packaging',
-  'architecture',
-  'storage',
-  'help',
-  'changelog',
 ]);
 
 export function initShell({ onRedirect } = {}) {
@@ -98,7 +134,8 @@ export function initShell({ onRedirect } = {}) {
   if (location.hash.includes('/')) {
     const [rLang, rId, rSec] = location.hash.slice(1).split('/');
     if (Object.hasOwn(languages, rLang)) {
-      const targetId = VALID_IDS.has(rId) ? rId : 'home';
+      const resolved = ROUTE_REDIRECTS[rId] ?? rId;
+      const targetId = VALID_IDS.has(resolved) ? resolved : 'home';
       location.replace(guideURL(rLang, targetId, /^\d+$/.test(rSec) ? rSec : ''));
       if (onRedirect) onRedirect();
       return null;

@@ -12,7 +12,7 @@
 
 ## `/teams` で隔離 Worktree レースを始める
 
-`/teams`（詳細は[チーム分担](../workspace/orca.md)）を開き、各メンバーに **隔離 Worktree** を割り当てて同じ受入条件を渡します。
+`/teams`（詳細は[チーム分担](../workspace/automation-and-goals.md)）を開き、各メンバーに **隔離 Worktree** を割り当てて同じ受入条件を渡します。
 
 ```text
 同じ不具合を隔離 Worktree で独立に修正してください：
@@ -34,7 +34,7 @@ git status --short
 git diff --stat
 ```
 
-差分サイズ・同一テストの結果・不要な未追跡ファイルや追加依存の有無を比べます。ステージング確認は[コードレビュー](../workspace/review.md)を参照してください。
+差分サイズ・同一テストの結果・不要な未追跡ファイルや追加依存の有無を比べます。ステージング確認は[コードレビュー](../workspace/diff-review.md)を参照してください。
 
 ## 勝者を統合し、不要なツリーを削除する
 

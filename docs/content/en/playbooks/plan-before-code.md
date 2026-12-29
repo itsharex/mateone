@@ -43,4 +43,4 @@ Spec approved. Execute step 1 only (log component and its unit test).
 Do not touch files outside the agreed list. Run the tests, paste the output, and stop at /diff for review.
 ```
 
-For large features, split delivery into 2–4 independently revertible slices and inspect `/diff` after each one. See [Chat tips](../workspace/chat.md) and [Safe legacy refactoring](./legacy-refactoring.md) for rollback discipline.
+For large features, split delivery into 2–4 independently revertible slices and inspect `/diff` after each one. See [Chat tips](../workspace/cli-management.md) and [Safe legacy refactoring](./legacy-refactoring.md) for rollback discipline.

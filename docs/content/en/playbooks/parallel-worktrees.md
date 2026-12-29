@@ -12,7 +12,7 @@ When you only need to debate architecture without writing code yet, start with [
 
 ## Launch a Worktree Race in `/teams`
 
-Open `/teams` (see [Agent Teams](../workspace/orca.md)), enable **Isolated Worktree** per member, and send the exact same acceptance contract:
+Open `/teams` (see [Agent Teams](../workspace/automation-and-goals.md)), enable **Isolated Worktree** per member, and send the exact same acceptance contract:
 
 ```text
 Same bug, solved independently in isolated worktrees:
@@ -34,7 +34,7 @@ git status --short
 git diff --stat
 ```
 
-Compare three signals: smaller diff footprint, identical test results, and zero stray untracked files or new dependencies. See [Code review](../workspace/review.md) for staging checks.
+Compare three signals: smaller diff footprint, identical test results, and zero stray untracked files or new dependencies. See [Code review](../workspace/diff-review.md) for staging checks.
 
 ## Merge the Winner and Clean Up
 

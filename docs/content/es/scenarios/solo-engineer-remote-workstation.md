@@ -12,7 +12,7 @@ Lanzas un refactor multimódulo con toda la suite de pruebas veinte minutos ante
 
 1. Abre la esquina inferior izquierda o **Ajustes → Conexión remota** para activar el acceso remoto protegido por código de emparejamiento. Controla por separado escritorio remoto, terminal y claves SSH.
 2. El estado, versiones y topología de tus equipos se sincronizan en vivo por SSE con agrupación y Wake-on-LAN (WOL).
-3. Revisa [App de escritorio](../start/desktop.md) y [Artifacts y dispositivos](../workspace/artifacts-and-devices.md).
+3. Revisa [App de escritorio](../start/quickstart.md) y [Artifacts y dispositivos](../workspace/automation-and-goals.md).
 
 ## Define hitos verificables con `/goal`
 

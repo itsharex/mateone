@@ -12,7 +12,7 @@ Create three reusable companions once instead of repeating role prompts every se
 
 ## Define Non-Overlapping Ownership in `/teams`
 
-Open `/teams` (overview in [Agent Teams](../workspace/orca.md)), assign isolated worktrees for editing roles, and specify exact handoff contracts:
+Open `/teams` (overview in [Agent Teams](../workspace/automation-and-goals.md)), assign isolated worktrees for editing roles, and specify exact handoff contracts:
 
 ```text
 Goal: Add a maxLines truncation option (default 500) to the project log endpoint.
@@ -32,4 +32,4 @@ Handoff rule: Do not edit another role's files. Mark any unrun check explicitly 
 
 ## Gate Releases with Human Approval
 
-In `/workflows` (see [Workflow approvals](../workspace/workflow.md)), join parallel review and check nodes into a single `APPROVAL` node. Approve only when the implementation diff, zero open P0/P1 items, and passing tests are all visible.
+In `/workflows` (see [Workflow approvals](../workspace/automation-and-goals.md)), join parallel review and check nodes into a single `APPROVAL` node. Approve only when the implementation diff, zero open P0/P1 items, and passing tests are all visible.

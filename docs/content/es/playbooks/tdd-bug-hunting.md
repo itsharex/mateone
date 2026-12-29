@@ -39,6 +39,6 @@ Pega la salida real de las pruebas y detente en /diff para revisión.
 ## Paso 3: Verificación de regresión y resumen
 
 - Ejecuta toda la suite del módulo modificado para asegurar que no rompiste nada vecino.
-- Inspecciona `/diff` buscando aserciones debilitadas o valores por defecto sospechosos (ver [Revisión de código](../workspace/review.md) y [Revisión Adversarial](./adversarial-review.md)).
+- Inspecciona `/diff` buscando aserciones debilitadas o valores por defecto sospechosos (ver [Revisión de código](../workspace/diff-review.md) y [Revisión Adversarial](./adversarial-review.md)).
 - En código heredado frágil, fija primero el comportamiento según [Refactorización segura de código legado](./legacy-refactoring.md).
 - Cierra con 3 líneas: **causa raíz, por qué no se detectó antes y cómo evitar que se repita**.

@@ -17,7 +17,7 @@
 ## TraceID로 컨테이너와 DB 감사 로그 한 번에 찾기
 
 - **통합 로그** 탭에서 Docker, K8s, DB 보안 감사, 안전한 로컬 `.log`/`.jsonl` 소스를 선택합니다.
-- 응답 헤더의 `TraceID`나 예외 키워드를 넣으면 JSON 로그가 자동 파싱되며 민감 경로는 차단됩니다([API 및 툴킷](../workspace/dev-workbench.md)).
+- 응답 헤더의 `TraceID`나 예외 키워드를 넣으면 JSON 로그가 자동 파싱되며 민감 경로는 차단됩니다([API 및 툴킷](../workspace/workbench-tools.md)).
 
 ## AI 오류 귀속으로 바로 수정 가능한 버그 티켓 작성
 

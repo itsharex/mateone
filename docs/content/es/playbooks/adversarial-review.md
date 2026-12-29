@@ -12,7 +12,7 @@ git diff --stat
 git diff --cached --stat
 ```
 
-Deja que las herramientas detecten formato, variables sin usar y errores de compilación. Recuerda que `/review` envía de inmediato el diff **sin preparar**; revisa lo preparado en la pestaña correspondiente de `/diff` (ver [Revisión de código](../workspace/review.md)).
+Deja que las herramientas detecten formato, variables sin usar y errores de compilación. Recuerda que `/review` envía de inmediato el diff **sin preparar**; revisa lo preparado en la pestaña correspondiente de `/diff` (ver [Revisión de código](../workspace/diff-review.md)).
 
 ## Clasifica con P0 / P1 / P2
 

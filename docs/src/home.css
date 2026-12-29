@@ -190,7 +190,7 @@ main.home-layout {
 /* Shared Section Headings */
 .home-section {
   padding: 52px 0;
-  scroll-margin-top: calc(var(--bar) + 12px);
+  scroll-margin-top: calc(var(--bar) + 20px);
 }
 .section-head {
   max-width: 720px;

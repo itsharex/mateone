@@ -71,6 +71,6 @@ Notas completas: [docs/releases/en/0.1.0.md](https://github.com/mateaix/mateone/
 - **De `v0.3.0` a `v0.3.1`**: El identificador y los datos en `~/.mateone/` se mantienen compatibles; en macOS actualizar con el mismo certificado conserva permisos de accesibilidad/grabación (TCC) y `chrome-extension/` viene integrado.
 - **De `v0.2.x` a `v0.3.0`**: Sin cambios incompatibles de base de datos (Flyway permanece en V1–V7); macOS y Windows pueden actualizar en un clic desde **Ajustes → Actualizaciones de escritorio** con verificación Ed25519 (GitHub principal y espejo Gitee).
 - **De `v0.1.0` a `v0.2.x`**: Como `v0.1.0` no incluía actualizador integrado, instala la última versión directamente encima una sola vez. Tu identificador y los datos en `~/.mateone/` se conservan intactos.
-- **Instaladores y sumas de verificación**: Consulta la [guía de escritorio](../start/desktop.md) para requisitos, verificación y espejos.
-- **Código fuente y modo equipo**: Sigue la [guía de instalación](../start/install.md) para iniciar en local sin Java o con Docker Compose.
-- **Empaquetado y publicación**: Revisa [Empaquetado de escritorio](../engineering/packaging.md) para firmas, notarización y publicación dual.
+- **Instaladores y sumas de verificación**: Consulta la [guía de escritorio](../start/quickstart.md) para requisitos, verificación y espejos.
+- **Código fuente y modo equipo**: Sigue la [guía de instalación](../start/quickstart.md) para iniciar en local sin Java o con Docker Compose.
+- **Empaquetado y publicación**: Revisa [Empaquetado de escritorio](architecture-dev.md) para firmas, notarización y publicación dual.

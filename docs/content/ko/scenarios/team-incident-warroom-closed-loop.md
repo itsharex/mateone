@@ -6,17 +6,17 @@
 
 ## 16:40–16:44: QA가 통합 로그에서 느린 TraceID 확보
 
-알림 직후 QA가 **더 보기 → SSH 운영 → 통합 로그**에서 API 이름과 `TraceID`로 필터링합니다. 컨테이너 재시작은 배제하고 `order_settlement` 집계 쿼리에서 병목이 난 것을 찾습니다([API 및 툴킷](../workspace/dev-workbench.md)).
+알림 직후 QA가 **더 보기 → SSH 운영 → 통합 로그**에서 API 이름과 `TraceID`로 필터링합니다. 컨테이너 재시작은 배제하고 `order_settlement` 집계 쿼리에서 병목이 난 것을 찾습니다([API 및 툴킷](../workspace/workbench-tools.md)).
 
 ## 16:45–16:47: 백엔드가 읽기 전용 EXPLAIN으로 인덱스 누락 확인
 
-백엔드는 **더 보기 → 데이터베이스**([멀티 DB 워크벤치](../workspace/database.md))에서 읽기 전용 `db_explain`을 실행해 이번 주 추가된 조건이 복합 인덱스를 타지 않고 풀 스캔을 유발함을 확인합니다. 모든 쿼리는 SHA-256 감사 원장에 남습니다.
+백엔드는 **더 보기 → 데이터베이스**([멀티 DB 워크벤치](../workspace/workbench-tools.md))에서 읽기 전용 `db_explain`을 실행해 이번 주 추가된 조건이 복합 인덱스를 타지 않고 풀 스캔을 유발함을 확인합니다. 모든 쿼리는 SHA-256 감사 원장에 남습니다.
 
 ![MateOne 데이터베이스 워크벤치: SQL 실행, 점검, 보안 감사 원장 뷰.](../../../public/tutorials/v032/mateone-v032-database.png)
 
 ## 16:48–16:51: Blame 추적, 최소 수정, PR 생성
 
-- **더 보기 → 코드 및 Git**([코드 및 Git 가이드](../workspace/git-studio.md))에서 Blame으로 해당 조건이 들어간 커밋을 찾습니다.
+- **더 보기 → 코드 및 Git**([코드 및 Git 가이드](../workspace/diff-review.md))에서 Blame으로 해당 조건이 들어간 커밋을 찾습니다.
 - 인덱스 마이그레이션과 테스트를 추가하고 좌우 Diff를 확인한 뒤 같은 화면에서 커밋과 PR 생성을 마칩니다.
 
 ## 16:52–16:55: API 단언 재전송으로 복구 확인

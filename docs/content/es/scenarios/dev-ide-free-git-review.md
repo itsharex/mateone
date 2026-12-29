@@ -26,6 +26,6 @@ La app de escritorio registra 14 grupos de asociaciones para lenguajes, Markdown
 
 ## Consejos para repos grandes
 
-- Mantén el historial en `HEAD` y cambia a **Todas las ramas** solo cuando lo necesites ([Código y Git](../workspace/git-studio.md)).
-- Complementa la lectura con [Revisión de código](../workspace/review.md) para detectar fallos P0/P1.
+- Mantén el historial en `HEAD` y cambia a **Todas las ramas** solo cuando lo necesites ([Código y Git](../workspace/diff-review.md)).
+- Complementa la lectura con [Revisión de código](../workspace/diff-review.md) para detectar fallos P0/P1.
 - Tras operar desde terminal externa, basta con volver a enfocar la ventana para sincronizar.

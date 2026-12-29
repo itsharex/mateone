@@ -31,5 +31,5 @@ API ゲートウェイが断続的に `502 Bad Gateway` を返したとき、SSH
 ## 運用チェックリスト
 
 - 検証・本番ホストをグループ化し、一括運用で安全な読み取り点検を実行する。
-- Docker や `kubectl` が未導入でもエラー終了しません（[API & ツールキット](../workspace/dev-workbench.md)）。
+- Docker や `kubectl` が未導入でもエラー終了しません（[API & ツールキット](../workspace/workbench-tools.md)）。
 - 再起動後は「ホスト監視」で 1 分ほど負荷と接続数を確認する。

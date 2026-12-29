@@ -12,7 +12,7 @@ Acaba de cerrar la rama de release. Antes de aprobar la salida a producción deb
 
 1. Exporta desde el navegador el archivo `.har` de la versión anterior (Baseline) y el de la nueva (Candidate).
 2. Cárgalos en **Más → API y pruebas → Comparación HAR** para detectar cambios de estado y latencia.
-3. Filtra fallos o respuestas lentas y pulsa **Reenviar** para distinguir un fallo puntual de una regresión ([API y herramientas](../workspace/dev-workbench.md)).
+3. Filtra fallos o respuestas lentas y pulsa **Reenviar** para distinguir un fallo puntual de una regresión ([API y herramientas](../workspace/workbench-tools.md)).
 
 ## Desglosa el PRD en criterios verificables
 

@@ -29,5 +29,5 @@
 ## 빠른 점검 체크리스트
 
 - 스테이징과 운영 호스트를 그룹화해 안전한 일괄 읽기 점검을 실행하세요.
-- Docker나 `kubectl`이 없어도 탭은 오류 없이 축퇴됩니다([API 및 툴킷](../workspace/dev-workbench.md)).
+- Docker나 `kubectl`이 없어도 탭은 오류 없이 축퇴됩니다([API 및 툴킷](../workspace/workbench-tools.md)).
 - 서비스 재시작 후에는 호스트 모니터링에서 1분간 부하와 연결 수를 확인하세요.

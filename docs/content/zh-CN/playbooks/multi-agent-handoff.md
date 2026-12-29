@@ -12,7 +12,7 @@
 
 ## 用不重叠的文件边界发起三角色交接
 
-进入 `/teams`（功能说明见[团队分工](../workspace/orca.md)），为需要写文件的角色勾选隔离 Worktree，写清交接契约：
+进入 `/teams`（功能说明见[团队分工](../workspace/automation-and-goals.md)），为需要写文件的角色勾选隔离 Worktree，写清交接契约：
 
 ```text
 目标：为项目运行状态接口新增“日志最大行数截断”参数，默认 500 行。
@@ -32,4 +32,4 @@
 
 ## 发布前加上人工审批门禁
 
-进入 `/workflows`（操作见[流程审批](../workspace/workflow.md)），把并发检查节点全部汇合到 `APPROVAL` 人工节点。只有当实现结果、P0/P1 清零证据与测试通过输出都齐全时，负责人再点击「通过审批」。
+进入 `/workflows`（操作见[流程审批](../workspace/automation-and-goals.md)），把并发检查节点全部汇合到 `APPROVAL` 人工节点。只有当实现结果、P0/P1 清零证据与测试通过输出都齐全时，负责人再点击「通过审批」。

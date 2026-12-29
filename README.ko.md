@@ -1,6 +1,6 @@
 [![MateOne · 여러 에이전트, 하나의 작업 공간.](docs/public/readme/ko-cover.png)](docs/public/readme/ko-cover.svg)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md) · **한국어**　｜　[제품 소개](docs/content/ko/start/product.md) · [빠른 시작](#빠른-시작) · [데스크톱 앱](docs/content/ko/start/desktop.md) · [이중 평면 구조](#이중-평면-구조)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md) · **한국어**　｜　[제품 소개](docs/content/ko/start/product.md) · [빠른 시작](#빠른-시작) · [데스크톱 앱](docs/content/ko/start/quickstart.md) · [이중 평면 구조](#이중-평면-구조)
 
 [GitHub · 소스 코드](https://github.com/mateaix/mateone) · [릴리스](https://github.com/mateaix/mateone/releases) · [Issues](https://github.com/mateaix/mateone/issues)
 
@@ -10,7 +10,7 @@
 
 내장 Rust 브리지를 통해 **30종 로컬 코딩 CLI**(Claude Code, Codex, Gemini, Kimi, Aider 등)를 기존 구독, API 키 또는 로컬 Ollama/Magpie와 연결하고, 요청이 기기를 떠나기 전에 키와 민감 정보를 자동으로 가립니다. Arena에서 나란히 비교하고 격리된 Git 워크트리와 로컬 Diff로 검토한 뒤, RBAC·IM 승인·비용 관리가 필요할 때만 같은 Apache 2.0 저장소의 Java 서버를 켜세요.
 
-[첫 질문](docs/content/ko/start/intro.md) · [CLI 연결](docs/content/ko/models/local.md) · [변경 검토](docs/content/ko/workspace/review.md) · [승인 설정](docs/content/ko/workspace/workflow.md)
+[첫 질문](docs/content/ko/start/quickstart.md) · [CLI 연결](docs/content/ko/models/supported-clis.md) · [변경 검토](docs/content/ko/workspace/diff-review.md) · [승인 설정](docs/content/ko/workspace/automation-and-goals.md)
 
 ![MateOne v0.3.0 실제 데모 — 시나리오 앱, 프로젝트/Git, MCP 허브, 미리보기/Diff, Blender 3D 원명원](docs/public/readme/mateone-demo.gif)
 
@@ -36,7 +36,7 @@
 | **서명된 데스크톱 자동 업데이트** | `v0.2.0`부터 Ed25519 서명 검증을 거치는 앱 내 자동 업데이트를 지원합니다(GitHub Releases 기본 + Gitee `docs/releases/latest-gitee.json` 폴백). |
 | **순수 Rust 코드·Git 워크벤치(`/git`)** | IDE 없이 4개 탭으로 동작(`mateone-git-studio`): 커밋·이중 Diff(우클릭 삭제/되돌리기/`.gitignore`), SVG 토폴로지 로그, 멀티탭 가상 코드 리더(Blame, `⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`, 우클릭 모두 닫기/다른 탭 닫기, 8탭 LRU 상한), 통합 PR 탭과 커밋 후 자동 새로고침 지원. |
 | **Artifacts·자동 승인·아이케어 그린·내보내기** | `/artifacts` 스튜디오(`mateone-artifact-engine`, 격리 `/a/{ref}/`, Three.js PBR 3D), `기본 / 자동 승인 / 전체 접근 / 계획` 권한 모드, 눈 보호 그린 테마와 전체 글꼴 확대(`90%–125%`), **CJK 인식 표** 및 전체 화면 모달, 완전한 GFM HTML 내보내기 및 네이티브 PDF 인쇄 지원. 웹 메인 번들 **−56.8% gzip** 절감. |
-| **멀티 DB·API/QA·툴킷(`v0.3.2`)** | OpenSSL 없는 [멀티 DB 워크벤치](docs/content/ko/workspace/database.md)(7개 엔진·ER 다이어그램·3계층 감사·7개 `db_*` MCP 도구), [API/QA 스튜디오·통합 로그](docs/content/ko/workspace/dev-workbench.md), **⌘K 오프라인 툴킷**(내장 전체 화면), OS 우클릭 연동 [코드·Git](docs/content/ko/workspace/git-studio.md), [상태 및 장치](docs/content/ko/workspace/artifacts-and-devices.md), `/goal` 루프·내장 워크플로·강제 종료 자동 재개·Codex 예열 풀 지원. |
+| **멀티 DB·API/QA·툴킷(`v0.3.2`)** | OpenSSL 없는 [멀티 DB 워크벤치](docs/content/ko/workspace/workbench-tools.md)(7개 엔진·ER 다이어그램·3계층 감사·7개 `db_*` MCP 도구), [API/QA 스튜디오·통합 로그](docs/content/ko/workspace/workbench-tools.md), **⌘K 오프라인 툴킷**(내장 전체 화면), OS 우클릭 연동 [코드·Git](docs/content/ko/workspace/diff-review.md), [상태 및 장치](docs/content/ko/workspace/automation-and-goals.md), `/goal` 루프·내장 워크플로·강제 종료 자동 재개·Codex 예열 풀 지원. |
 
 ## 빠른 시작
 
@@ -56,7 +56,7 @@ npm --prefix apps/web ci
 make start
 ```
 
-터미널을 열어 두고 [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local) 에서 [모델을 연결](docs/content/ko/models/models.md)하세요. 첨부 없이 “OK만 답해 줘”를 보내 응답을 확인하세요. 로컬 CLI도 질문과 코드를 클라우드로 보낼 수 있습니다.
+터미널을 열어 두고 [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local) 에서 [모델을 연결](docs/content/ko/start/quickstart.md)하세요. 첨부 없이 “OK만 답해 줘”를 보내 응답을 확인하세요. 로컬 CLI도 질문과 코드를 클라우드로 보낼 수 있습니다.
 
 ### Docker Compose로 팀 환경 실행
 
@@ -73,7 +73,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-[MateOne](http://127.0.0.1:3000) · [설치 안내](docs/content/ko/start/install.md) · [연결 모드](docs/content/ko/start/settings.md)
+[MateOne](http://127.0.0.1:3000) · [설치 안내](docs/content/ko/start/quickstart.md) · [연결 모드](docs/content/ko/support/config-schema.md)
 
 > “문서에는 삭제 후 10초 안에 되돌릴 수 있다고 되어 있는데, 6초 만에 버튼이 사라졌어요.”
 
@@ -94,7 +94,7 @@ docker compose ps
 
 답변 후에는 요약 바(속도 차·유사도·토큰·비용)를 확인하고 **무승부** 기록 또는 승자 채택으로 **W-L-T 순위표**를 갱신하거나 `.md` 보고서를 저장할 수 있습니다. **Start Consensus Debate**로 서로의 가정을 교차 검토한 뒤 결론을 채택하세요.
 
-[체험 가이드 따라하기](docs/content/ko/start/intro.md) · [모델 비교 방법](docs/content/ko/workspace/arena.md)
+[체험 가이드 따라하기](docs/content/ko/start/quickstart.md) · [모델 비교 방법](docs/content/ko/workspace/arena.md)
 
 ## 2 · 함께 코드 추적하고 수정하기
 
@@ -106,7 +106,7 @@ docker compose ps
 먼저 실패하는 테스트를 작성하고, 구현을 고치기 전에 내 승인을 기다려 주세요.
 ```
 
-짧은 확인은 `@`로 관련 파일이나 주석 스크린샷을 첨부하면 됩니다. 구현과 테스트를 나눌 때는 [에이전트 팀](docs/content/ko/workspace/orca.md)에서 별도 워크트리를 할당한 뒤 실행하세요.
+짧은 확인은 `@`로 관련 파일이나 주석 스크린샷을 첨부하면 됩니다. 구현과 테스트를 나눌 때는 [에이전트 팀](docs/content/ko/workspace/automation-and-goals.md)에서 별도 워크트리를 할당한 뒤 실행하세요.
 
 ![에이전트 팀 · 격리된 Git 워크트리에서 병렬 협업](docs/public/readme/ko-team.png)
 
@@ -114,7 +114,7 @@ docker compose ps
 
 [![Git Diff · 대화 옆에서 변경 사항과 줄별 코멘트 확인](docs/public/readme/ko-diff.png)](docs/public/screens/ko-diff.webp)
 
-[로컬 도구](docs/content/ko/models/local.md) · [코드 리뷰](docs/content/ko/workspace/review.md)
+[로컬 도구](docs/content/ko/models/supported-clis.md) · [코드 리뷰](docs/content/ko/workspace/diff-review.md)
 
 ## 3 · 팀과 함께 검증하고 배포하기
 
@@ -122,13 +122,13 @@ docker compose ps
 
 1. 워크플로에서 안내 문구 점검과 회귀 테스트를 병렬로 실행해 실제 만료 시간과의 차이를 찾습니다.
 2. 두 결과를 승인 단계로 모아 담당자가 새로고침 후 동작을 확정하도록 합니다.
-3. 정기 점검이 필요하면 [예약 작업](docs/content/ko/workspace/agents.md)으로 별도 등록하세요.
+3. 정기 점검이 필요하면 [예약 작업](docs/content/ko/workspace/automation-and-goals.md)으로 별도 등록하세요.
 
 잠시 자리를 비웠다가 돌아왔다면 작업 받은편지함의 **입력 필요**를 확인하고, 덜 급한 항목은 2시간 미룰 수 있습니다.
 
 [![Workflow · 병렬 검증 결과를 사람 승인 단계로 모으기](docs/public/readme/ko-approval.png)](docs/public/screens/ko-approval.webp)
 
-[승인 워크플로](docs/content/ko/workspace/workflow.md) · [예약 작업](docs/content/ko/workspace/agents.md)
+[승인 워크플로](docs/content/ko/workspace/automation-and-goals.md) · [예약 작업](docs/content/ko/workspace/automation-and-goals.md)
 
 ## 다른 AI 코딩 도구와 다른 점
 
@@ -149,7 +149,7 @@ docker compose ps
 | 팀 계정과 로컬 저장소 함께 사용 | 하이브리드 | Java가 팀 계정·공유 대화·승인을 맡고, 로컬 Rust 엔진이 파일·Git·CLI를 처리합니다. |
 | 브라우저 또는 컨테이너만 사용 | 서버 전용 | 팀 서버가 접근할 수 있는 모델과 디렉터리만 사용합니다. |
 
-[연결 설정](docs/content/ko/start/settings.md) · [로컬 데이터와 백업](docs/content/ko/engineering/storage.md)
+[연결 설정](docs/content/ko/support/config-schema.md) · [로컬 데이터와 백업](docs/content/ko/security/data-privacy.md)
 
 ## 이중 평면 구조
 
@@ -157,7 +157,7 @@ docker compose ps
 
 [![작업 공간, Java 제어 평면, Rust 실행 평면 및 저장소 구조](docs/public/architecture.ko.png)](docs/public/architecture.ko.svg)
 
-[요청 경로 따라가기](docs/content/ko/engineering/architecture.md) · [데스크톱 패키징](docs/content/ko/engineering/packaging.md) · [Architecture notes](ARCHITECTURE.md)
+[요청 경로 따라가기](docs/content/ko/support/architecture-dev.md) · [데스크톱 패키징](docs/content/ko/support/architecture-dev.md) · [Architecture notes](ARCHITECTURE.md)
 
 ## 개인정보 보호 및 로컬 데이터
 
@@ -167,12 +167,12 @@ docker compose ps
 
 ## 더 알아보기
 
-Codex, Claude Code, Gemini CLI를 함께 쓰고 계신가요? [Orca·T3 Code·AionUi·cmux·Happy·MateOne 비교](docs/content/ko/start/compare.md)를 확인해 보세요.
+Codex, Claude Code, Gemini CLI를 함께 쓰고 계신가요? [Orca·T3 Code·AionUi·cmux·Happy·MateOne 비교](docs/content/ko/start/product.md)를 확인해 보세요.
 
-이미 Magpie를 쓰고 있다면 [Magpie 연결](docs/content/ko/models/local.md#magpie-연결)로 활성화된 모델과 라우팅 그룹을 바로 동기화할 수 있습니다.
+이미 Magpie를 쓰고 있다면 [Magpie 연결](docs/content/ko/models/supported-clis.md)로 활성화된 모델과 라우팅 그룹을 바로 동기화할 수 있습니다.
 
 - **사용 안내** · [한국어 매뉴얼 홈](docs/content/ko/start/home.md) · [13편 실전 공략(프롬프트·리뷰)](docs/content/ko/playbooks/prompt-engineering.md) · [적대적 리뷰](docs/content/ko/playbooks/adversarial-review.md) · [30종 로컬 CLI 및 브리지](docs/CLI_AND_BRIDGE.md) · [Blender 3D 및 MCP](docs/content/ko/workspace/blender-mcp.md)
-- **배포 및 API** · [설치와 실행](docs/content/ko/start/install.md) · [API 레퍼런스](docs/API.md) · [Architecture](ARCHITECTURE.md)
+- **배포 및 API** · [설치와 실행](docs/content/ko/start/quickstart.md) · [API 레퍼런스](docs/API.md) · [Architecture](ARCHITECTURE.md)
 - **기여 및 정책** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [전체 문서](docs/README.md)
 
 ## 지원 및 기여

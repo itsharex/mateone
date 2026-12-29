@@ -12,7 +12,7 @@ Code freeze just landed. Before green-lighting production, you need concrete ans
 
 1. Export a `.har` capture from the previous build (Baseline) and one from the release candidate (Candidate).
 2. Open **More → API & QA Studio → HAR Diff** to compare status-code changes and latency shifts across endpoints.
-3. Filter slow or failing calls and click **Replay** immediately to separate network blips from code regressions; see [API & DevToolkit](../workspace/dev-workbench.md).
+3. Filter slow or failing calls and click **Replay** immediately to separate network blips from code regressions; see [API & DevToolkit](../workspace/workbench-tools.md).
 
 ## Turn the PRD Into Trackable Acceptance Criteria
 

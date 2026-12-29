@@ -7,7 +7,7 @@ Bigger context windows do not fix noisy prompts. Stuffing unrelated logs, old th
 1. Confirm the active directory with `/files`, and mount Extra Dirs only when cross-repo context is genuinely required.
 2. Attach 2–4 directly relevant files via `@` instead of asking the agent to scan everything blindly.
 3. Keep pasted logs tight—trim repetitive lines and keep the real stack trace and final 30 lines.
-4. See [Chat tips](../workspace/chat.md) for attachment and long-paste controls.
+4. See [Chat tips](../workspace/cli-management.md) for attachment and long-paste controls.
 
 ## Write High-Signal `/memory` Rules
 

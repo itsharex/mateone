@@ -23,8 +23,8 @@ Acabas de clonar un servicio de facturación cuyo `.env` apunta a PostgreSQL, `d
 ## Tres capas de seguridad antes de abrir datos a un agente
 
 - **Guardia SQL por AST**: Bloquea `DROP`, `TRUNCATE`, `DELETE`/`UPDATE` sin `WHERE` y funciones riesgosas; SQLite restringe las rutas permitidas.
-- **Enmascarado y tokens TOCTOU**: Las columnas sensibles se enmascaran y las escrituras requieren un token de un solo uso desde **Seguridad y auditoría**, igual que una buena [revisión de código](../workspace/review.md).
-- **Cadena SHA-256 verificable**: Cada sentencia queda registrada en un libro a prueba de alteraciones. Consulta [Banco multibases de datos](../workspace/database.md).
+- **Enmascarado y tokens TOCTOU**: Las columnas sensibles se enmascaran y las escrituras requieren un token de un solo uso desde **Seguridad y auditoría**, igual que una buena [revisión de código](../workspace/diff-review.md).
+- **Cadena SHA-256 verificable**: Cada sentencia queda registrada en un libro a prueba de alteraciones. Consulta [Banco multibases de datos](../workspace/workbench-tools.md).
 
 ## Consejos prácticos
 

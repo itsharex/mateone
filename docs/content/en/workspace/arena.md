@@ -1,31 +1,43 @@
-# Compare answers
+# Arena Comparison
 
-Send one prompt to two models. Each side makes a separate request and may incur a charge.
+After reading this page, you can run one prompt across two models or coding CLIs in parallel, hide provider names with Blind Mode, record W-L-T results, and export a Markdown review report.
 
-## Set up both sides
+## Modes Compared
 
-**Composer** → **Arena** → A / B
+| Mode | Display | Best For |
+| --- | --- | --- |
+| Standard side-by-side | Shows model names, latency, and token counts in real time | Quick checks of speed and completeness |
+| Blind Mode | Hides labels and randomizes left/right placement until you vote | Removing brand bias during architecture selection |
+| Inline Diff view | Highlights divergent lines and clauses between answers | Comparing SQL queries, patches, or PRD edge cases |
 
-Enable Arena below the composer. Use quick matchup presets (`Local vs Cloud`, `Model vs CLI`, `CLI vs CLI`) or click `⇄ VS` to swap A and B. Start with a text task so two agents cannot edit the same files at once.
+## Run a Parallel Comparison
 
-![Arena · Choose both models before sending](../../../public/screens/en-arena.webp)
-
-## Evaluate the answers
-
-Use the [notes example](../start/intro.md#send-your-first-message). Which note is restored? Do the timers run independently? What survives a refresh?
+1. Open **Arena** and choose two engines or presets (mix cloud APIs, local Ollama, and any of the 30 CLIs).
+2. Enable **Blind Mode** when evaluating quality without bias; swap sides anytime.
+3. Paste a prompt with explicit acceptance checks:
 
 ```text
-Compare two designs for Undo after deletions at 0s and 6s.
-At 9s restore the second note. List the remaining buttons at 9s, 10s and 16s.
-Label any assumption about reloading the page.
+Compare two undo-delete designs:
+A. Single global timer; a new delete replaces the previous toast.
+B. Independent timer per item.
+Delete Report at 0s, Budget at 6s, click Undo at 9s.
+Show a state table for t = 0, 6, 9, 10, 16s and call out edge-case bugs.
 ```
 
-## Continue the conversation
+4. Wait for both streams to finish and review the summary metrics bar (latency, output size, error status).
 
-Adopt the clearer answer and ask for a state transition table. If one side fails, check its permissions and quota before retrying.
+![Arena comparison view displaying two model responses side by side](../../../public/screens/en-arena.webp)
 
-Save any useful details from the other side before adopting. Use the summary strip to inspect speed delta, multiplier, line similarity, tokens, and slot cost; press `Alt+B` for **Blind Mode** (masking model names and suppliers across PK, Round 2 critiques, and Round 3 judge) and `Alt+D` for inline **Diff View** (`Only Differences` + expandable identical folds). Mark a **Tie** or adopt the winner to update your local **W-L-T Leaderboard**, and copy or download the `.md` report. Adopting writes the selected answer to the conversation and closes the comparison without merging both replies. If one request fails, retry just that side.
+## Vote, Adopt & Export
 
-## When answers disagree
+- **W-L-T leaderboard**: Mark left win, right win, or tie to update local win-loss-tie counts.
+- **Adopt winner**: Copy the stronger proposal back into your main chat so a CLI can implement it.
+- **Export `.md` report**: Save the prompt, both outputs, metrics, and verdict as Markdown for PR discussions.
 
-Once both answers arrive, choose **Start Consensus Debate**. Each side reads the other’s proposal. A judge then summarizes the disagreement. The judge can also be model A. These calls may cost extra and share responses between models. Check the original brief before adopting the verdict. If it says nothing about refresh, keep that decision open. [Split work in Agent Teams](orca.md) when you need different tasks.
+> **Note:** Running two flagship reasoning models consumes twice the upstream quota. Use lightweight models or `plan` mode first to filter weak approaches.
+
+## Next Steps
+
+- Review and apply resulting code changes: [Diff Review & Code Apply](diff-review.md)
+- Configure CLIs and `:8081` bridge routing: [Unified CLI Management](cli-management.md)
+- Follow the design review playbook: [Blind Arena Design Review](../playbooks/arena-design-review.md)

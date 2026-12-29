@@ -7,7 +7,7 @@ Una ventana de contexto enorme no arregla un prompt ruidoso. Mezclar logs ajenos
 1. Confirma el directorio activo con `/files` y monta Extra Dirs solo si realmente necesitas otro repositorio.
 2. Selecciona entre 2 y 4 archivos clave con `@` en lugar de pedir un escaneo completo.
 3. Recorta los logs repetidos y conserva solo la traza relevante y las últimas 30 líneas.
-4. Revisa [Consejos de chat](../workspace/chat.md) para gestionar adjuntos y textos largos.
+4. Revisa [Consejos de chat](../workspace/cli-management.md) para gestionar adjuntos y textos largos.
 
 ## Cómo escribir reglas útiles en `/memory`
 

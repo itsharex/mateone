@@ -23,7 +23,7 @@ Necesitas un PPTX de 6 diapositivas, una tabla comparativa con descripciones lar
 ## Añade escenas Blender 3D con pines espaciales
 
 - Sigue la [guía de Blender 3D](../workspace/blender-mcp.md) para exportar `.glb` y girarlo dentro del inspector.
-- Publica en **Artifacts** para fijar comentarios en coordenadas 3D ([Artifacts y dispositivos](../workspace/artifacts-and-devices.md)).
+- Publica en **Artifacts** para fijar comentarios en coordenadas 3D ([Artifacts y dispositivos](../workspace/automation-and-goals.md)).
 
 ## Lista antes de entregar
 

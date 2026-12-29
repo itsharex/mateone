@@ -21,9 +21,9 @@ Cuando un endpoint de pagos tarda demasiado, el flujo clásico exige abrir termi
 
 ## Configuración del primer día en diez minutos
 
-1. Abre **Más → Código y Git**, selecciona tu repositorio principal y revisa el [estudio de Código y Git](../workspace/git-studio.md).
-2. Entra en **Más → Base de datos** y usa la autodetección sobre `.env` o `docker-compose.yml`; consulta [Banco multibases de datos](../workspace/database.md).
-3. Pulsa `⌘K` para abrir las **herramientas offline** y decodificar JWT, probar expresiones regulares o liberar puertos. Doble clic en la cabecera para acoplarla a pantalla completa; más en [API y herramientas](../workspace/dev-workbench.md).
+1. Abre **Más → Código y Git**, selecciona tu repositorio principal y revisa el [estudio de Código y Git](../workspace/diff-review.md).
+2. Entra en **Más → Base de datos** y usa la autodetección sobre `.env` o `docker-compose.yml`; consulta [Banco multibases de datos](../workspace/workbench-tools.md).
+3. Pulsa `⌘K` para abrir las **herramientas offline** y decodificar JWT, probar expresiones regulares o liberar puertos. Doble clic en la cabecera para acoplarla a pantalla completa; más en [API y herramientas](../workspace/workbench-tools.md).
 
 ## Por qué consolidar mejora la seguridad
 

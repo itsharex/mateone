@@ -23,7 +23,7 @@ El equipo de pagos cambió la validación de firmas y te compartió un OpenAPI p
 ## Conserva suites y programa controles diarios
 
 - Los scripts dentro de proyectos gestionados cuentan con instantáneas locales automáticas.
-- Programa las pruebas de humo antes de la reunión diaria; consulta [API y herramientas](../workspace/dev-workbench.md).
+- Programa las pruebas de humo antes de la reunión diaria; consulta [API y herramientas](../workspace/workbench-tools.md).
 
 ## Lista previa a la regresión
 

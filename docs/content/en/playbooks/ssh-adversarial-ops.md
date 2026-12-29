@@ -25,7 +25,7 @@ Return a table of facts, suspected causes, and proposed next steps (submit chang
 
 - Destructive commands, config edits, and critical service changes automatically pause on an **Adversarial Review card**.
 - Inspect the command/script, highlighted risks, blast radius, and Diff preview before approving; tweak scripts in the SFTP editor (LF/CRLF handled automatically).
-- For high-impact rollouts, record sign-off through [Workflow approvals](../workspace/workflow.md).
+- For high-impact rollouts, record sign-off through [Workflow approvals](../workspace/automation-and-goals.md).
 
 ## Audit Ledger and Session Replay
 

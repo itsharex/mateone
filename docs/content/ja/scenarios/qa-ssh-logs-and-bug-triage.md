@@ -17,7 +17,7 @@
 ## TraceID でコンテナと DB 監査ログを横断検索
 
 - **統合ログ** タブで Docker・K8s・DB 監査台帳・安全なローカル `.log`/`.jsonl` を選びます。
-- 応答ヘッダーの `TraceID` や例外キーワードで絞り込むと JSON ログも整形表示されます。機密パスは自動遮断されます（[API & ツールキット](../workspace/dev-workbench.md)）。
+- 応答ヘッダーの `TraceID` や例外キーワードで絞り込むと JSON ログも整形表示されます。機密パスは自動遮断されます（[API & ツールキット](../workspace/workbench-tools.md)）。
 
 ## AI エラー帰属で再現根拠のある障害票を作成
 

@@ -12,7 +12,7 @@ Broken doc links, stale dependencies, flaky tests, and drifting skills slip thro
 ## Zero-Cron Project Cards vs Visual `/scheduler`
 
 - **Single project routine**: Pick a preset (`Daily 08:30`, `Weekdays 09:00`, `Hourly`) inside the project overview card—no Cron syntax needed.
-- **Cross-project automation**: Use `/scheduler` (see [Scheduled tasks](../workspace/agents.md)) with the visual Cron builder and script mode; run history survives even after deleting a job.
+- **Cross-project automation**: Use `/scheduler` (see [Scheduled tasks](../workspace/automation-and-goals.md)) with the visual Cron builder and script mode; run history survives even after deleting a job.
 
 ## Prompt Template for Actionable Morning Digests
 
@@ -32,4 +32,4 @@ Return a morning digest under 20 lines:
 ## Route Findings to IM & Human Approvals
 
 - In team setups, forward audit alerts to IM channels (Feishu/DingTalk/Slack) so issues show up where you already work.
-- Trigger fixes intentionally and pass release actions through `/workflows` ([Workflow approvals](../workspace/workflow.md)) so automation discovers issues while humans decide what ships.
+- Trigger fixes intentionally and pass release actions through `/workflows` ([Workflow approvals](../workspace/automation-and-goals.md)) so automation discovers issues while humans decide what ships.

@@ -12,7 +12,7 @@ You kick off a multi-module refactor and full test suite on your home workstatio
 
 1. Open the bottom-left account pill or **Settings → Remote Connection** and enable Home Remote Access behind the pairing unlock gate. Toggle remote desktop, remote terminal, and SSH key distribution independently.
 2. Paired devices sync live status, versions, and topology over SSE with priority grouping and Wake-on-LAN (WOL).
-3. See [Desktop app](../start/desktop.md) for installer details and [Artifacts & Devices](../workspace/artifacts-and-devices.md) for device controls.
+3. See [Desktop app](../start/quickstart.md) for installer details and [Artifacts & Devices](../workspace/automation-and-goals.md) for device controls.
 
 ## Track Verifiable Milestones With `/goal`
 

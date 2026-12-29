@@ -21,9 +21,9 @@ Investigating a slow checkout endpoint rarely stays in one app. You tail contain
 
 ## First-Day Setup in Ten Minutes
 
-1. Open **More → Code & Git**, pick your active repository, and walk through the [Code & Git workbench](../workspace/git-studio.md). Set **Open With → MateOne** for quick source and Markdown inspection.
-2. Open **More → Database** and run auto-discovery against your workspace `.env` or `docker-compose.yml` to hook up local databases; see [Multi-Database Workbench](../workspace/database.md).
-3. Press `⌘K` to launch the **Offline DevToolkit** for JWT decoding, regex checks, Cron previews, or freeing stuck ports; double-click the header to embed it fullscreen on the right side. See [API & DevToolkit](../workspace/dev-workbench.md).
+1. Open **More → Code & Git**, pick your active repository, and walk through the [Code & Git workbench](../workspace/diff-review.md). Set **Open With → MateOne** for quick source and Markdown inspection.
+2. Open **More → Database** and run auto-discovery against your workspace `.env` or `docker-compose.yml` to hook up local databases; see [Multi-Database Workbench](../workspace/workbench-tools.md).
+3. Press `⌘K` to launch the **Offline DevToolkit** for JWT decoding, regex checks, Cron previews, or freeing stuck ports; double-click the header to embed it fullscreen on the right side. See [API & DevToolkit](../workspace/workbench-tools.md).
 
 ## Why Consolidation Also Improves Security
 

@@ -12,7 +12,7 @@ MateOne admite dos flujos 3D complementarios: **scripts CLI de Blender sin inter
 
 ## Instalar y verificar Blender y uvx
 
-Ejecuta estos comandos en la terminal para instalar Blender y comprobar que `blender` y `uvx` responden. Para configurar herramientas CLI locales, consulta [Herramientas locales](../models/local.md).
+Ejecuta estos comandos en la terminal para instalar Blender y comprobar que `blender` y `uvx` responden. Para configurar herramientas CLI locales, consulta [Herramientas locales](../models/supported-clis.md).
 
 ```bash
 brew install --cask blender

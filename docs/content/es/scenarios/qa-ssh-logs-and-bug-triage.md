@@ -17,7 +17,7 @@ Uno de cada diez clics al finalizar un pedido devuelve `500` en staging. Esperar
 ## Filtra contenedores y auditoría de BD por TraceID
 
 - En **Registros unificados** elige Docker, K8s, auditoría de base de datos o archivos `.log`/`.jsonl` seguros.
-- Introduce el `TraceID` o excepción; el visor analiza líneas JSON y bloquea rutas sensibles del sistema ([API y herramientas](../workspace/dev-workbench.md)).
+- Introduce el `TraceID` o excepción; el visor analiza líneas JSON y bloquea rutas sensibles del sistema ([API y herramientas](../workspace/workbench-tools.md)).
 
 ## Atribución de errores con IA lista para el ticket
 

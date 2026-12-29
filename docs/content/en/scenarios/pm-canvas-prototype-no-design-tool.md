@@ -11,14 +11,14 @@ Stakeholders just asked to split expense approvals into auto-approved small amou
 ## Build Flowcharts and Clickable HTML Right on the Canvas
 
 1. Describe the roles, thresholds, and states in plain language and ask for a **Mermaid flowchart** first—expand it fullscreen to verify every branch visually.
-2. Follow up with a single-file clickable HTML prototype rendered live inside the sandboxed preview. Test thresholds, rejections, and resubmissions right inside chat; see [Chat workflows](../workspace/chat.md).
+2. Follow up with a single-file clickable HTML prototype rendered live inside the sandboxed preview. Test thresholds, rejections, and resubmissions right inside chat; see [Chat workflows](../workspace/cli-management.md).
 3. Request revisions conversationally (“require a reason modal when rejecting”) to produce v2 immediately without nudging boxes by hand.
 
 ## Publish to Artifacts for Version Diffs and Rollback
 
 - Save approved drafts into **More → Artifacts**, served safely from an isolated runtime origin.
 - If a stakeholder prefers an earlier layout, inspect the version diff or roll back to v1 in one click.
-- Export standalone HTML/ZIP packages or share links for hands-on feedback; see [Artifacts & Devices](../workspace/artifacts-and-devices.md).
+- Export standalone HTML/ZIP packages or share links for hands-on feedback; see [Artifacts & Devices](../workspace/automation-and-goals.md).
 
 ## Hand Off Without Losing Context
 

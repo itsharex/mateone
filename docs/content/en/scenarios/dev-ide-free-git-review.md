@@ -26,6 +26,6 @@ The desktop app registers 14 file-association groups covering major programming 
 
 ## Giant-Repo Tips
 
-- Toggle **All Branches** only when comparing distant branches; stick with `HEAD` for daily speed. See [Code & Git workbench](../workspace/git-studio.md).
-- Pair visual reading with [Code review](../workspace/review.md) in chat to catch subtle P0/P1 edge cases.
+- Toggle **All Branches** only when comparing distant branches; stick with `HEAD` for daily speed. See [Code & Git workbench](../workspace/diff-review.md).
+- Pair visual reading with [Code review](../workspace/diff-review.md) in chat to catch subtle P0/P1 edge cases.
 - After running Git commands in an external terminal, refocusing MateOne silently resyncs status.

@@ -39,6 +39,6 @@
 ## 第四步：回归验证与记录根因
 
 - 跑一遍所在模块的完整测试，防止修好 A 弄坏 B。
-- 在 `/diff` 里重点检查是否被偷偷修改了测试断言或加上了无意义的兜底默认值（详见[代码审查](../workspace/review.md)与[对抗式 Review](./adversarial-review.md)）。
+- 在 `/diff` 里重点检查是否被偷偷修改了测试断言或加上了无意义的兜底默认值（详见[代码审查](../workspace/diff-review.md)与[对抗式 Review](./adversarial-review.md)）。
 - 如果这次问题涉及较复杂的旧逻辑，先参考[存量安全重构](./legacy-refactoring.md)加上保护测试再动刀。
 - 最后让它用三句话总结：**根因是什么、为什么以前没测出来、以后怎么防再犯**。

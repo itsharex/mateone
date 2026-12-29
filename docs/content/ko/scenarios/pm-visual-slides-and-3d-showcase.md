@@ -23,7 +23,7 @@
 ## 필요 시 Blender 3D와 공간 댓글 핀 추가
 
 - [Blender 3D 가이드](../workspace/blender-mcp.md)에 따라 `.glb`를 내보내면 오른쪽 인스펙터에서 바로 회전·와이어프레임 점검이 가능합니다.
-- **Artifacts**에 게시하면 3D 공간 좌표에 리뷰 댓글 핀을 남길 수 있습니다([Artifacts 및 장치](../workspace/artifacts-and-devices.md)).
+- **Artifacts**에 게시하면 3D 공간 좌표에 리뷰 댓글 핀을 남길 수 있습니다([Artifacts 및 장치](../workspace/automation-and-goals.md)).
 
 ## 전달 전 체크리스트
 

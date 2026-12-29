@@ -39,6 +39,6 @@ Paste the real test output and stop at /diff for review.
 ## Step 3: Regression Check & Root-Cause Summary
 
 - Run the full test suite for the touched module so fixing A never breaks B.
-- Check `/diff` carefully to verify no assertions were weakened or bypassed (see [Code review](../workspace/review.md) and [Adversarial review](./adversarial-review.md)).
+- Check `/diff` carefully to verify no assertions were weakened or bypassed (see [Code review](../workspace/diff-review.md) and [Adversarial review](./adversarial-review.md)).
 - For fragile legacy code, lock existing behavior first following [Safe legacy refactoring](./legacy-refactoring.md).
 - Finish with a 3-line summary: **root cause, why tests missed it, and how to prevent recurrence**.

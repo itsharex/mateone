@@ -4,7 +4,7 @@
 
 ## 브라우저 대상과 OS 권한 선택
 
-`/settings`의 자동 조작 메뉴에서 설정합니다([연결 설정](../start/settings.md)).
+`/settings`의 자동 조작 메뉴에서 설정합니다([연결 설정](../support/config-schema.md)).
 
 - **내 브라우저(Chrome/Edge 확장)**: 기존 로그인 상태를 재사용합니다. 내장 MV3 확장을 ZIP 다운로드하거나 폴더로 연 뒤 6자리 코드로 페어링합니다.
 - **격리 브라우저(내장 Chrome CDP)**: 일상 탭과 분리된 전용 창입니다. 기본이 사이드바거나 확장이 미연결이면 자동으로 격리 Chrome으로 전환되며, 스킴 없는 도메인(`baidu.com` → `https://baidu.com`)도 보정합니다.

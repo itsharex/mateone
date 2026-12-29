@@ -2,7 +2,7 @@
 
 [简体中文](content/zh-CN/start/home.md) · [English](content/en/start/home.md) · [日本語](content/ja/start/home.md) · [Español](content/es/start/home.md) · [한국어](content/ko/start/home.md)
 
-[桌面应用](content/zh-CN/start/desktop.md) · [GitHub 开源项目](https://github.com/mateaix/mateone) · [Releases 发布页](https://github.com/mateaix/mateone/releases)
+[桌面应用](content/zh-CN/start/quickstart.md) · [GitHub 开源项目](https://github.com/mateaix/mateone) · [Releases 发布页](https://github.com/mateaix/mateone/releases)
 
 > **前后端同仓开源**（Desktop + Web + Rust 本机引擎 + Java 团队后端）· **30 款编程 CLI**（16 款 ACP 暖连接）· **并排对比与共识辩论** · **四协议图片桥接** · **不采集遥测** · **Apache 2.0**
 
@@ -10,11 +10,11 @@
 
 | Language | Install | Connect a model | Troubleshoot |
 | --- | --- | --- | --- |
-| English | [Install](content/en/start/install.md) | [Models](content/en/models/models.md) | [Help](content/en/support/help.md) |
-| 简体中文 | [安装](content/zh-CN/start/install.md) | [模型接入](content/zh-CN/models/models.md) | [排查问题](content/zh-CN/support/help.md) |
-| 日本語 | [起動](content/ja/start/install.md) | [モデル接続](content/ja/models/models.md) | [ヘルプ](content/ja/support/help.md) |
-| Español | [Instalación](content/es/start/install.md) | [Modelos](content/es/models/models.md) | [Ayuda](content/es/support/help.md) |
-| 한국어 | [설치](content/ko/start/install.md) | [모델 연결](content/ko/models/models.md) | [도움말](content/ko/support/help.md) |
+| English | [Install](content/en/start/quickstart.md) | [Models](content/en/start/quickstart.md) | [Help](content/en/support/troubleshooting.md) |
+| 简体中文 | [安装](content/zh-CN/start/quickstart.md) | [模型接入](content/zh-CN/start/quickstart.md) | [排查问题](content/zh-CN/support/troubleshooting.md) |
+| 日本語 | [起動](content/ja/start/quickstart.md) | [モデル接続](content/ja/start/quickstart.md) | [ヘルプ](content/ja/support/troubleshooting.md) |
+| Español | [Instalación](content/es/start/quickstart.md) | [Modelos](content/es/start/quickstart.md) | [Ayuda](content/es/support/troubleshooting.md) |
+| 한국어 | [설치](content/ko/start/quickstart.md) | [모델 연결](content/ko/start/quickstart.md) | [도움말](content/ko/support/troubleshooting.md) |
 
 ## Preview and contribute · 参与文档维护
 
@@ -33,13 +33,13 @@ npm --prefix docs run dev -- --host 127.0.0.1 --port 5174
 
 ## 中文手册目录
 
-- 快速入门 · [首页](content/zh-CN/start/home.md) · [产品介绍](content/zh-CN/start/product.md) · [初次使用](content/zh-CN/start/intro.md) · [工具选型](content/zh-CN/start/compare.md) · [安装启动](content/zh-CN/start/install.md) · [桌面应用](content/zh-CN/start/desktop.md) · [连接设置](content/zh-CN/start/settings.md)
-- 模型配置 · [模型接入](content/zh-CN/models/models.md) · [接口配置](content/zh-CN/models/provider.md) · [本机工具](content/zh-CN/models/local.md) · [模型管理](content/zh-CN/models/manage.md) · [账号管理](content/zh-CN/models/accounts.md)
-- 日常使用 · [对话技巧](content/zh-CN/workspace/chat.md) · [模型对比](content/zh-CN/workspace/arena.md) · [代码审查](content/zh-CN/workspace/review.md) · [团队分工](content/zh-CN/workspace/orca.md) · [定时任务](content/zh-CN/workspace/agents.md) · [流程审批](content/zh-CN/workspace/workflow.md) · [Blender 3D](content/zh-CN/workspace/blender-mcp.md) · [代码与 Git](content/zh-CN/workspace/git-studio.md) · [多数据库工作台](content/zh-CN/workspace/database.md) · [接口与工具箱](content/zh-CN/workspace/dev-workbench.md) · [产物与设备](content/zh-CN/workspace/artifacts-and-devices.md)
+- 快速入门 · [首页](content/zh-CN/start/home.md) · [产品介绍](content/zh-CN/start/product.md) · [初次使用](content/zh-CN/start/quickstart.md) · [工具选型](content/zh-CN/start/product.md) · [安装启动](content/zh-CN/start/quickstart.md) · [桌面应用](content/zh-CN/start/quickstart.md) · [连接设置](content/zh-CN/support/config-schema.md)
+- 模型配置 · [模型接入](content/zh-CN/start/quickstart.md) · [接口配置](content/zh-CN/models/cli-setup-guides.md) · [本机工具](content/zh-CN/models/supported-clis.md) · [模型管理](content/zh-CN/workspace/cli-management.md) · [账号管理](content/zh-CN/workspace/cli-management.md)
+- 日常使用 · [对话技巧](content/zh-CN/workspace/cli-management.md) · [模型对比](content/zh-CN/workspace/arena.md) · [代码审查](content/zh-CN/workspace/diff-review.md) · [团队分工](content/zh-CN/workspace/automation-and-goals.md) · [定时任务](content/zh-CN/workspace/automation-and-goals.md) · [流程审批](content/zh-CN/workspace/automation-and-goals.md) · [Blender 3D](content/zh-CN/workspace/blender-mcp.md) · [代码与 Git](content/zh-CN/workspace/diff-review.md) · [多数据库工作台](content/zh-CN/workspace/workbench-tools.md) · [接口与工具箱](content/zh-CN/workspace/workbench-tools.md) · [产物与设备](content/zh-CN/workspace/automation-and-goals.md)
 - 角色实战（13 篇场景指南） · **开发者**：[开发免装六大工具](content/zh-CN/scenarios/dev-all-in-one-workspace.md) · [免装 SSH 连服务器](content/zh-CN/scenarios/dev-zero-ssh-client-ops.md) · [免装数据库查与审](content/zh-CN/scenarios/dev-zero-db-client-sql.md) · [免装接口与工具箱](content/zh-CN/scenarios/dev-zero-api-client-toolkit.md) · [免重型 IDE 审代码](content/zh-CN/scenarios/dev-ide-free-git-review.md) ｜ **产品经理**：[产品免画图直出原型](content/zh-CN/scenarios/pm-canvas-prototype-no-design-tool.md) · [产品直开发验证 MVP](content/zh-CN/scenarios/pm-from-prd-to-working-mvp.md) · [汇报 PPT 与 3D 展示](content/zh-CN/scenarios/pm-visual-slides-and-3d-showcase.md) ｜ **测试工程师**：[测试直写自动化脚本](content/zh-CN/scenarios/qa-script-and-api-regression.md) · [测试直连 SSH 查日志](content/zh-CN/scenarios/qa-ssh-logs-and-bug-triage.md) · [HAR 对比与 PRD 验收](content/zh-CN/scenarios/qa-har-diff-and-prd-acceptance.md) ｜ **协同与远程**：[线上故障 15 分钟闭环](content/zh-CN/scenarios/team-incident-warroom-closed-loop.md) · [多设备远程与自治循环](content/zh-CN/scenarios/solo-engineer-remote-workstation.md)
 - 编程攻略（13 篇实战教程） · [四段式提示词](content/zh-CN/playbooks/prompt-engineering.md) · [先规划再编码](content/zh-CN/playbooks/plan-before-code.md) · [上下文与记忆](content/zh-CN/playbooks/context-and-memory.md) · [并行 Worktree](content/zh-CN/playbooks/parallel-worktrees.md) · [盲测方案评审](content/zh-CN/playbooks/arena-design-review.md) · [对抗式 Review](content/zh-CN/playbooks/adversarial-review.md) · [证据排障与 TDD](content/zh-CN/playbooks/tdd-bug-hunting.md) · [多角色分工交接](content/zh-CN/playbooks/multi-agent-handoff.md) · [技能复利沉淀](content/zh-CN/playbooks/skill-compounding.md) · [存量安全重构](content/zh-CN/playbooks/legacy-refactoring.md) · [SSH 运维审查](content/zh-CN/playbooks/ssh-adversarial-ops.md) · [浏览器与桌面操控](content/zh-CN/playbooks/browser-computer-automation.md) · [自动化工程巡检](content/zh-CN/playbooks/scheduled-engineering-audits.md)
-- 工程指南 · [桌面打包](content/zh-CN/engineering/packaging.md) · [技术架构](content/zh-CN/engineering/architecture.md) · [本地数据](content/zh-CN/engineering/storage.md)
-- 使用帮助 · [常见问题](content/zh-CN/support/help.md)
+- 工程指南 · [桌面打包](content/zh-CN/support/architecture-dev.md) · [技术架构](content/zh-CN/support/architecture-dev.md) · [本地数据](content/zh-CN/security/data-privacy.md)
+- 使用帮助 · [常见问题](content/zh-CN/support/troubleshooting.md)
 
 ## 参考资料
 
@@ -49,7 +49,7 @@ npm --prefix docs run dev -- --host 127.0.0.1 --port 5174
 
 ## 维护与构建
 
-每篇文章存放在 `content/<语言>/<栏目>/<主题>.md`。例如中文版的[代码审查](content/zh-CN/workspace/review.md)与[英文版](content/en/workspace/review.md)使用相同文件名。
+每篇文章存放在 `content/<语言>/<栏目>/<主题>.md`。例如中文版的[代码审查](content/zh-CN/workspace/diff-review.md)与[英文版](content/en/workspace/diff-review.md)使用相同文件名。
 
 - `start/`：初次使用、安装启动、桌面应用与连接模式。
 - `models/`：供应商配置、本机工具、模型与账号管理。

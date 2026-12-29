@@ -12,7 +12,7 @@
 
 1. 왼쪽 하단 계정 알약이나 **설정 → 원격 연결**에서 홈 원격 접속을 켭니다. 페어링 해제 뒤에 원격 데스크톱, 원격 터미널, SSH 키 배포를 개별 제어할 수 있습니다.
 2. 페어링된 장치 상태·버전·토폴로지는 SSE로 실시간 동기화되며 우선순위 그룹과 Wake-on-LAN(WOL)을 지원합니다.
-3. 설치 정보는 [데스크톱 앱](../start/desktop.md), 세부 기능은 [Artifacts 및 장치](../workspace/artifacts-and-devices.md)를 참고하세요.
+3. 설치 정보는 [데스크톱 앱](../start/quickstart.md), 세부 기능은 [Artifacts 및 장치](../workspace/automation-and-goals.md)를 참고하세요.
 
 ## `/goal`로 검증 가능한 마일스톤 관리
 

@@ -23,7 +23,7 @@
 ## 必要に応じて Blender 3D と空間コメントピンを追加
 
 - [Blender 3D ガイド](../workspace/blender-mcp.md)に沿って `.glb` を生成すれば、右側インスペクターでそのまま回転・ワイヤーフレーム確認できます。
-- **Artifacts** に公開すると 3D 空間上にコメントピンを残してレビューできます（[Artifacts とデバイス](../workspace/artifacts-and-devices.md)）。
+- **Artifacts** に公開すると 3D 空間上にコメントピンを残してレビューできます（[Artifacts とデバイス](../workspace/automation-and-goals.md)）。
 
 ## 提出前チェックリスト
 

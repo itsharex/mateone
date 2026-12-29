@@ -21,9 +21,9 @@
 
 ## 装完 MateOne 后怎么跑通第一天
 
-1. 打开 **更多 → 代码与 Git** 选定主力仓库，先看[代码与 Git 工作台](../workspace/git-studio.md)熟悉提交历史、代码阅读与 PR 页签；再把常用的 `.md` 或源码设为系统右键「打开方式 → MateOne」。
-2. 打开 **更多 → 数据库** 点「一键探测」，扫描项目 `.env` 或 `docker-compose.yml` 接入本地开发库，详见[多数据库工作台](../workspace/database.md)。
-3. 按下 `⌘K` 打开 **极客离线工具箱**，随时解 JWT、测正则、预览 Cron 或查占用 `8080` 的进程；需要大屏对照时双击标题栏直接嵌进右侧工作台，详见[接口与工具箱](../workspace/dev-workbench.md)。
+1. 打开 **更多 → 代码与 Git** 选定主力仓库，先看[代码与 Git 工作台](../workspace/diff-review.md)熟悉提交历史、代码阅读与 PR 页签；再把常用的 `.md` 或源码设为系统右键「打开方式 → MateOne」。
+2. 打开 **更多 → 数据库** 点「一键探测」，扫描项目 `.env` 或 `docker-compose.yml` 接入本地开发库，详见[多数据库工作台](../workspace/workbench-tools.md)。
+3. 按下 `⌘K` 打开 **极客离线工具箱**，随时解 JWT、测正则、预览 Cron 或查占用 `8080` 的进程；需要大屏对照时双击标题栏直接嵌进右侧工作台，详见[接口与工具箱](../workspace/workbench-tools.md)。
 
 ## 为什么放在同一工作台更安全
 

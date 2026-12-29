@@ -3,9 +3,14 @@ import { readdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const files = await readdir('dist');
+const allPages = new Map();
 const pages = new Map();
+const redirects = new Map();
 for (const file of files.filter((name) => name.endsWith('.html'))) {
-  pages.set(file, await readFile('dist/' + file, 'utf8'));
+  const html = await readFile('dist/' + file, 'utf8');
+  allPages.set(file, html);
+  if (html.includes('data-redirect="true"')) redirects.set(file, html);
+  else pages.set(file, html);
 }
 const repository = 'https://github.com/mateaix/mateone';
 const languages = ['en', 'zh-CN', 'es', 'ja', 'ko'];
@@ -16,12 +21,17 @@ for (const topic of topics) {
   for (const lang of languages) assert.ok(pages.has(lang + '-' + topic), lang + '-' + topic);
 }
 
+for (const [file, html] of redirects) {
+  const match = html.match(/url=\.\/([\w-]+\.html)/);
+  assert.ok(match && pages.has(match[1]), file + ': invalid redirect target');
+}
+
 for (const [file, html] of pages) {
   const canonical = file === 'index.html' ? 'en-home.html' : file;
   const lang = languages.find((code) => canonical.startsWith(code + '-'));
   const topic = canonical.slice(lang.length + 1);
   assert.ok(html.includes(`href="${repository}"`), file + ': missing source link');
-  if (topic === 'install.html') {
+  if (topic === 'quickstart.html') {
     assert.ok(html.includes('git clone ' + repository + '.git'), file + ': incorrect clone command');
     const readme = await readFile(lang === 'en' ? '../README.md' : '../README.' + lang + '.md', 'utf8');
     assert.ok(readme.includes('git clone ' + repository + '.git'), lang + ': incorrect README clone command');
@@ -60,8 +70,8 @@ for (const [file, html] of pages) {
     assert.ok(url?.endsWith('/' + target), file + ' → ' + code);
   }
   for (const [, path, anchor] of html.matchAll(/href="\.\/([\w-]+\.html)(?:#([^"]+))?"/g)) {
-    assert.ok(pages.has(path), file + ' → ' + path);
-    if (anchor) assert.ok(pages.get(path).includes('id="' + anchor + '"'), path + '#' + anchor);
+    assert.ok(allPages.has(path), file + ' → ' + path);
+    if (anchor && pages.has(path)) assert.ok(pages.get(path).includes('id="' + anchor + '"'), path + '#' + anchor);
   }
   for (const [, variant, desc] of html.matchAll(/\.\/(screens\/r\/[\w.-]+\.webp)\s+(\d+)w/g)) {
     const bytes = await readFile('dist/' + variant);
@@ -73,4 +83,4 @@ for (const [file, html] of pages) {
     assert.equal(width, Number(desc), file + ': ' + variant + ' width mismatch');
   }
 }
-console.log('Verified ' + pages.size + ' static HTML pages.');
+console.log('Verified ' + pages.size + ' active HTML pages and ' + redirects.size + ' redirect stubs.');

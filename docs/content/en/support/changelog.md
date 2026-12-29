@@ -71,6 +71,6 @@ Full notes: [docs/releases/en/0.1.0.md](https://github.com/mateaix/mateone/blob/
 - **Upgrading from `v0.3.0` to `v0.3.1`**: Bundle identifier and `~/.mateone/` local data remain compatible; on macOS, upgrading with the same Developer ID signing identity preserves Accessibility and Screen Recording permissions (TCC), and `chrome-extension/` is bundled inside app resources.
 - **Upgrading from `v0.2.x` to `v0.3.0`**: Zero database breaking changes (Flyway stays on V1–V7); macOS and Windows desktop builds can upgrade in one click from **Settings → Desktop Updates** with Ed25519 signature verification (GitHub primary, Gitee mirror fallback).
 - **Upgrading from `v0.1.0` to `v0.2.x`**: Because `v0.1.0` shipped without an embedded updater, run the latest installer directly over your existing installation once. Your app identifier and `~/.mateone/` data stay intact.
-- **Desktop installers and checksums**: See the [Desktop app guide](../start/desktop.md) for platform requirements, Gatekeeper verification, and updater mirrors.
-- **Source and team setup**: Follow the [Installation guide](../start/install.md) for local zero-Java startup or Docker Compose team deployment.
-- **Building release artifacts**: Review [Desktop packaging](../engineering/packaging.md) for signing, notarization, and dual-remote release publishing workflows.
+- **Desktop installers and checksums**: See the [Desktop app guide](../start/quickstart.md) for platform requirements, Gatekeeper verification, and updater mirrors.
+- **Source and team setup**: Follow the [Installation guide](../start/quickstart.md) for local zero-Java startup or Docker Compose team deployment.
+- **Building release artifacts**: Review [Desktop packaging](architecture-dev.md) for signing, notarization, and dual-remote release publishing workflows.

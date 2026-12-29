@@ -12,7 +12,7 @@ Before asking engineers to prioritize a CSV feedback classifier, you want three 
 
 1. Open **More → Projects** and create a folder. MateOne initializes local Git silently so nothing is pushed externally yet every turn stays reversible.
 2. Stay in unbound pure chat while refining specs; bind the project only once you want files written to disk.
-3. Start with the **Product Manager** or **Full-Stack Dev** scenario app to draft the PRD and acceptance table before generating code; see [Chat workflows](../workspace/chat.md).
+3. Start with the **Product Manager** or **Full-Stack Dev** scenario app to draft the PRD and acceptance table before generating code; see [Chat workflows](../workspace/cli-management.md).
 
 ## Launch Without a Terminal and Undo Safely
 
@@ -22,7 +22,7 @@ Before asking engineers to prioritize a CSV feedback classifier, you want three 
 
 ## Hand Engineering a Clean, Diffable Baseline
 
-- Once real users confirm the workflow, open the Diff view (see [Code review](../workspace/review.md)) and pass engineering the exact files, diff summary, and verified edge cases.
+- Once real users confirm the workflow, open the Diff view (see [Code review](../workspace/diff-review.md)) and pass engineering the exact files, diff summary, and verified edge cases.
 - Engineers skip guesswork and never inherit unversioned zip archives.
 
 ## Three Guardrails for PM-Built MVPs

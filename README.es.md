@@ -1,6 +1,6 @@
 [![MateOne · Varios agentes, un solo espacio.](docs/public/readme/es-cover.png)](docs/public/readme/es-cover.svg)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **Español** · [한국어](README.ko.md)　｜　[Conoce MateOne](docs/content/es/start/product.md) · [Inicio rápido](#inicio-rápido) · [App de escritorio](docs/content/es/start/desktop.md) · [Arquitectura dual](#arquitectura-dual)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **Español** · [한국어](README.ko.md)　｜　[Conoce MateOne](docs/content/es/start/product.md) · [Inicio rápido](#inicio-rápido) · [App de escritorio](docs/content/es/start/quickstart.md) · [Arquitectura dual](#arquitectura-dual)
 
 [GitHub · Código fuente](https://github.com/mateaix/mateone) · [Versiones](https://github.com/mateaix/mateone/releases) · [Issues](https://github.com/mateaix/mateone/issues)
 
@@ -10,7 +10,7 @@
 
 Conecta **30 CLI locales** (Claude Code, Codex, Gemini, Kimi, Aider y más) a tus suscripciones, claves API o Ollama/Magpie mediante un puente Rust integrado que oculta secretos antes de salir de tu equipo. Compara respuestas en Arena, trabaja en worktrees Git aislados, revisa diffs en local y activa el servidor Java Apache 2.0 solo cuando tu equipo necesite RBAC, aprobaciones por IM y control de gasto.
 
-[Primera consulta](docs/content/es/start/intro.md) · [Conectar una CLI](docs/content/es/models/local.md) · [Revisar cambios](docs/content/es/workspace/review.md) · [Configurar aprobaciones](docs/content/es/workspace/workflow.md)
+[Primera consulta](docs/content/es/start/quickstart.md) · [Conectar una CLI](docs/content/es/models/supported-clis.md) · [Revisar cambios](docs/content/es/workspace/diff-review.md) · [Configurar aprobaciones](docs/content/es/workspace/automation-and-goals.md)
 
 ![Demo real de MateOne v0.3.0 — Apps, Proyectos y Git, MCP Hub, Vista previa/Diff y Blender 3D Yuanmingyuan](docs/public/readme/mateone-demo.gif)
 
@@ -36,7 +36,7 @@ Un objetivo se divide en tres árboles Git aislados, converge en una revisión h
 | **Actualización automática firmada** | Desde `v0.2.0`, la app de escritorio incluye actualizaciones integradas verificadas con Ed25519 vía GitHub Releases y respaldo en Gitee (`docs/releases/latest-gitee.json`). |
 | **Banco Código y Git en Rust puro (`/git`)** | 4 pestañas sin IDE (`mateone-git-studio`): Commit y Diff dual (clic derecho para eliminar, descartar y añadir a `.gitignore`), historial SVG, lector multipestaña virtualizado (Blame, `⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`, cerrar todas/otras por clic derecho, caché LRU de 8 pestañas) y PR unificado con actualización automática tras cada commit. |
 | **Artifacts, autoaprobación, tema verde y exportación** | Estudio `/artifacts` (`mateone-artifact-engine`, `/a/{ref}/`, 3D PBR Three.js), modos de permiso `Predeterminado / Auto / Acceso total / Plan`, tema verde descanso visual y escala tipográfica (`90%–125%`), **tablas CJK** con pantalla completa, exportación HTML GFM completa e impresión PDF nativa (`desktop_print_webview`). Paquete web principal reducido **−56.8% gzip**. |
-| **Multibases de datos, API/QA y herramientas (`v0.3.2`)** | [Banco multibases de datos](docs/content/es/workspace/database.md) sin OpenSSL (7 motores, diagrama ER, auditoría en 3 capas, 7 herramientas MCP `db_*`), [Estudio API/QA y registros unificados](docs/content/es/workspace/dev-workbench.md), **herramientas offline ⌘K** integradas a pantalla completa, asociación «Abrir con» hacia [Código y Git](docs/content/es/workspace/git-studio.md), [estado y dispositivos](docs/content/es/workspace/artifacts-and-devices.md), bucle `/goal`, flujos integrados, reanudación tras cierre forzoso y precalentamiento Codex. |
+| **Multibases de datos, API/QA y herramientas (`v0.3.2`)** | [Banco multibases de datos](docs/content/es/workspace/workbench-tools.md) sin OpenSSL (7 motores, diagrama ER, auditoría en 3 capas, 7 herramientas MCP `db_*`), [Estudio API/QA y registros unificados](docs/content/es/workspace/workbench-tools.md), **herramientas offline ⌘K** integradas a pantalla completa, asociación «Abrir con» hacia [Código y Git](docs/content/es/workspace/diff-review.md), [estado y dispositivos](docs/content/es/workspace/automation-and-goals.md), bucle `/goal`, flujos integrados, reanudación tras cierre forzoso y precalentamiento Codex. |
 
 ## Inicio rápido
 
@@ -56,7 +56,7 @@ npm --prefix apps/web ci
 make start
 ```
 
-Mantén abierta la terminal. Abre [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local), [conecta un modelo](docs/content/es/models/models.md) y envía «Responde solo OK» sin adjuntos. Una respuesta confirma la conexión. Una CLI local puede enviar consultas y código a la nube.
+Mantén abierta la terminal. Abre [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local), [conecta un modelo](docs/content/es/start/quickstart.md) y envía «Responde solo OK» sin adjuntos. Una respuesta confirma la conexión. Una CLI local puede enviar consultas y código a la nube.
 
 ### Equipo con Docker Compose
 
@@ -73,7 +73,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-[MateOne](http://127.0.0.1:3000) · [Guía de instalación](docs/content/es/start/install.md) · [Modos de conexión](docs/content/es/start/settings.md)
+[MateOne](http://127.0.0.1:3000) · [Guía de instalación](docs/content/es/start/quickstart.md) · [Modos de conexión](docs/content/es/support/config-schema.md)
 
 > «La especificación dice diez segundos para deshacer un borrado. Mi botón desapareció a los seis.»
 
@@ -94,7 +94,7 @@ Si cada nota necesita diez segundos completos, el criterio de aceptación queda 
 
 Al finalizar, revisa la barra de resumen (velocidad, similitud, tokens y coste), registra un **Empate** o adopta el ganador para actualizar la **clasificación W-L-T**, exporta o guarda el informe `.md`, o inicia **Start Consensus Debate** para revisar supuestos antes de decidir.
 
-[Prueba una revisión guiada](docs/content/es/start/intro.md) · [Comparar modelos](docs/content/es/workspace/arena.md)
+[Prueba una revisión guiada](docs/content/es/start/quickstart.md) · [Comparar modelos](docs/content/es/workspace/arena.md)
 
 ## 2 · Investiga y corrige en tu proyecto
 
@@ -106,7 +106,7 @@ Indica archivos y funciones. ¿Un segundo borrado cancela el primer temporizador
 Muestra la evidencia y escribe una prueba que falle antes de tocar la implementación.
 ```
 
-Para una consulta puntual, adjunta archivos con `@` o pega capturas anotadas. Para cambios mayores, divide el trabajo en [Equipos de agentes](docs/content/es/workspace/orca.md) con árboles Git separados antes de iniciar **Plan & Run**.
+Para una consulta puntual, adjunta archivos con `@` o pega capturas anotadas. Para cambios mayores, divide el trabajo en [Equipos de agentes](docs/content/es/workspace/automation-and-goals.md) con árboles Git separados antes de iniciar **Plan & Run**.
 
 ![Equipo Agente · Delega en árboles Git aislados](docs/public/readme/es-team.png)
 
@@ -114,7 +114,7 @@ Usa `/diff` junto al chat para confirmar si cada nota conserva su temporizador y
 
 [![Git Diff · Revisa cambios y comentarios junto al chat](docs/public/readme/es-diff.png)](docs/public/screens/es-diff.webp)
 
-[Herramientas locales](docs/content/es/models/local.md) · [Revisión de código](docs/content/es/workspace/review.md)
+[Herramientas locales](docs/content/es/models/supported-clis.md) · [Revisión de código](docs/content/es/workspace/diff-review.md)
 
 ## 3 · Entrega en equipo
 
@@ -122,13 +122,13 @@ Usa `/diff` junto al chat para confirmar si cada nota conserva su temporizador y
 
 1. Ejecuta en paralelo la revisión de textos y las pruebas de regresión.
 2. Lleva ambos resultados a un paso de aprobación para que el responsable decida el comportamiento tras recargar.
-3. Programa verificaciones recurrentes por separado con [tareas programadas](docs/content/es/workspace/agents.md).
+3. Programa verificaciones recurrentes por separado con [tareas programadas](docs/content/es/workspace/automation-and-goals.md).
 
 Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tareas o pospón dos horas las tareas de menor prioridad.
 
 [![Workflow · Dos verificaciones convergen en una aprobación humana](docs/public/readme/es-approval.png)](docs/public/screens/es-approval.webp)
 
-[Flujos con aprobación](docs/content/es/workspace/workflow.md) · [Tareas programadas](docs/content/es/workspace/agents.md)
+[Flujos con aprobación](docs/content/es/workspace/automation-and-goals.md) · [Tareas programadas](docs/content/es/workspace/automation-and-goals.md)
 
 ## En qué se diferencia MateOne
 
@@ -149,7 +149,7 @@ Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tare
 | Cuenta de equipo y repositorio local | Híbrido | Java gestiona cuentas, sesiones compartidas y aprobaciones; tu motor Rust local procesa archivos, Git y CLI. |
 | Solo navegador o contenedores | Solo servidor | El servidor remoto usa únicamente los servicios y rutas a los que tiene acceso. |
 
-[Ajustes de conexión](docs/content/es/start/settings.md) · [Datos locales y copias](docs/content/es/engineering/storage.md)
+[Ajustes de conexión](docs/content/es/support/config-schema.md) · [Datos locales y copias](docs/content/es/security/data-privacy.md)
 
 ## Arquitectura dual
 
@@ -157,7 +157,7 @@ Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tare
 
 [![Espacio de trabajo, plano de control Java, plano Rust y almacenamiento](docs/public/architecture.es.png)](docs/public/architecture.es.svg)
 
-[Seguir una petición](docs/content/es/engineering/architecture.md) · [Crear instaladores](docs/content/es/engineering/packaging.md) · [Architecture notes](ARCHITECTURE.md)
+[Seguir una petición](docs/content/es/support/architecture-dev.md) · [Crear instaladores](docs/content/es/support/architecture-dev.md) · [Architecture notes](ARCHITECTURE.md)
 
 ## Privacidad y datos locales
 
@@ -167,12 +167,12 @@ Si vuelves más tarde, busca **Necesita tu intervención** en la bandeja de tare
 
 ## Más información
 
-¿Usas Codex, Claude Code o Gemini CLI a la vez? Revisa la [comparativa entre Orca, T3 Code, AionUi, cmux, Happy y MateOne](docs/content/es/start/compare.md).
+¿Usas Codex, Claude Code o Gemini CLI a la vez? Revisa la [comparativa entre Orca, T3 Code, AionUi, cmux, Happy y MateOne](docs/content/es/start/product.md).
 
-¿Ya usas Magpie? [Conecta su pasarela](docs/content/es/models/local.md#conectar-magpie) para sincronizar tus modelos y grupos de enrutamiento activos.
+¿Ya usas Magpie? [Conecta su pasarela](docs/content/es/models/supported-clis.md) para sincronizar tus modelos y grupos de enrutamiento activos.
 
 - **Uso diario** · [Guía en español](docs/content/es/start/home.md) · [13 Guías prácticas (Prompts y Revisión)](docs/content/es/playbooks/prompt-engineering.md) · [Revisión Adversarial](docs/content/es/playbooks/adversarial-review.md) · [30 CLI locales y puente](docs/CLI_AND_BRIDGE.md) · [Blender 3D y MCP](docs/content/es/workspace/blender-mcp.md)
-- **Despliegue y API** · [Instalación e inicio](docs/content/es/start/install.md) · [Referencia API](docs/API.md) · [Architecture](ARCHITECTURE.md)
+- **Despliegue y API** · [Instalación e inicio](docs/content/es/start/quickstart.md) · [Referencia API](docs/API.md) · [Architecture](ARCHITECTURE.md)
 - **Contribuir** · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md) · [v0.3.1 Release Notes](docs/releases/en/0.3.1.md) · [v0.3.0 Release Notes](docs/releases/en/0.3.0.md) · [Security](SECURITY.md) · [Toda la documentación](docs/README.md)
 
 ## Ayuda y contribuciones

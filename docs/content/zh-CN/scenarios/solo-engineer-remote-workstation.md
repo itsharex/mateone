@@ -12,7 +12,7 @@
 
 1. 打开左下角账户胶囊或 **设置 → 远程连接**，开启家庭远程访问入口；通过配对码解锁，按需单独打开远程桌面、远程终端或 SSH 节点密钥分发开关。
 2. 所有已配对设备的状态、版本与在线拓扑通过 SSE 实时同步，支持优先级分组与 Wake-on-LAN（WOL）唤醒。
-3. 桌面端安装包与升级说明详见[桌面应用](../start/desktop.md)，完整功能说明见[产物与设备](../workspace/artifacts-and-devices.md)。
+3. 桌面端安装包与升级说明详见[桌面应用](../start/quickstart.md)，完整功能说明见[产物与设备](../workspace/automation-and-goals.md)。
 
 ## 用 `/goal` 绑定可验证里程碑，不用一直盯着屏幕
 

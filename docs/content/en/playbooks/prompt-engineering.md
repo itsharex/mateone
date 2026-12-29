@@ -4,7 +4,7 @@ Writing "fix the login bug" usually sends a coding agent across unrelated files 
 
 ## Why Vague Prompts Fail
 
-Compare the four most common pitfalls with concrete rewrites. Pair these patterns with `/files` and `/diff` as described in [Chat tips](../workspace/chat.md).
+Compare the four most common pitfalls with concrete rewrites. Pair these patterns with `/files` and `/diff` as described in [Chat tips](../workspace/cli-management.md).
 
 | Vague Prompt | Why It Breaks | Better Prompt |
 | --- | --- | --- |

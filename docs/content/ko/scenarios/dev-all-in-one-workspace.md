@@ -21,9 +21,9 @@
 
 ## 첫날 10분 세팅 순서
 
-1. **더 보기 → 코드 및 Git**에서 주 저장소를 열고 [코드 및 Git 가이드](../workspace/git-studio.md)에 따라 기록·리더·PR 탭을 익힙니다.
-2. **더 보기 → 데이터베이스**에서 자동 탐색을 눌러 `.env`나 `docker-compose.yml`의 로컬 DB를 연결합니다([멀티 DB 워크벤치](../workspace/database.md)).
-3. `⌘K`로 **오프라인 툴킷**을 열어 JWT 확인, 정규식 테스트, 포트 점검을 해보고 제목 표시줄을 더블클릭해 오른쪽 워크벤치에 내장합니다([API 및 툴킷](../workspace/dev-workbench.md)).
+1. **더 보기 → 코드 및 Git**에서 주 저장소를 열고 [코드 및 Git 가이드](../workspace/diff-review.md)에 따라 기록·리더·PR 탭을 익힙니다.
+2. **더 보기 → 데이터베이스**에서 자동 탐색을 눌러 `.env`나 `docker-compose.yml`의 로컬 DB를 연결합니다([멀티 DB 워크벤치](../workspace/workbench-tools.md)).
+3. `⌘K`로 **오프라인 툴킷**을 열어 JWT 확인, 정규식 테스트, 포트 점검을 해보고 제목 표시줄을 더블클릭해 오른쪽 워크벤치에 내장합니다([API 및 툴킷](../workspace/workbench-tools.md)).
 
 ## 한곳에 모았을 때 보안이 나아지는 이유
 

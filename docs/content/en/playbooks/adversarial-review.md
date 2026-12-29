@@ -12,7 +12,7 @@ git diff --stat
 git diff --cached --stat
 ```
 
-Let tooling catch formatting, unused imports, and compiler errors. Remember: `/review` sends **unstaged** diffs immediately; inspect staged edits under the Staged tab in `/diff` (see [Code review](../workspace/review.md)).
+Let tooling catch formatting, unused imports, and compiler errors. Remember: `/review` sends **unstaged** diffs immediately; inspect staged edits under the Staged tab in `/diff` (see [Code review](../workspace/diff-review.md)).
 
 ## Grade Findings with P0 / P1 / P2
 

@@ -43,4 +43,4 @@ Spec aprobada. Ejecuta solo el paso 1 (componente de logs y su test unitario).
 No toques archivos fuera de la lista. Ejecuta las pruebas, pega la salida y detente en /diff.
 ```
 
-Divide cambios grandes en 2–4 entregas revertibles y revisa `/diff` tras cada una. Consulta [Consejos de chat](../workspace/chat.md) y [Refactorización segura de código legado](./legacy-refactoring.md).
+Divide cambios grandes en 2–4 entregas revertibles y revisa `/diff` tras cada una. Consulta [Consejos de chat](../workspace/cli-management.md) y [Refactorización segura de código legado](./legacy-refactoring.md).

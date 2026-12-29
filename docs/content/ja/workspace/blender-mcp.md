@@ -12,7 +12,7 @@ MateOne は 2 つの 3D ワークフローを使い分けられます。ゼロ�
 
 ## Blender と uvx をインストールして確認
 
-ターミナルで以下のコマンドを実行し、`blender` と `uvx` が使えることを確認します。ローカル CLI の基本設定は[ローカルツール](../models/local.md)を参照してください。
+ターミナルで以下のコマンドを実行し、`blender` と `uvx` が使えることを確認します。ローカル CLI の基本設定は[ローカルツール](../models/supported-clis.md)を参照してください。
 
 ```bash
 brew install --cask blender

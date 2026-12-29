@@ -26,8 +26,8 @@ With zero permanent sidebar clutter, press `⌘K` anywhere to open the **Offline
 
 ## Hand Failing Requests Straight to Your Coding CLI
 
-- When an assertion fails, send the redacted request and response straight into chat so a local CLI (see [Local tools](../models/local.md)) can inspect the handler.
-- Click **Generate Edge-Case Tests** to create missing-param, auth, and malformed-input checks; see [API & DevToolkit](../workspace/dev-workbench.md) for all endpoints.
+- When an assertion fails, send the redacted request and response straight into chat so a local CLI (see [Local tools](../models/supported-clis.md)) can inspect the handler.
+- Click **Generate Edge-Case Tests** to create missing-param, auth, and malformed-input checks; see [API & DevToolkit](../workspace/workbench-tools.md) for all endpoints.
 
 ## Practical Checklist
 

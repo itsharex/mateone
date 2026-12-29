@@ -1,31 +1,43 @@
-# Compara respuestas
+# Comparación en Arena
 
-Envía una pregunta a dos modelos. Cada lado realiza una petición y puede generar un cargo.
+Al terminar esta página podrás ejecutar un mismo prompt en dos modelos o CLI en paralelo, ocultar marcas con el modo ciego, registrar victorias W-L-T y exportar un informe en Markdown.
 
-## Prepara los dos lados
+## Comparativa de modos
 
-**Debajo del mensaje** → **Arena** → A / B
+| Modo | Visualización | Cuándo usarlo |
+| --- | --- | --- |
+| Paralelo estándar | Muestra nombre, latencia y tokens en tiempo real | Medir rapidez y precisión |
+| Modo ciego (Blind) | Oculta el modelo y mezcla columnas hasta votar | Evitar sesgos en decisiones técnicas |
+| Vista Diff en línea | Resalta diferencias entre ambas respuestas | Comparar SQL, parches o requisitos |
 
-Activa Arena bajo el cuadro de texto. Usa los preajustes rápidos (`Local vs Nube`, `Modelo vs CLI`, `CLI vs CLI`) o pulsa `⇄ VS` para intercambiar A y B. Empieza con una tarea de texto para evitar ediciones simultáneas.
+## Lanzar una comparación
 
-![Arena · Selecciona ambos modelos antes de enviar](../../../public/screens/es-arena.webp)
-
-## Evalúa el resultado
-
-Usa el [ejemplo de las notas](../start/intro.md#envía-tu-primer-mensaje). ¿Qué nota se recupera? ¿Los tiempos son independientes? ¿Qué ocurre al recargar?
+1. Abre **Arena** y elige dos motores o ajustes rápidos (combina API en la nube, Ollama y las 30 CLI).
+2. Activa el **Modo ciego** si deseas evaluar sin sesgo; puedes intercambiar columnas en cualquier momento.
+3. Envía un prompt con criterios verificables:
 
 ```text
-Compara dos diseños para deshacer borrados a los 0 y 6 s.
-Recupera la segunda nota a los 9 s. Enumera los botones disponibles a los 9, 10 y 16 s.
-Señala los supuestos sobre la recarga de la página.
+Compara dos diseños para deshacer eliminaciones:
+A. Un solo temporizador global; el nuevo borrado reemplaza al anterior.
+B. Un temporizador independiente por elemento.
+Borra Informe en t=0s, Presupuesto en t=6s y pulsa Deshacer en t=9s.
+Muestra una tabla en t=0, 6, 9, 10, 16s y señala los casos límite.
 ```
 
-## Continúa la conversación
+4. Al terminar ambos flujos, revisa la barra superior de métricas (latencia, longitud y errores).
 
-Adopta la respuesta más clara y pide una tabla de estados. Si falla un lado, comprueba sus permisos y cuota antes de repetir.
+![Vista Arena mostrando dos respuestas en paralelo](../../../public/screens/es-arena.webp)
 
-Copia los detalles útiles del otro lado antes de adoptar una respuesta. Revisa en la barra de resumen la velocidad, similitud, tokens y coste; pulsa `Alt+B` para el **Modo ciego** (oculta nombres y proveedores incluso en críticas y juez) y `Alt+D` para **Diff View** (`Solo diferencias` + bloques plegables). Registra un **Empate** o adopta al ganador para actualizar la clasificación **W-L-T**, y copia o descarga el informe `.md`. El panel se cierra y solo se guarda la respuesta elegida. Si falla una petición, puedes reintentar ese lado.
+## Votar, adoptar y exportar
 
-## Si las respuestas discrepan
+- **Ranking W-L-T**: Marca victoria izquierda, derecha o empate para actualizar el historial local.
+- **Adoptar ganadora**: Lleva la mejor propuesta al chat principal para aplicarla con tu CLI.
+- **Exportar `.md`**: Guarda el prompt, ambas salidas, métricas y conclusión para adjuntar al PR.
 
-Con ambas respuestas listas, pulsa Iniciar debate de consenso. Cada lado lee la propuesta del otro y un juez resume las diferencias. Estas consultas pueden tener un coste adicional. Confirma qué debe ocurrir al recargar antes de aceptar. Para repartir tareas usa [Equipos de agentes](orca.md).
+> **Nota:** Usar dos modelos de razonamiento costosos consume el doble de cuota. Filtra primero con modelos ligeros o modo `plan`.
+
+## Siguientes pasos
+
+- Revisar y aplicar cambios: [Revisión Diff y aplicación](diff-review.md)
+- Gestionar CLI y puente `:8081`: [Gestión unificada de CLI](cli-management.md)
+- Ver guía de revisión de diseño: [Revisión ciega en Arena](../playbooks/arena-design-review.md)

@@ -1,49 +1,64 @@
-# Many agents. One workspace.
+# Why MateOne
 
-MateOne is an open-source AI workspace. Start with a bug report, compare two explanations and ask a coding agent to check the repository. Here’s how a ten-second promise can turn into a six-second window.
+MateOne puts **30 AI coding CLIs** (16 via ACP), a local Rust DLP proxy, parallel Arena comparison, and line-level Git Diff Review inside one self-hostable desktop workbench. After reading this page, you can decide which concrete bottlenecks MateOne solves compared with running raw CLIs in separate terminals.
 
-[Get started](intro.md) [Connect a model](../models/models.md) [Choose a tool](compare.md)
+## Running CLIs Directly vs MateOne
 
-## Two deletions. What does Undo bring back?
+When you maintain multiple repositories and mix local models with cloud CLIs, friction comes from context switching, secret leakage, and inconsistent review gates.
 
-“Allow Undo for ten seconds.” Delete Report at 0s, then Budget at 6s. At 9s you press Undo. Switch between these sample answers to test the promise.
+| Dimension | Running CLIs Directly | MateOne Workbench |
+| --- | --- | --- |
+| Multi-CLI discovery & auth | Remember 30 flag sets, env vars, and login sessions separately | Auto-scans `PATH` for 30 CLIs (9 domestic + 21 global, 16 ACP) and reuses existing logins |
+| Outbound secret protection | API keys, private IPs, JWTs, and DSNs leave your machine verbatim | Local Rust DLP (`127.0.0.1:8081`) redacts secrets before egress and restores placeholders locally |
+| Multi-model evaluation | Open multiple terminal tabs and copy-paste prompts manually | Arena runs the same prompt in parallel with blind mode and `.md` export |
+| Code writes & review | CLIs write directly to disk, or you switch to a heavy IDE to inspect diffs | Built-in Rust code reader, Git graph, blame, and inline line comments before merging |
+| Companion dev tooling | Separate apps for SSH, DB clients, API testing, and web encoders | SSH/SFTP, multi-DB read-only audit, HTTP/HAR runner, and `⌘K` offline toolkit in one window |
+| Permission guardrails | Every CLI exposes different approval flags and risk boundaries | Shared 4-level permission modes (Ask / Plan / Auto / Full Access) and approval gates |
+| Crash recovery & long runs | Killed terminal drops state and unfinished edits | Local session persistence, crash auto-resume, and `/goal` background loop |
+| Solo vs team deployment | Personal scripts diverge from team compliance needs | Solo mode requires no Java and sends zero telemetry; team mode adds self-hosting and audit logs |
 
-- **Latest only** The new notification replaces the previous one.
+## Architecture and Core Loop
 
-  At 9s, Budget returns. Report lost its Undo button at 6s, four seconds early.
+In solo local mode, the desktop app drives the local Rust engine (`127.0.0.1:8081–8084`) with no Java backend or database required. Any cloud request routed through the local bridge port `:8081` passes the DLP gate before reaching a CLI or LLM API.
 
-- **Independent timers** Each note keeps a named Undo button.
+```mermaid
+flowchart LR
+  W["Workspace & Prompt"] --> R["Local Rust Core (:8081-:8084)"]
+  R --> D["Local DLP Gate (dlp-policy.json)"]
+  D -->|"Redacted payload"| C["30 CLI Adapters / Cloud LLM APIs"]
+  D -->|"exemptLocalUpstreams"| L["Ollama / LM Studio / Magpie"]
+  C -->|"Restore placeholders locally"| G["Git Diff Review & Local Disk"]
+  L --> G
+```
 
-  At 9s, undo Budget. You still have a second to recover Report, too.
+Run the same specification through two models side by side to catch blind spots early.
 
-If you choose independent timers, write down the test. Deleting a second note must leave the first button and its original deadline intact.
+![Arena comparison: side-by-side outputs from two models for one prompt](../../../public/screens/en-arena.webp)
 
-**Reverse the test.** Restore Report at 9s instead. Budget should expire at 16s. If both buttons disappear, the timers are still coupled.
+When a task modifies files, inspect the diff line by line and attach feedback before accepting changes.
 
-## Ask once, compare both answers
+![Diff review: inspect line-level changes with inline comments](../../../public/screens/en-diff.webp)
 
-In Arena, select two models and ask what appears at 6, 9 and 10 seconds. Each side makes a separate request and may incur a charge.
+High-impact tool calls pause for explicit confirmation according to the active permission mode.
 
-![Choose the two models in Arena.](../../../public/screens/en-arena.webp)
+![Approval gate: pause tool execution until you confirm](../../../public/screens/en-approval.webp)
 
-If A gets the timing right but B mentions a page refresh, copy B’s question before accepting A. Only the accepted answer joins the chat. For a second pass, choose **Start Consensus Debate** and check which assumptions the two sides challenge. [Compare models](../workspace/arena.md)
+## When to Use MateOne (and When Not To)
 
-## Check the actual code
+| Your Situation | Recommended Setup | Why |
+| --- | --- | --- |
+| You use ≥ 2 coding CLIs or mix cloud APIs with local models | MateOne (solo local mode) | Zero Java, zero telemetry, unified sessions and probe status |
+| Repos contain secrets, internal IPs, or PII fields | MateOne + local DLP | `:8081` defaults to `redact` and stores masked audit previews only |
+| Your team needs shared routing, quotas, and audit trails | MateOne (self-hosted team mode) | Docker Compose stack with Java, Postgres, and Rust runtime |
+| You occasionally run one CLI command over a headless TTY | Native CLI directly | No need to launch a desktop GUI |
 
-Open your repository on desktop. You can [split the work in Agent Teams](../workspace/orca.md) if you want separate implementation and test reports. Ask a coding agent to locate the delete handler, notification and timer, then propose a failing test before editing. Use `/diff` to see whether the second deletion still cancels the first timer. `/review` sends unstaged changes immediately. Check what you can share before using a cloud model.
+> **Note:** MateOne does not bundle cloud model weights or replace upstream CLI subscriptions and API billing. Existing local CLI credentials remain on your machine.
 
-![Inspect the Git changes in the workspace.](../../../public/screens/en-diff.webp)
+## Next Steps
 
-[Local tools](../models/local.md) · [Code review](../workspace/review.md)
-
-## Decide what needs approval
-
-With the team backend, run copy review and regression checks in parallel. Route both results to an approver. The next configured step determines what happens after approval.
-
-![A human approval step in a workflow.](../../../public/screens/en-approval.webp)
-
-[Test a scheduled task](../workspace/agents.md) · [Set up approvals](../workspace/workflow.md)
-
-## Pick your starting point
-
-Use a team model for your [first review](intro.md), [connect your API key](../models/provider.md) or open a repository in the [desktop app](desktop.md). Check [local data](../engineering/storage.md) for chat storage. Cloud models still receive requests.
+| Goal | Guide |
+| --- | --- |
+| Install MateOne, detect local CLIs, and complete one verified task in 3–5 minutes | [3-Minute Quickstart](quickstart.md) |
+| Inspect DLP rules, before/after examples, and `curl` dry-run verification | [Local DLP Redaction](../security/dlp.md) |
+| Connect local CLIs, Ollama, LM Studio, or Magpie | [Local Tools and Models](../models/supported-clis.md) |
+| Run parallel comparisons and line-level Diff Review on real repos | [Arena Comparison](../workspace/arena.md) · [Code Review](../workspace/diff-review.md) |

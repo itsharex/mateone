@@ -105,7 +105,7 @@ header {
   position: relative;
 }
 header.is-home .header-inner {
-  max-width: 1120px;
+  max-width: 1200px;
   margin-inline: auto;
   padding-inline: 24px;
 }
@@ -140,8 +140,11 @@ header.is-home .brand {
 }
 .top-nav {
   height: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
   padding: 0;
   margin-left: 20px;
+  margin-right: 12px;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -156,7 +159,7 @@ header.is-home .top-nav {
   display: inline-flex;
   align-items: center;
   height: 34px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 8px;
   color: var(--muted);
   font-size: 14px;
@@ -191,7 +194,7 @@ header.is-home .controls {
   background: var(--panel);
   border: 1px solid var(--line);
   color: var(--muted);
-  width: 204px;
+  width: 176px;
   margin-right: 8px;
   padding: 7px 11px;
 }
@@ -294,6 +297,21 @@ aside {
 }
 .nav-items {
   padding: 2px 0 6px;
+}
+.nav-archive {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.nav-subgroup + .nav-subgroup {
+  margin-top: 10px;
+}
+.nav-sublabel {
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
 }
 :is(aside, .drawer) nav a {
   padding: 8px 12px;

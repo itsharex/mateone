@@ -292,6 +292,10 @@ try {
       }
       ctrl.setFilmOpen(true);
       ctrl.ensureScene();
+      (document.getElementById('live-demo') || ctrl.stage).scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
       const { mountFilmPlayer } = await import('./film-player.jsx');
       activeFilm = mountFilmPlayer({
         stage: ctrl.stage,

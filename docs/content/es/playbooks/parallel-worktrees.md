@@ -12,7 +12,7 @@ Si solo buscas debatir arquitectura sin editar código, usa primero [Revisión d
 
 ## Iniciar la carrera en `/teams`
 
-Abre `/teams` (ver [Equipos de agentes](../workspace/orca.md)), activa **Worktree aislado** para cada miembro y envía el mismo contrato de aceptación:
+Abre `/teams` (ver [Equipos de agentes](../workspace/automation-and-goals.md)), activa **Worktree aislado** para cada miembro y envía el mismo contrato de aceptación:
 
 ```text
 Mismo fallo, resuelto en paralelo dentro de worktrees aislados:
@@ -34,7 +34,7 @@ git status --short
 git diff --stat
 ```
 
-Compara tamaño del diff, resultado idéntico de las pruebas y ausencia de archivos sueltos o dependencias nuevas. Revisa [Revisión de código](../workspace/review.md) para validar el área de staging.
+Compara tamaño del diff, resultado idéntico de las pruebas y ausencia de archivos sueltos o dependencias nuevas. Revisa [Revisión de código](../workspace/diff-review.md) para validar el área de staging.
 
 ## Fusionar el ganador y limpiar el resto
 

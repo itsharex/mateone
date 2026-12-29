@@ -6,17 +6,17 @@
 
 ## 16:40–16:44：测试先用统一日志锁定慢请求 TraceID
 
-告警触发后，测试同学不等开发上机，直接打开 **更多 → SSH 运维 → 统一日志**，输入报错接口名与 `TraceID` 过滤出慢请求堆栈，发现卡死在 `order_settlement` 表的汇总查询上，同时排除容器 OOM 重启；相关步骤见[接口与工具箱](../workspace/dev-workbench.md)。
+告警触发后，测试同学不等开发上机，直接打开 **更多 → SSH 运维 → 统一日志**，输入报错接口名与 `TraceID` 过滤出慢请求堆栈，发现卡死在 `order_settlement` 表的汇总查询上，同时排除容器 OOM 重启；相关步骤见[接口与工具箱](../workspace/workbench-tools.md)。
 
 ## 16:45–16:47：后端只读连库跑 EXPLAIN 验证索引缺失
 
-后端打开 **更多 → 数据库**（复用同一工作台，详见[多数据库工作台](../workspace/database.md)），用只读模式执行 `db_explain`，确认本周新增的筛选条件没有命中联合索引，触发了全表扫描。所有 SQL 均经过 AST 守卫与 SHA-256 哈希链审计账本留档。
+后端打开 **更多 → 数据库**（复用同一工作台，详见[多数据库工作台](../workspace/workbench-tools.md)），用只读模式执行 `db_explain`，确认本周新增的筛选条件没有命中联合索引，触发了全表扫描。所有 SQL 均经过 AST 守卫与 SHA-256 哈希链审计账本留档。
 
 ![MateOne 数据库工作台：安全审计、SQL 执行与数据源巡检视图。](../../../public/tutorials/v032/mateone-v032-database.png)
 
 ## 16:48–16:51：代码与 Git 工作台查 Blame、最小修复并提交 PR
 
-- 在 **更多 → 代码与 Git**（见[代码与 Git 工作台](../workspace/git-studio.md)）开启按需 Blame 找到上周引入该条件的具体提交。
+- 在 **更多 → 代码与 Git**（见[代码与 Git 工作台](../workspace/diff-review.md)）开启按需 Blame 找到上周引入该条件的具体提交。
 - 在隔离 Worktree / 当前分支补上迁移索引与参数边界校验，用单测跑通红绿验证，在 **待提交** 核对双栏 Diff 后直接提交并发起 PR。
 
 ## 16:52–16:55：接口断言重放验证延迟恢复，归档复盘证据

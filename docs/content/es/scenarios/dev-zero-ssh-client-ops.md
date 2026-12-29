@@ -29,5 +29,5 @@ Salta una alerta con un 4 % de respuestas `502` en el flujo de compra. Estás en
 ## Lista rápida de control
 
 - Agrupa hosts de staging y producción para comprobaciones masivas de solo lectura.
-- Si faltan Docker o `kubectl`, la vista se degrada sin errores; consulta [API y herramientas](../workspace/dev-workbench.md).
+- Si faltan Docker o `kubectl`, la vista se degrada sin errores; consulta [API y herramientas](../workspace/workbench-tools.md).
 - Vigila las métricas del host durante un minuto tras cada reinicio para confirmar estabilidad.

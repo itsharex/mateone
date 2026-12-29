@@ -26,6 +26,6 @@
 
 ## 大仓评审小贴士
 
-- 查看全部分支时再手动点左侧 **全部分支**，日常只看 `HEAD` 最快；更多参数见[代码与 Git 工作台](../workspace/git-studio.md)。
-- 遇到关键改动，可以结合对话里的[代码审查](../workspace/review.md)让智能体按 P0/P1 严重度补一遍盲点检查。
+- 查看全部分支时再手动点左侧 **全部分支**，日常只看 `HEAD` 最快；更多参数见[代码与 Git 工作台](../workspace/diff-review.md)。
+- 遇到关键改动，可以结合对话里的[代码审查](../workspace/diff-review.md)让智能体按 P0/P1 严重度补一遍盲点检查。
 - 外部终端执行完 `git commit` 或 `git pull` 后，切回 MateOne 窗口即自动静默同步状态。

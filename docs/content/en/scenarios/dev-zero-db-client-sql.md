@@ -25,8 +25,8 @@ You just cloned a billing service whose `.env` points at PostgreSQL, `docker-com
 Exposing `db_*` MCP tools safely requires strict runtime checks:
 
 - **AST SQL guard**: Parses statements before execution to block unauthorized `DROP`, `TRUNCATE`, `DELETE`/`UPDATE` without `WHERE`, and unsafe functions. SQLite enforces strict path boundaries.
-- **Masking & TOCTOU tokens**: Sensitive fields are masked across three anti-bypass layers. Guarded writes require a one-time TOCTOU approval token issued in **Security & Audit**—matching the discipline of [Code review](../workspace/review.md).
-- **SHA-256 hash-chained audit ledger**: Every executed query chains into a tamper-evident log verifiable anytime inside the workbench. Full details live in [Multi-Database Workbench](../workspace/database.md).
+- **Masking & TOCTOU tokens**: Sensitive fields are masked across three anti-bypass layers. Guarded writes require a one-time TOCTOU approval token issued in **Security & Audit**—matching the discipline of [Code review](../workspace/diff-review.md).
+- **SHA-256 hash-chained audit ledger**: Every executed query chains into a tamper-evident log verifiable anytime inside the workbench. Full details live in [Multi-Database Workbench](../workspace/workbench-tools.md).
 
 ## Practical Tips
 

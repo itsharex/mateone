@@ -28,7 +28,7 @@ Restricciones:
 
 - **Instantáneas locales automáticas**: En proyectos gestionados puedes revertir un turno o un archivo al instante si algo se desvía.
 - **Cambios en varios archivos**: Usa un worktree aislado y fusiona solo con todo en verde.
-- **Qué vigilar en `/diff`**: Consulta [Revisión de código](../workspace/review.md) y busca cambios silenciosos de valores por defecto, ramas o manejo de errores.
+- **Qué vigilar en `/diff`**: Consulta [Revisión de código](../workspace/diff-review.md) y busca cambios silenciosos de valores por defecto, ramas o manejo de errores.
 
 ## Elimina compatibilidad temporal solo al final
 

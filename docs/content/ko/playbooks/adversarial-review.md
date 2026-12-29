@@ -12,7 +12,7 @@ git diff --stat
 git diff --cached --stat
 ```
 
-포맷·미사용 변수·컴파일 오류는 도구에 맡깁니다. `/review`는 **미스테이지** Diff를 즉시 전송하므로, 스테이지된 변경은 `/diff`의 스테이지 탭에서 확인하세요([코드 검토](../workspace/review.md)).
+포맷·미사용 변수·컴파일 오류는 도구에 맡깁니다. `/review`는 **미스테이지** Diff를 즉시 전송하므로, 스테이지된 변경은 `/diff`의 스테이지 탭에서 확인하세요([코드 검토](../workspace/diff-review.md)).
 
 ## P0 / P1 / P2 심각도 기준
 

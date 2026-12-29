@@ -1,6 +1,6 @@
 [![MateOne · 多个智能体，一个工作台。](docs/public/readme/zh-CN-cover.png)](docs/public/readme/zh-CN-cover.svg)
 
-[English](README.md) · **简体中文** · [日本語](README.ja.md) · [Español](README.es.md) · [한국어](README.ko.md)　｜　[产品介绍](docs/content/zh-CN/start/product.md) · [快速开始](#快速开始) · [桌面应用](docs/content/zh-CN/start/desktop.md) · [双平面系统架构](#双平面系统架构)
+[English](README.md) · **简体中文** · [日本語](README.ja.md) · [Español](README.es.md) · [한국어](README.ko.md)　｜　[产品介绍](docs/content/zh-CN/start/product.md) · [快速开始](#快速开始) · [桌面应用](docs/content/zh-CN/start/quickstart.md) · [双平面系统架构](#双平面系统架构)
 
 [GitHub · 源代码](https://github.com/mateaix/mateone) · [发行版本](https://github.com/mateaix/mateone/releases) · [Issues](https://github.com/mateaix/mateone/issues)
 
@@ -10,7 +10,7 @@
 
 通过内置 Rust 桥接层，用你现有的订阅、API Key 或本地 Ollama / Magpie 统一驱动 **30 款本机编程 CLI**（Claude Code、Codex、Gemini、Kimi、Aider 等），并在请求离开本机前自动脱敏密钥与私网地址。在 Arena 里并排对比、用隔离 Git Worktree 并行开发、本机逐行审阅 Diff；需要团队权限、IM 审批与成本管控时，再按需启用同仓 Apache 2.0 的 Java 服务端。
 
-[试发第一条消息](docs/content/zh-CN/start/intro.md) · [接入本机 CLI](docs/content/zh-CN/models/local.md) · [审查补丁](docs/content/zh-CN/workspace/review.md) · [配置审批](docs/content/zh-CN/workspace/workflow.md)
+[试发第一条消息](docs/content/zh-CN/start/quickstart.md) · [接入本机 CLI](docs/content/zh-CN/models/supported-clis.md) · [审查补丁](docs/content/zh-CN/workspace/diff-review.md) · [配置审批](docs/content/zh-CN/workspace/automation-and-goals.md)
 
 ![MateOne v0.3.0 实机演示 — 场景应用、项目与无感 Git、MCP 接入、实时预览与圆明园 3D](docs/public/readme/mateone-demo.gif)
 
@@ -36,7 +36,7 @@
 | **桌面端签名自动更新** | 自 `v0.2.0` 起内置 Tauri v2 Ed25519 签名校验应用内自动更新（GitHub Releases 主源 + Gitee `docs/releases/latest-gitee.json` 回退）。 |
 | **纯 Rust 代码与 Git 工作台（`/git`）** | 免 IDE 四页签工作台（`mateone-git-studio`）：待提交与双栏 Diff（右键删除/放弃/加 `.gitignore`/定位）、彩色 SVG 拓扑提交历史、多标签虚拟化代码阅读（按需 Blame、`⌘P`/`⌘⇧F`/`⌘F`/`⌘⇧O`、标签右键全部关闭/关闭其他、8 标签 LRU 内存上限）与统一 PR 评审页签。针对大仓完成有界读取、零拷贝 `Arc` 缓存与提交后自动刷新。 |
 | **Artifacts、自动审批、护眼绿与导出打印** | `/artifacts` 工作室（`mateone-artifact-engine`、隔离域 `/a/{ref}/`、11 个 `artifact_*` MCP 工具、Three.js PBR 3D 评论锚点），`默认 / 自动审批 / 完全访问 / 规划` 权限模式，护眼绿主题与全页字号缩放（`90%–125%`），**CJK 感知智能表格**与全屏弹窗，完整 GFM HTML 导出与原生桌面打印/PDF（`desktop_print_webview`）。前端主包瘦身 **−56.8% gzip**。 |
-| **多数据库、接口与工具箱及 `v0.3.2` 升级** | 零 OpenSSL [多数据库工作台](docs/content/zh-CN/workspace/database.md)（PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL、MongoDB、ER 图、三层安全审计与 7 个 `db_*` MCP 工具）；[接口与测试、容器/K8s 与统一日志](docs/content/zh-CN/workspace/dev-workbench.md)及 **⌘K 极客离线工具箱**（右工作台内嵌全屏）；桌面端右键「打开方式」直达[代码与 Git](docs/content/zh-CN/workspace/git-studio.md)、[状态与设备](docs/content/zh-CN/workspace/artifacts-and-devices.md)、`/goal` 自治循环、嵌入式工作流、强退任务自动续跑与 Codex 预热池。 |
+| **多数据库、接口与工具箱及 `v0.3.2` 升级** | 零 OpenSSL [多数据库工作台](docs/content/zh-CN/workspace/workbench-tools.md)（PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL、MongoDB、ER 图、三层安全审计与 7 个 `db_*` MCP 工具）；[接口与测试、容器/K8s 与统一日志](docs/content/zh-CN/workspace/workbench-tools.md)及 **⌘K 极客离线工具箱**（右工作台内嵌全屏）；桌面端右键「打开方式」直达[代码与 Git](docs/content/zh-CN/workspace/diff-review.md)、[状态与设备](docs/content/zh-CN/workspace/automation-and-goals.md)、`/goal` 自治循环、嵌入式工作流、强退任务自动续跑与 Codex 预热池。 |
 
 ## 快速开始
 
@@ -56,7 +56,7 @@ npm --prefix apps/web ci
 make start
 ```
 
-保持终端运行。打开 [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local)，[接入一个模型](docs/content/zh-CN/models/models.md)，不带附件发送「只回复 OK」。收到回复说明模型连接可用。本机 CLI 也可能把提示词和代码发送到云端。
+保持终端运行。打开 [127.0.0.1:5173/chat?mode=local](http://127.0.0.1:5173/chat?mode=local)，[接入一个模型](docs/content/zh-CN/start/quickstart.md)，不带附件发送「只回复 OK」。收到回复说明模型连接可用。本机 CLI 也可能把提示词和代码发送到云端。
 
 ### 用 Docker Compose 启动团队工作台
 
@@ -73,7 +73,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-[MateOne](http://127.0.0.1:3000) · [安装与排查](docs/content/zh-CN/start/install.md) · [连接模式](docs/content/zh-CN/start/settings.md)
+[MateOne](http://127.0.0.1:3000) · [安装与排查](docs/content/zh-CN/start/quickstart.md) · [连接模式](docs/content/zh-CN/support/config-schema.md)
 
 > 产品说明写着「删除后 10 秒内可撤销」。测试同事却说，第 6 秒按钮就没了。
 
@@ -94,7 +94,7 @@ docker compose ps
 
 回答完成后，可查看汇总条（速度差与倍率、相似度、Token 与单槽费用），标记**平局**或采纳胜方以更新本地 **W-L-T 胜率排行榜**，一键复制或下载 `.md` 对比报告；也可点击「发起共识辩论」，让双方互相找漏洞并由裁判汇总假设。互审和汇总会增加模型调用。
 
-[试一次需求评审](docs/content/zh-CN/start/intro.md) · [模型对比](docs/content/zh-CN/workspace/arena.md)
+[试一次需求评审](docs/content/zh-CN/start/quickstart.md) · [模型对比](docs/content/zh-CN/workspace/arena.md)
 
 ## 2 · 协同开发
 
@@ -106,7 +106,7 @@ docker compose ps
 先写一条能复现问题的测试，等我确认后再改实现。
 ```
 
-只查计时器时，用 `@` 选取相关文件或直接粘贴批注截图即可。需要分工时，在[智能体团队](docs/content/zh-CN/workspace/orca.md)里给两位成员分配独立工作树再点「拆解并执行」。
+只查计时器时，用 `@` 选取相关文件或直接粘贴批注截图即可。需要分工时，在[智能体团队](docs/content/zh-CN/workspace/automation-and-goals.md)里给两位成员分配独立工作树再点「拆解并执行」。
 
 ![智能体团队 · 多角色在隔离 Git Worktree 中并行协作](docs/public/readme/zh-CN-team.png)
 
@@ -114,7 +114,7 @@ docker compose ps
 
 [![代码审查 · 在工作台右侧检查 Git 差异](docs/public/readme/zh-CN-diff.png)](docs/public/screens/zh-CN-diff.webp)
 
-[本机工具](docs/content/zh-CN/models/local.md) · [代码审查](docs/content/zh-CN/workspace/review.md)
+[本机工具](docs/content/zh-CN/models/supported-clis.md) · [代码审查](docs/content/zh-CN/workspace/diff-review.md)
 
 <details>
 <summary>工作台快捷操作与运行监控</summary>
@@ -141,7 +141,7 @@ docker compose ps
 
 [![团队交付 · 两条并行检查汇合到人工审批节点](docs/public/readme/zh-CN-approval.png)](docs/public/screens/zh-CN-approval.webp)
 
-[流程审批](docs/content/zh-CN/workspace/workflow.md) · [定时任务](docs/content/zh-CN/workspace/agents.md)
+[流程审批](docs/content/zh-CN/workspace/automation-and-goals.md) · [定时任务](docs/content/zh-CN/workspace/automation-and-goals.md)
 
 ## 和常见 AI 编程工具的区别
 
@@ -162,7 +162,7 @@ docker compose ps
 | 团队账号，电脑上有自己的仓库 | 混合模式 | Java 管理团队账号、共享会话和审批；本机 Rust 引擎处理本地文件、Git 与 CLI。 |
 | 只有浏览器，或只运行了容器服务端 | 仅远程后端 | 团队后端调用它自己能访问的模型与目录。 |
 
-[连接设置](docs/content/zh-CN/start/settings.md) · [本地数据与备份](docs/content/zh-CN/engineering/storage.md)
+[连接设置](docs/content/zh-CN/support/config-schema.md) · [本地数据与备份](docs/content/zh-CN/security/data-privacy.md)
 
 ## 双平面系统架构
 
@@ -172,7 +172,7 @@ docker compose ps
 
 桌面端与 Compose 均统一使用 Rust 端口 `8081–8084`。排查 `/diff` 失败时，先确认工作目录在哪台机器上，再检查对应的 `agent-runtime`。本机运行的 CLI 也可能访问云端模型。
 
-[技术架构](docs/content/zh-CN/engineering/architecture.md) · [桌面打包](docs/content/zh-CN/engineering/packaging.md) · [架构说明](ARCHITECTURE.md)
+[技术架构](docs/content/zh-CN/support/architecture-dev.md) · [桌面打包](docs/content/zh-CN/support/architecture-dev.md) · [架构说明](ARCHITECTURE.md)
 
 ## 隐私与本地数据
 
@@ -182,9 +182,9 @@ docker compose ps
 
 ## 进一步了解
 
-同时在用 Codex、Claude Code 或 Gemini CLI？[比较 Orca、T3 Code、AionUi、cmux、Happy 和 MateOne 怎样管理本机 CLI](docs/content/zh-CN/start/compare.md)。
+同时在用 Codex、Claude Code 或 Gemini CLI？[比较 Orca、T3 Code、AionUi、cmux、Happy 和 MateOne 怎样管理本机 CLI](docs/content/zh-CN/start/product.md)。
 
-已经在 Magpie 里配置了模型和路由组，可以[直接接入 Magpie](docs/content/zh-CN/models/local.md#接入-magpie)，再从工作台同步模型列表。
+已经在 Magpie 里配置了模型和路由组，可以[直接接入 Magpie](docs/content/zh-CN/models/supported-clis.md)，再从工作台同步模型列表。
 
 - **使用工作台** · [用户手册](docs/USER_GUIDE.md) · [13 篇 AI 编程实战攻略](docs/content/zh-CN/playbooks/prompt-engineering.md) · [对抗式 Review 闭环](docs/content/zh-CN/playbooks/adversarial-review.md) · [30 款本地 CLI 与模型桥接](docs/CLI_AND_BRIDGE.md) · [Blender 3D 与 MCP 教程](docs/content/zh-CN/workspace/blender-mcp.md)
 - **部署与集成** · [本地开发、桌面端与团队部署](docs/DEPLOYMENT.md) · [API 参考](docs/API.md) · [架构说明](ARCHITECTURE.md)

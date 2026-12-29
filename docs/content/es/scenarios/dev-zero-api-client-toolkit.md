@@ -24,8 +24,8 @@ Frontend reporta errores `401` ocasionales en `/auth/refresh`. Necesitas repetir
 
 ## Pasa fallos directamente a tu CLI de código
 
-- Envía la petición y respuesta redactadas al chat para que tu CLI local ([Herramientas locales](../models/local.md)) ubique el controlador afectado.
-- Usa la generación de pruebas límite para cubrir parámetros vacíos o inválidos; ver [API y herramientas](../workspace/dev-workbench.md).
+- Envía la petición y respuesta redactadas al chat para que tu CLI local ([Herramientas locales](../models/supported-clis.md)) ubique el controlador afectado.
+- Usa la generación de pruebas límite para cubrir parámetros vacíos o inválidos; ver [API y herramientas](../workspace/workbench-tools.md).
 
 ## Lista rápida
 

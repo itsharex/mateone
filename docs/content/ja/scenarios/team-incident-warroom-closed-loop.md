@@ -6,17 +6,17 @@
 
 ## 16:40–16:44：QA が統合ログで遅延 TraceID を特定
 
-アラート直後に QA が **その他 → SSH 運用 → 統合ログ** を開き、API 名と `TraceID` で絞り込みます。コンテナ再起動を除外した上で `order_settlement` 集計クエリの遅延を確認します（[API & ツールキット](../workspace/dev-workbench.md)）。
+アラート直後に QA が **その他 → SSH 運用 → 統合ログ** を開き、API 名と `TraceID` で絞り込みます。コンテナ再起動を除外した上で `order_settlement` 集計クエリの遅延を確認します（[API & ツールキット](../workspace/workbench-tools.md)）。
 
 ## 16:45–16:47：バックエンドが読み取り専用で実行計画を確認
 
-**その他 → データベース**（[マルチ DB ワークベンチ](../workspace/database.md)）で `db_explain` を実行し、今週追加した条件が複合インデックスを外れてフルスキャンしていることを確定します。全クエリは SHA-256 監査台帳に記録されます。
+**その他 → データベース**（[マルチ DB ワークベンチ](../workspace/workbench-tools.md)）で `db_explain` を実行し、今週追加した条件が複合インデックスを外れてフルスキャンしていることを確定します。全クエリは SHA-256 監査台帳に記録されます。
 
 ![MateOne データベースワークベンチ：SQL 実行・診断・セキュリティ監査ビュー。](../../../public/tutorials/v032/mateone-v032-database.png)
 
 ## 16:48–16:51：Blame 追跡・最小修正・PR 作成
 
-- **その他 → コード & Git**（[コード & Git ガイド](../workspace/git-studio.md)）で Blame を開き、原因コミットを特定します。
+- **その他 → コード & Git**（[コード & Git ガイド](../workspace/diff-review.md)）で Blame を開き、原因コミットを特定します。
 - インデックス追加とテスト検証を行い、左右差分を確認してコミット＆PR 作成まで済ませます。
 
 ## 16:52–16:55：API アサーション再実行で回復を確認

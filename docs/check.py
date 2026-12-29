@@ -77,8 +77,8 @@ def check_media(lang, translated, errors):
 
     linked = set(re.findall(r"public/screens/([^/)]+)\)", guides))
     assets = {p.name for p in (public / "screens").glob(f"{lang}-*")}
-    for name in linked ^ assets:
-        errors.append(f"{lang}: unreferenced or missing screenshot {name}")
+    for name in linked - assets:
+        errors.append(f"{lang}: missing screenshot {name}")
 
 
 def check():

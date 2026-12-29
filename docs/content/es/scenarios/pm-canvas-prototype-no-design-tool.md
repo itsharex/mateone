@@ -11,14 +11,14 @@ Negocio pide dividir aprobaciones de gasto en importe bajo automático y alto co
 ## Crea diagramas y HTML interactivo desde el lienzo
 
 1. Describe roles, umbrales y estados en lenguaje claro y genera primero un **diagrama Mermaid** ampliable a pantalla completa.
-2. Pide después un prototipo HTML interactivo en un solo archivo dentro de la vista previa aislada para probar botones, rechazos y reenvíos ([Uso del chat](../workspace/chat.md)).
+2. Pide después un prototipo HTML interactivo en un solo archivo dentro de la vista previa aislada para probar botones, rechazos y reenvíos ([Uso del chat](../workspace/cli-management.md)).
 3. Ajusta el flujo conversando (“exigir motivo en un modal al rechazar”) y obtén la v2 al instante.
 
 ## Publica en Artifacts con diff y reversión
 
 - Guarda el borrador aprobado en **Más → Artifacts**, servido desde un origen aislado seguro.
 - Compara diferencias entre v1 y v2 o revierte con un clic si prefieren el diseño anterior.
-- Exporta HTML/ZIP o comparte enlaces de prueba; consulta [Artifacts y dispositivos](../workspace/artifacts-and-devices.md).
+- Exporta HTML/ZIP o comparte enlaces de prueba; consulta [Artifacts y dispositivos](../workspace/automation-and-goals.md).
 
 ## Traspaso limpio a ingeniería
 

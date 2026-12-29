@@ -6,17 +6,17 @@ El jueves a las 16:40 la latencia del webhook de pagos salta a cuatro segundos. 
 
 ## 16:40–16:44: QA aísla el TraceID lento en registros unificados
 
-Tras saltar la alerta, QA abre **Más → SSH Ops → Registros unificados**, filtra por endpoint y `TraceID`, descarta reinicios de contenedores y detecta el retraso en una consulta sobre `order_settlement` ([API y herramientas](../workspace/dev-workbench.md)).
+Tras saltar la alerta, QA abre **Más → SSH Ops → Registros unificados**, filtra por endpoint y `TraceID`, descarta reinicios de contenedores y detecta el retraso en una consulta sobre `order_settlement` ([API y herramientas](../workspace/workbench-tools.md)).
 
 ## 16:45–16:47: Backend confirma el índice faltante en solo lectura
 
-Backend abre **Más → Base de datos** ([Banco multibases de datos](../workspace/database.md)) y lanza `db_explain` en solo lectura. El nuevo filtro no usa el índice compuesto y provoca escaneo completo. Todo queda en el libro SHA-256.
+Backend abre **Más → Base de datos** ([Banco multibases de datos](../workspace/workbench-tools.md)) y lanza `db_explain` en solo lectura. El nuevo filtro no usa el índice compuesto y provoca escaneo completo. Todo queda en el libro SHA-256.
 
 ![Banco de base de datos de MateOne con consola SQL, inspección y libro de auditoría.](../../../public/tutorials/v032/mateone-v032-database.png)
 
 ## 16:48–16:51: Blame, corrección mínima y PR
 
-- En **Más → Código y Git** ([Código y Git](../workspace/git-studio.md)) activa Blame para identificar el commit exacto.
+- En **Más → Código y Git** ([Código y Git](../workspace/diff-review.md)) activa Blame para identificar el commit exacto.
 - Añade la migración del índice y la prueba, revisa el diff lado a lado y abre el PR desde la misma pestaña.
 
 ## 16:52–16:55: Reenvío de aserciones API y archivo de evidencias

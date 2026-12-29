@@ -23,7 +23,7 @@ Payments just updated webhook signature validation and dropped an OpenAPI snippe
 ## Save Suites and Automate Daily Smoke Checks
 
 - Scripts written inside a managed project receive automatic local Git snapshots before each edit.
-- Schedule critical smoke suites to run before standup and summarize any failures; see [API & DevToolkit](../workspace/dev-workbench.md).
+- Schedule critical smoke suites to run before standup and summarize any failures; see [API & DevToolkit](../workspace/workbench-tools.md).
 
 ## Pre-Regression Checklist
 

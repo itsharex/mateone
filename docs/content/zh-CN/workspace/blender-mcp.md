@@ -12,7 +12,7 @@ MateOne 支持两条互补的 3D 创作路径：**无头 Blender CLI 脚本**适
 
 ## 安装并检查 Blender 与 uvx
 
-在终端执行以下命令安装 Blender 并确认 `blender` 与 `uvx` 可用。本机如未安装 CLI 工具，先参考[本机工具](../models/local.md)完成基础接入。
+在终端执行以下命令安装 Blender 并确认 `blender` 与 `uvx` 可用。本机如未安装 CLI 工具，先参考[本机工具](../models/supported-clis.md)完成基础接入。
 
 ```bash
 brew install --cask blender

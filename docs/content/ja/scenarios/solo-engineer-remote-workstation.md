@@ -12,7 +12,7 @@
 
 1. 左下のアカウントピルまたは **設定 → リモート接続** で自宅リモートアクセスを有効化します。ペアリング解除のもと、リモート画面・端末・SSH 鍵配布を個別に切り替えられます。
 2. 接続済み端末の状態・バージョン・トポロジーは SSE でリアルタイム同期され、優先グループと Wake-on-LAN（WOL）にも対応します。
-3. 導入手順は[デスクトップアプリ](../start/desktop.md)、詳細は[Artifacts とデバイス](../workspace/artifacts-and-devices.md)を参照してください。
+3. 導入手順は[デスクトップアプリ](../start/quickstart.md)、詳細は[Artifacts とデバイス](../workspace/automation-and-goals.md)を参照してください。
 
 ## `/goal` で検証可能なマイルストーンを管理
 

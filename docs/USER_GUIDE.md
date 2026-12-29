@@ -1,8 +1,8 @@
 # MateOne 工作台速查
 
-先看[产品介绍](content/zh-CN/start/product.md)，再跟着[初次使用](content/zh-CN/start/intro.md)走一遍完整任务，也可以按[文档站启动说明](README.md)在本地打开可搜索的文档站点。
+先看[产品介绍](content/zh-CN/start/product.md)，再跟着[初次使用](content/zh-CN/start/quickstart.md)走一遍完整任务，也可以按[文档站启动说明](README.md)在本地打开可搜索的文档站点。
 
-[工具选型](content/zh-CN/start/compare.md)对比了 Orca、T3 Code、AionUi、cmux、Happy 与 MateOne 管理多个本机 CLI 的方式；已有 Magpie 模型和路由组可以[直接接入](content/zh-CN/models/local.md#接入-magpie)。
+[工具选型](content/zh-CN/start/product.md)对比了 Orca、T3 Code、AionUi、cmux、Happy 与 MateOne 管理多个本机 CLI 的方式；已有 Magpie 模型和路由组可以[直接接入](content/zh-CN/models/supported-clis.md)。
 
 想系统提升 AI 编程效率与代码质量，可直接按这 **13 篇实战攻略**逐篇练习：[四段式提示词](content/zh-CN/playbooks/prompt-engineering.md) · [先规划再编码](content/zh-CN/playbooks/plan-before-code.md) · [上下文与记忆](content/zh-CN/playbooks/context-and-memory.md) · [并行 Worktree](content/zh-CN/playbooks/parallel-worktrees.md) · [盲测方案评审](content/zh-CN/playbooks/arena-design-review.md) · [对抗式 Review](content/zh-CN/playbooks/adversarial-review.md) · [证据排障与 TDD](content/zh-CN/playbooks/tdd-bug-hunting.md) · [多角色分工交接](content/zh-CN/playbooks/multi-agent-handoff.md) · [技能复利沉淀](content/zh-CN/playbooks/skill-compounding.md) · [存量安全重构](content/zh-CN/playbooks/legacy-refactoring.md) · [SSH 运维审查](content/zh-CN/playbooks/ssh-adversarial-ops.md) · [浏览器与桌面操控](content/zh-CN/playbooks/browser-computer-automation.md) · [自动化工程巡检](content/zh-CN/playbooks/scheduled-engineering-audits.md)。
 
@@ -26,7 +26,7 @@
 | 向模型提问 | `/chat` | 选一个模型，输入问题；想对比两家回答，先打开「对比 PK」。 |
 | 找回之前的任务 | `/inbox` | 按「待你确认 / 处理中 / 全部」筛选会话，查看未读结果。 |
 | 设置常用角色 | `/bots` | 新建伙伴，写清职责分工和默认使用的模型或本机 CLI。 |
-| [让多个智能体分工](content/zh-CN/workspace/orca.md) | 伙伴与群聊 / `/teams`（兼容 `/orca`） | 优先通过伙伴与群聊或对话内小队协同，独立旧团队页已收束精简。 |
+| [让多个智能体分工](content/zh-CN/workspace/automation-and-goals.md) | 伙伴与群聊 / `/teams`（兼容 `/orca`） | 优先通过伙伴与群聊或对话内小队协同，独立旧团队页已收束精简。 |
 | 触发嵌入式确定性工作流 | `/workflow`（融入应用与插件） | 在应用、插件或对话中按需调用纯 Rust 确定性工作流。 |
 | 周期性自动跑任务 | `/scheduler` | 选好 Cron 周期并手动试跑一次，确认输出符合预期（个人模式后台也照常执行）。 |
 | 追踪会话目标与里程碑 | `/goal`（对话斜杠命令） | 在对话内绑定可验证里程碑，支持失败退避恢复、安全网与总结卡。 |
@@ -136,10 +136,10 @@
 
 ## v0.3.2 新增核心工作台速览
 
-- **多数据库工作台与三层安全审计（`/database`）**：零 OpenSSL 支持 PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL 与 MongoDB；支持连接串自动识别、多 Tab SQL 编辑器、虚拟化结果网格、交互式 SVG ER 图、数据源巡检以及 AST 守卫 / 防绕过脱敏 / TOCTOU 审批 / SHA-256 哈希链审计。图文教程见 [多数据库工作台](content/zh-CN/workspace/database.md)。
-- **接口与测试（`/api-studio`）、容器/K8s 与统一日志（`/ssh`）**：内置纯 Rust HTTP 发送器（`{{var}}`、4 类断言、cURL/OpenAPI 导入）、HAR 抓包对比与 PRD 验收清单（AC）；SSH 运维新增「容器与 K8s」和「统一日志」（TraceID 检索、AI 归因报错）。图文教程见 [接口与工具箱](content/zh-CN/workspace/dev-workbench.md)。
+- **多数据库工作台与三层安全审计（`/database`）**：零 OpenSSL 支持 PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL 与 MongoDB；支持连接串自动识别、多 Tab SQL 编辑器、虚拟化结果网格、交互式 SVG ER 图、数据源巡检以及 AST 守卫 / 防绕过脱敏 / TOCTOU 审批 / SHA-256 哈希链审计。图文教程见 [多数据库工作台](content/zh-CN/workspace/workbench-tools.md)。
+- **接口与测试（`/api-studio`）、容器/K8s 与统一日志（`/ssh`）**：内置纯 Rust HTTP 发送器（`{{var}}`、4 类断言、cURL/OpenAPI 导入）、HAR 抓包对比与 PRD 验收清单（AC）；SSH 运维新增「容器与 K8s」和「统一日志」（TraceID 检索、AI 归因报错）。图文教程见 [接口与工具箱](content/zh-CN/workspace/workbench-tools.md)。
 - **⌘K 极客离线工具箱**：零侧边栏占位，集成 JWT 解析、Cron 预览、JSON Diff、正则测试、编解码/时间戳与本机监听端口；支持拖拽、最小化悬浮胶囊以及右侧工作台内嵌全屏。
-- **操作系统右键直达、强退自动续跑与 Codex 预热**：桌面端注册 14 组源码、Markdown 与文件夹关联，支持右键「打开方式 → MateOne」直达代码阅读器；应用强制结束重启后自动续跑未完成任务；Codex CLI 新增 `600s` TTL `app-server` 预热池、实时状态条与滚动命令输出尾部。图文教程见 [代码与 Git](content/zh-CN/workspace/git-studio.md) 与 [产物与设备](content/zh-CN/workspace/artifacts-and-devices.md)。
+- **操作系统右键直达、强退自动续跑与 Codex 预热**：桌面端注册 14 组源码、Markdown 与文件夹关联，支持右键「打开方式 → MateOne」直达代码阅读器；应用强制结束重启后自动续跑未完成任务；Codex CLI 新增 `600s` TTL `app-server` 预热池、实时状态条与滚动命令输出尾部。图文教程见 [代码与 Git](content/zh-CN/workspace/diff-review.md) 与 [产物与设备](content/zh-CN/workspace/automation-and-goals.md)。
 
 ![MateOne 代码与 Git 工作台](public/tutorials/v032/mateone-v032-git-studio.png)
 
