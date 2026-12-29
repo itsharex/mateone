@@ -4539,6 +4539,7 @@
   "artifacts.studio3d.recompile": "Blender で再コンパイル",
   "nav.git": "Git & Code",
   "nav.database": "データベース",
+  "nav.apiStudio": "API・テスト",
   "gitStudio.title": "Git & Code",
   "gitStudio.entryButton": "Git & Code",
   "gitStudio.selectProject": "Select project or repo",

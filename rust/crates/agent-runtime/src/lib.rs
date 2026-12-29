@@ -63,6 +63,7 @@ pub mod server_remote;
 pub mod server_schedules;
 pub mod server_security;
 pub mod server_ssh;
+pub mod server_workbench;
 pub mod server_workflows;
 pub mod ssh_tool_registry;
 pub mod toolchains;

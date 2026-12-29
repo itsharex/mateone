@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Cpu,
   Database,
+  FlaskConical,
   FolderKanban,
   GitBranch,
   GitPullRequest,
@@ -29,6 +30,10 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import { DesktopWindowControls } from './DesktopWindowControls';
 import { ShortcutCheatSheetModal } from './ShortcutCheatSheetModal';
 import { DeviceStatusModal } from '../features/devices/status/DeviceStatusModal';
+import {
+  DevToolkitModal,
+  OPEN_DEV_TOOLKIT_EVENT,
+} from '../features/workbench/DevToolkitModal';
 import { DeviceStatusHeaderPill } from '../features/devices/status/DeviceStatusHeaderPill';
 import { NewDeviceArrivalToast } from '../features/devices/status/NewDeviceArrivalToast';
 import { ControlledBanner } from '../features/devices/status/ControlledBanner';
@@ -102,6 +107,7 @@ export function AppShell({
   const setMobileMenuOpen = onMobileMenuOpenChange ?? setInternalMobileOpen;
   const [cmdOpen, setCmdOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [toolkitOpen, setToolkitOpen] = useState(false);
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(
     () => Object.keys(readUnreadSessionMap()).length,
@@ -134,11 +140,14 @@ export function AppShell({
       }
     };
     const onOpenShortcuts = () => setShortcutsOpen(true);
+    const onOpenToolkit = () => setToolkitOpen(true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('mateone:open-shortcuts', onOpenShortcuts);
+    window.addEventListener(OPEN_DEV_TOOLKIT_EVENT, onOpenToolkit);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mateone:open-shortcuts', onOpenShortcuts);
+      window.removeEventListener(OPEN_DEV_TOOLKIT_EVENT, onOpenToolkit);
     };
   }, [onNewChat, onSelectSection]);
 
@@ -156,6 +165,7 @@ export function AppShell({
     { id: 'projects', label: t('nav.projects'), icon: FolderKanban },
     { id: 'git', label: t('nav.git'), icon: GitBranch },
     { id: 'database', label: t('nav.database'), icon: Database },
+    { id: 'api-studio', label: t('nav.apiStudio'), icon: FlaskConical },
     { id: 'artifacts', label: t('nav.artifacts'), icon: Layers },
     { id: 'scheduler', label: t('nav.automations'), icon: CalendarClock },
     { id: 'ssh', label: t('nav.ssh'), icon: Terminal },
@@ -393,6 +403,10 @@ export function AppShell({
       <ShortcutCheatSheetModal
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+      <DevToolkitModal
+        open={toolkitOpen}
+        onClose={() => setToolkitOpen(false)}
       />
       <DeviceStatusModal onNavigateSection={(sec) => onSelectSection(sec)} />
       <NewDeviceArrivalToast />

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Search, Shield, Table2 } from 'lucide-react';
+import { Braces, Copy, Download, Search, Shield, Table2 } from 'lucide-react';
 import type { QueryResult } from './dbApi';
 
 export const RESULT_ROW_HEIGHT = 28;
@@ -57,6 +57,7 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
   const deferredFilter = useDeferredValue(filterText);
   const [copied, setCopied] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
+  const [viewMode, setViewMode] = useState<'table' | 'json'>('table');
   const rafRef = useRef<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -130,18 +131,60 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
     }
   };
 
+  const triggerDownload = (content: string, mime: string, ext: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `query-result-${Date.now()}.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportCsv = () => {
     const header = result.columns.map(escapeCsv).join(',');
     const body = sortedRows
       .map((row) => row.map((c) => escapeCsv(formatResultCell(c))).join(','))
       .join('\n');
-    const blob = new Blob([`${header}\n${body}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `query-result-${Date.now()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerDownload(`${header}\n${body}`, 'text/csv;charset=utf-8;', 'csv');
+  };
+
+  const rowObjects = useMemo(
+    () =>
+      sortedRows.slice(0, 200).map((row) => {
+        const obj: Record<string, unknown> = {};
+        result.columns.forEach((col, i) => {
+          obj[col] = row[i];
+        });
+        return obj;
+      }),
+    [sortedRows, result.columns],
+  );
+
+  const handleExportJson = () => {
+    const allObjects = sortedRows.map((row) => {
+      const obj: Record<string, unknown> = {};
+      result.columns.forEach((col, i) => {
+        obj[col] = row[i];
+      });
+      return obj;
+    });
+    triggerDownload(JSON.stringify(allObjects, null, 2), 'application/json;charset=utf-8;', 'json');
+  };
+
+  const handleExportInsertSql = () => {
+    const tableMatch = result.executedSql.match(/\bFROM\s+["'`]?([a-zA-Z0-9_.-]+)["'`]?/i);
+    const tbl = tableMatch?.[1] || 'target_table';
+    const cols = result.columns.join(', ');
+    const stmts = sortedRows.map((row) => {
+      const vals = row.map((cell) => {
+        if (cell === null || cell === undefined) return 'NULL';
+        if (typeof cell === 'number' || typeof cell === 'boolean') return String(cell);
+        return `'${formatResultCell(cell).replace(/'/g, "''")}'`;
+      });
+      return `INSERT INTO ${tbl} (${cols}) VALUES (${vals.join(', ')});`;
+    });
+    triggerDownload(stmts.join('\n'), 'text/sql;charset=utf-8;', 'sql');
   };
 
   const handleCopySql = () => {
@@ -206,6 +249,15 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
           )}
           <button
             type="button"
+            onClick={() => setViewMode((v) => (v === 'table' ? 'json' : 'table'))}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:opacity-80"
+            style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+          >
+            <Braces className="h-3 w-3" />
+            {viewMode === 'table' ? 'JSON 视图' : '表格视图'}
+          </button>
+          <button
+            type="button"
             onClick={handleCopySql}
             className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:opacity-80"
             style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
@@ -222,6 +274,22 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
             <Download className="h-3 w-3" />
             CSV
           </button>
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:opacity-80"
+            style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+          >
+            JSON
+          </button>
+          <button
+            type="button"
+            onClick={handleExportInsertSql}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:opacity-80"
+            style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+          >
+            SQL
+          </button>
         </div>
       </div>
 
@@ -235,6 +303,14 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
           <div className="px-3 py-6 text-center" style={{ color: 'var(--mo-fg-muted)' }}>
             无返回列
           </div>
+        ) : viewMode === 'json' ? (
+          <pre
+            className="p-3 font-mono text-[11px] leading-relaxed"
+            style={{ color: 'var(--mo-fg-primary)' }}
+          >
+            {JSON.stringify(rowObjects, null, 2)}
+            {sortedRows.length > 200 ? `\n// 仅预览前 200 行，导出 JSON 可获取全部 ${sortedRows.length} 行` : ''}
+          </pre>
         ) : (
           <table className="w-full border-collapse text-left font-mono text-[11.5px]">
             <thead

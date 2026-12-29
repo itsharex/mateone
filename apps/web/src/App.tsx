@@ -56,6 +56,11 @@ const DatabaseWorkbenchView = lazy(() =>
     default: m.DatabaseWorkbenchView,
   })),
 );
+const ApiTestWorkbenchView = lazy(() =>
+  import('./features/workbench/ApiTestWorkbenchView').then((m) => ({
+    default: m.ApiTestWorkbenchView,
+  })),
+);
 const ProjectsView = lazy(() =>
   import('./features/projects/ProjectsView').then((m) => ({ default: m.ProjectsView })),
 );
@@ -211,7 +216,8 @@ function WorkspaceRoot() {
       (initialSection === 'ssh' && window.location.pathname === '/ssh') ||
       (initialSection === 'artifacts' && window.location.pathname === '/artifacts') ||
       (initialSection === 'git' && window.location.pathname === '/git') ||
-      (initialSection === 'database' && window.location.pathname === '/database')
+      (initialSection === 'database' && window.location.pathname === '/database') ||
+      (initialSection === 'api-studio' && window.location.pathname === '/api-studio')
         ? `${window.location.pathname}${window.location.search}`
         : sectionToPath(initialSection, initialSession);
     if (window.location.pathname + window.location.search !== normalizedPath) {
@@ -538,6 +544,14 @@ function WorkspaceRoot() {
           navigateSection('chat', null);
         }}
       />
+    ) : section === 'api-studio' ? (
+      <ApiTestWorkbenchView
+        onAttachToChat={(prompt) => {
+          setPrefillDraft({ text: prompt, nonce: Date.now() });
+          setNewChatNonce((n) => n + 1);
+          navigateSection('chat', null);
+        }}
+      />
     ) : section === 'artifacts' ? (
       <ArtifactsView
         initialArtifactId={activeArtifactId}
@@ -559,7 +573,13 @@ function WorkspaceRoot() {
     ) : section === 'scheduler' ? (
       <SchedulerView onOpenSession={(sid) => navigateSection('chat', sid)} />
     ) : section === 'ssh' ? (
-      <SshOpsWorkbenchView />
+      <SshOpsWorkbenchView
+        onAttachToChat={(prompt) => {
+          setPrefillDraft({ text: prompt, nonce: Date.now() });
+          setNewChatNonce((n) => n + 1);
+          navigateSection('chat', null);
+        }}
+      />
     ) : section === 'memory' ? (
       <MemoryView />
     ) : section === 'im' ? (

@@ -4539,6 +4539,7 @@
   "artifacts.studio3d.recompile": "Blender로 재컴파일",
   "nav.git": "Git & Code",
   "nav.database": "데이터베이스",
+  "nav.apiStudio": "API·테스트",
   "gitStudio.title": "Git & Code",
   "gitStudio.entryButton": "Git & Code",
   "gitStudio.selectProject": "Select project or repo",

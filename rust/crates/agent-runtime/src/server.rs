@@ -63,6 +63,7 @@ pub struct RuntimeAppState {
     pub project_runtime: Arc<crate::project_runtime::ProjectRuntimeManager>,
     pub ssh_ops: Arc<crate::server_ssh::SshOpsRuntime>,
     pub db_ops: Arc<crate::server_db::DbOpsRuntime>,
+    pub workbench: Arc<crate::server_workbench::WorkbenchRuntime>,
     pub remote_access: Arc<crate::server_remote::RemoteAccessRuntime>,
     pub browser_ext: Arc<crate::browser_ext::BrowserExtManager>,
     pub browser_isolated: Arc<crate::browser_isolated::IsolatedBrowserManager>,
@@ -90,6 +91,9 @@ impl RuntimeAppState {
         let db_ops = Arc::new(crate::server_db::DbOpsRuntime::open_beside(
             local_store.db_path(),
             Arc::clone(&ssh_ops.pool),
+        ));
+        let workbench = Arc::new(crate::server_workbench::WorkbenchRuntime::open_beside(
+            local_store.db_path(),
         ));
         let remote_access = Arc::new(crate::server_remote::RemoteAccessRuntime::open_beside(local_store.db_path()));
         let browser_ext = Arc::new(crate::browser_ext::BrowserExtManager::open_beside(local_store.db_path()));
@@ -122,6 +126,7 @@ impl RuntimeAppState {
             project_runtime: Arc::new(crate::project_runtime::ProjectRuntimeManager::new()),
             ssh_ops,
             db_ops,
+            workbench,
             remote_access,
             browser_ext,
             browser_isolated,
@@ -445,6 +450,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .route("/v1/local-store/im/bindings/{id}/messages", get(local_store_im_messages))
         .merge(crate::server_ssh::ssh_routes())
         .merge(crate::server_db::db_routes())
+        .merge(crate::server_workbench::workbench_routes())
         .merge(crate::server_remote::remote_routes())
         .merge(crate::server_browser_ext::browser_ext_routes())
         .merge(crate::server_computer_use::computer_use_routes())

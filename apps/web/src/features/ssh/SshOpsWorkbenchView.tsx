@@ -23,6 +23,8 @@ import { SshKeyManagerModal } from './SshKeyManagerModal';
 import { SshRemoteHostsPanel } from './SshRemoteHostsPanel';
 import { SshSftpWorkspace } from './SshSftpWorkspace';
 import { SshTerminalPane } from './SshTerminalPane';
+import { OpsContainersPanel } from '../workbench/OpsContainersPanel';
+import { OpsLogsCenterPanel } from '../workbench/OpsLogsCenterPanel';
 import { sshTransport } from './sshTransport';
 import {
   detectClientShortcuts,
@@ -32,7 +34,16 @@ import {
   type UpsertHostRequest,
 } from './sshTypes';
 
-type SshTab = 'hosts' | 'terminal' | 'files' | 'monitor' | 'review' | 'audit' | 'batch';
+type SshTab =
+  | 'hosts'
+  | 'terminal'
+  | 'files'
+  | 'monitor'
+  | 'containers'
+  | 'logs'
+  | 'review'
+  | 'audit'
+  | 'batch';
 
 interface TerminalTabItem {
   id: string;
@@ -52,6 +63,8 @@ function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
     rawTab === 'terminal' ||
     rawTab === 'files' ||
     rawTab === 'monitor' ||
+    rawTab === 'containers' ||
+    rawTab === 'logs' ||
     rawTab === 'review' ||
     rawTab === 'audit' ||
     rawTab === 'batch'
@@ -60,7 +73,11 @@ function readSshRouteParams(): { tab: SshTab | null; reviewId: string | null } {
   return { tab: reviewId ? 'review' : validTab, reviewId };
 }
 
-export function SshOpsWorkbenchView() {
+export function SshOpsWorkbenchView({
+  onAttachToChat,
+}: {
+  onAttachToChat?: (prompt: string) => void;
+} = {}) {
   const { t } = useI18n();
   const [tab, setTab] = useState<SshTab>(() => readSshRouteParams().tab ?? 'hosts');
   const [highlightedReviewId, setHighlightedReviewId] = useState<string | null>(
@@ -314,6 +331,8 @@ export function SshOpsWorkbenchView() {
             { id: 'terminal', label: t('ssh.tabTerminal'), testId: 'ssh-tab-terminal' },
             { id: 'files', label: t('ssh.tabFiles'), testId: 'ssh-tab-files' },
             { id: 'monitor', label: t('ssh.tabMonitor'), testId: 'ssh-tab-monitor' },
+            { id: 'containers', label: '容器与 K8s', testId: 'ssh-tab-containers' },
+            { id: 'logs', label: '统一日志', testId: 'ssh-tab-logs' },
             { id: 'review', label: t('ssh.tabReview'), count: pendingReviewCount, testId: 'ssh-tab-review' },
             { id: 'audit', label: t('ssh.tabAudit'), testId: 'ssh-tab-audit' },
             { id: 'batch', label: t('ssh.tabBatch'), testId: 'ssh-tab-batch' },
@@ -734,6 +753,16 @@ export function SshOpsWorkbenchView() {
               initialHostId={activeTab?.hostId ?? null}
               onProposeReview={handleProposeReview}
             />
+          </div>
+        )}
+        {tab === 'containers' && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <OpsContainersPanel />
+          </div>
+        )}
+        {tab === 'logs' && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <OpsLogsCenterPanel onAttachToChat={onAttachToChat} />
           </div>
         )}
         {tab === 'review' && (

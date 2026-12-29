@@ -14,6 +14,7 @@ import {
   SunMoon,
   Terminal,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { apiRequest } from '../lib/api';
@@ -365,6 +366,17 @@ export function CommandPaletteModal({
           onSelect: () => {
             onClose();
             setTimeout(() => window.dispatchEvent(new CustomEvent('mateone:open-shortcuts')), 0);
+          },
+        },
+        {
+          key: 'action:dev-toolkit',
+          group: 'actions',
+          label: '极客工具箱：JWT / Cron / JSON Diff / 正则 / 编解码 / 端口',
+          sublabel: 'Offline Dev Toolkit',
+          icon: Wrench,
+          onSelect: () => {
+            onClose();
+            setTimeout(() => window.dispatchEvent(new CustomEvent('mateone:open-dev-toolkit')), 0);
           },
         },
         {

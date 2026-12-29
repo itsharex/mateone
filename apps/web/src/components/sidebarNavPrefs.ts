@@ -5,6 +5,7 @@ export type CustomizableNavId =
   | 'projects'
   | 'git'
   | 'database'
+  | 'api-studio'
   | 'artifacts'
   | 'scheduler'
   | 'ssh'
@@ -17,6 +18,7 @@ export const DEFAULT_NAV_ORDER: readonly CustomizableNavId[] = [
   'projects',
   'git',
   'database',
+  'api-studio',
   'artifacts',
   'scheduler',
   'ssh',
@@ -68,6 +70,16 @@ export function normalizeSidebarNavPrefs(raw: unknown): SidebarNavPrefs {
         const gitIdx = order.indexOf('git');
         if (gitIdx >= 0) {
           order.splice(gitIdx + 1, 0, fallbackId);
+          seenOrder.add(fallbackId);
+          continue;
+        }
+      }
+      if (fallbackId === 'api-studio') {
+        const dbIdx = order.indexOf('database');
+        const gitIdx = order.indexOf('git');
+        const anchor = dbIdx >= 0 ? dbIdx : gitIdx;
+        if (anchor >= 0) {
+          order.splice(anchor + 1, 0, fallbackId);
           seenOrder.add(fallbackId);
           continue;
         }

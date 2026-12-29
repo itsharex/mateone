@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Database,
   Download,
+  History,
   Loader2,
   Lock,
   Pencil,
@@ -13,6 +14,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Wand2,
   X,
@@ -49,11 +51,54 @@ import {
   type UpsertDbConnectionPayload,
 } from './dbApi';
 import { DbApprovalCard } from './DbApprovalCard';
+import { DbErDiagramPanel } from './DbErDiagramPanel';
 import { DbInspectionReportPanel } from './DbInspectionReportPanel';
 import { DbQueryResultCard } from './DbQueryResultCard';
 import { DB_ENGINE_META, DbEngineIcon, PRIMARY_DB_ENGINES, type DbEngineId } from './icons/dbIcons';
 
 type DrawerTab = 'connections' | 'console' | 'inspect' | 'audit';
+
+interface SqlEditorTab {
+  id: string;
+  title: string;
+  sql: string;
+}
+
+interface SqlHistoryItem {
+  id: string;
+  sql: string;
+  tsMs: number;
+  favorite?: boolean;
+}
+
+const SQL_TABS_STORAGE_KEY = 'mateone.db.sqlTabs.v1';
+const SQL_HISTORY_STORAGE_KEY = 'mateone.db.sqlHistory.v1';
+
+function readStoredSqlTabs(): SqlEditorTab[] {
+  try {
+    const raw = window.localStorage.getItem(SQL_TABS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SqlEditorTab[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [{ id: 'tab-1', title: '查询 1', sql: 'SELECT 1 AS ok' }];
+}
+
+function readStoredSqlHistory(): SqlHistoryItem[] {
+  try {
+    const raw = window.localStorage.getItem(SQL_HISTORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as SqlHistoryItem[];
+      if (Array.isArray(parsed)) return parsed.slice(0, 30);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
 
 export function DatabaseConnectorDrawer({
   open,
@@ -117,7 +162,68 @@ export function DatabaseConnectorDrawer({
   const [tableSearch, setTableSearch] = useState('');
   const deferredTableSearch = useDeferredValue(tableSearch);
   const [tableDetail, setTableDetail] = useState<TableDetail | null>(null);
-  const [sqlText, setSqlText] = useState('SELECT 1 AS ok');
+  const [consoleView, setConsoleView] = useState<'sql' | 'er'>('sql');
+  const [sqlTabs, setSqlTabs] = useState<SqlEditorTab[]>(() => readStoredSqlTabs());
+  const [activeSqlTabId, setActiveSqlTabId] = useState<string>(() => readStoredSqlTabs()[0]?.id ?? 'tab-1');
+  const [sqlHistory, setSqlHistory] = useState<SqlHistoryItem[]>(() => readStoredSqlHistory());
+  const [showHistory, setShowHistory] = useState(false);
+
+  const sqlText = useMemo(
+    () => sqlTabs.find((t) => t.id === activeSqlTabId)?.sql ?? sqlTabs[0]?.sql ?? '',
+    [sqlTabs, activeSqlTabId],
+  );
+  const setSqlText = useCallback(
+    (nextSql: string) => {
+      setSqlTabs((prev) =>
+        prev.map((t) => (t.id === activeSqlTabId ? { ...t, sql: nextSql } : t)),
+      );
+    },
+    [activeSqlTabId],
+  );
+  const appendSqlToken = useCallback(
+    (token: string) => {
+      setSqlTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeSqlTabId
+            ? { ...t, sql: `${t.sql}${t.sql && !t.sql.endsWith(' ') ? ' ' : ''}${token}` }
+            : t,
+        ),
+      );
+    },
+    [activeSqlTabId],
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SQL_TABS_STORAGE_KEY, JSON.stringify(sqlTabs.slice(0, 12)));
+    } catch {
+      // ignore
+    }
+  }, [sqlTabs]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SQL_HISTORY_STORAGE_KEY, JSON.stringify(sqlHistory.slice(0, 30)));
+    } catch {
+      // ignore
+    }
+  }, [sqlHistory]);
+
+  const recordSqlHistory = useCallback((sql: string) => {
+    const trimmed = sql.trim();
+    if (!trimmed) return;
+    setSqlHistory((prev) => {
+      const existing = prev.find((h) => h.sql === trimmed);
+      const item: SqlHistoryItem = {
+        id: existing?.id ?? `sq-${Date.now()}`,
+        sql: trimmed,
+        tsMs: Date.now(),
+        favorite: existing?.favorite ?? false,
+      };
+      const rest = prev.filter((h) => h.sql !== trimmed);
+      return [item, ...rest].slice(0, 30);
+    });
+  }, []);
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
   const [explainText, setExplainText] = useState<string | null>(null);
   const [queryBusy, setQueryBusy] = useState(false);
@@ -371,6 +477,7 @@ export function DatabaseConnectorDrawer({
     try {
       const res = await runDbReadonlyQuery(activeId, sqlText, undefined, ctrl.signal);
       setQueryResult(res);
+      recordSqlHistory(sqlText);
     } catch (e) {
       if (!isAbortErr(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1143,20 +1250,70 @@ export function DatabaseConnectorDrawer({
                     加载表
                   </button>
                 </div>
+                <div
+                  className="inline-flex rounded-lg border p-0.5 text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setConsoleView('sql')}
+                    className="cursor-pointer rounded-md px-2 py-1 font-medium"
+                    style={{
+                      backgroundColor: consoleView === 'sql' ? 'var(--mo-bg-elevated)' : 'transparent',
+                      color: consoleView === 'sql' ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                    }}
+                  >
+                    SQL 控制台
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConsoleView('er')}
+                    className="cursor-pointer rounded-md px-2 py-1 font-medium"
+                    style={{
+                      backgroundColor: consoleView === 'er' ? 'var(--mo-bg-elevated)' : 'transparent',
+                      color: consoleView === 'er' ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                    }}
+                  >
+                    ER 关系图
+                  </button>
+                </div>
               </div>
 
+              {consoleView === 'er' ? (
+                <DbErDiagramPanel
+                  connectionId={activeId}
+                  tables={tables}
+                  loadTableDetail={(tb) => describeDbTable(activeId, tb.name, tb.schema)}
+                  onSelectTableQuery={(tb) => {
+                    setSqlText(`SELECT * FROM ${tb.name} LIMIT 50`);
+                    setConsoleView('sql');
+                  }}
+                />
+              ) : (
+                <>
               {filteredTables.length > 0 && (
                 <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2" style={{ borderColor: 'var(--mo-border-default)' }}>
                   {visibleTables.map((tb) => (
-                    <button
-                      key={`${tb.schema}.${tb.name}`}
-                      type="button"
-                      onClick={() => void handleInspectTable(tb)}
-                      className="cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] hover:border-blue-500/50"
-                      style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-secondary)' }}
-                    >
-                      {tb.name}
-                    </button>
+                    <div key={`${tb.schema}.${tb.name}`} className="inline-flex items-center overflow-hidden rounded-md border" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}>
+                      <button
+                        type="button"
+                        onClick={() => void handleInspectTable(tb)}
+                        className="cursor-pointer px-2 py-0.5 font-mono text-[11px] hover:bg-[var(--mo-bg-hover)]"
+                        style={{ color: 'var(--mo-fg-secondary)' }}
+                        title="查看表结构并生成查询"
+                      >
+                        {tb.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => appendSqlToken(tb.name)}
+                        className="cursor-pointer border-l px-1.5 py-0.5 font-mono text-[10px] opacity-60 hover:opacity-100"
+                        style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                        title="插入表名到当前 SQL"
+                      >
+                        +
+                      </button>
+                    </div>
                   ))}
                   {filteredTables.length > 60 && (
                     <button
@@ -1190,16 +1347,134 @@ export function DatabaseConnectorDrawer({
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {tableDetail.columns.map((col) => (
-                      <span
+                      <button
                         key={col.name}
-                        className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                        type="button"
+                        onClick={() => appendSqlToken(col.name)}
+                        className="cursor-pointer rounded border px-1.5 py-0.5 font-mono text-[10px] hover:border-blue-500/50"
                         style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                        title="点击插入字段名"
                       >
-                        {col.isPrimaryKey ? '🔑 ' : ''}
+                        {col.isPrimaryKey ? 'PK ' : ''}
                         {col.name}: <span className="opacity-70">{col.dataType}</span>
-                      </span>
+                      </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Multi-tab SQL strip + History toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  {sqlTabs.map((st) => {
+                    const active = st.id === activeSqlTabId;
+                    return (
+                      <div
+                        key={st.id}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
+                        style={{
+                          borderColor: active ? 'var(--mo-accent-primary)' : 'var(--mo-border-default)',
+                          backgroundColor: active ? 'var(--mo-bg-elevated)' : 'var(--mo-bg-surface)',
+                          color: active ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setActiveSqlTabId(st.id)}
+                          className="cursor-pointer font-medium"
+                        >
+                          {st.title}
+                        </button>
+                        {sqlTabs.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = sqlTabs.filter((x) => x.id !== st.id);
+                              setSqlTabs(next);
+                              if (activeSqlTabId === st.id && next[0]) setActiveSqlTabId(next[0].id);
+                            }}
+                            className="cursor-pointer opacity-60 hover:opacity-100"
+                            title="关闭标签页"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextId = `tab-${Date.now()}`;
+                      setSqlTabs((prev) => [
+                        ...prev,
+                        { id: nextId, title: `查询 ${prev.length + 1}`, sql: 'SELECT 1 AS ok' },
+                      ]);
+                      setActiveSqlTabId(nextId);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-0.5 rounded-lg border px-2 py-1 text-[11px] hover:bg-[var(--mo-bg-hover)]"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                    title="新建 SQL 标签页"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory((v) => !v)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] hover:bg-[var(--mo-bg-hover)]"
+                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                >
+                  <History className="h-3 w-3" />
+                  历史与收藏 ({sqlHistory.length})
+                </button>
+              </div>
+
+              {showHistory && (
+                <div
+                  className="max-h-40 space-y-1 overflow-y-auto rounded-xl border p-2 text-[11px]"
+                  style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+                >
+                  {sqlHistory.length === 0 ? (
+                    <div className="py-3 text-center opacity-60">暂无查询历史。</div>
+                  ) : (
+                    [...sqlHistory]
+                      .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || b.tsMs - a.tsMs)
+                      .map((h) => (
+                        <div
+                          key={h.id}
+                          className="flex items-center justify-between gap-2 rounded-md border px-2 py-1"
+                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)' }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSqlText(h.sql);
+                              setShowHistory(false);
+                            }}
+                            className="min-w-0 flex-1 cursor-pointer truncate text-left font-mono hover:text-blue-500"
+                            style={{ color: 'var(--mo-fg-primary)' }}
+                            title={h.sql}
+                          >
+                            {h.sql}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSqlHistory((prev) =>
+                                prev.map((it) => (it.id === h.id ? { ...it, favorite: !it.favorite } : it)),
+                              )
+                            }
+                            className="cursor-pointer p-0.5"
+                            title={h.favorite ? '取消收藏' : '收藏'}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 ${h.favorite ? 'fill-amber-400 text-amber-400' : 'opacity-40'}`}
+                            />
+                          </button>
+                        </div>
+                      ))
+                  )}
                 </div>
               )}
 
@@ -1213,7 +1488,7 @@ export function DatabaseConnectorDrawer({
                     void handleRunSql();
                   }
                 }}
-                className="w-full rounded-xl border p-3 font-mono text-xs outline-none"
+                className="w-full rounded-xl border p-3 font-mono text-xs outline-none focus:border-[var(--mo-border-focus)]"
                 style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-primary)' }}
                 placeholder="输入只读 SQL（Cmd/Ctrl + Enter 执行 · 自动 AST 校验 + LIMIT 保护 + 敏感列脱敏）"
               />
@@ -1256,6 +1531,8 @@ export function DatabaseConnectorDrawer({
                 </pre>
               )}
               {queryResult && <DbQueryResultCard result={queryResult} />}
+                </>
+              )}
             </div>
           )}
 

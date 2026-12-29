@@ -4539,6 +4539,7 @@
   "artifacts.studio3d.recompile": "Recompilar con Blender",
   "nav.git": "Git & Code",
   "nav.database": "Base de datos",
+  "nav.apiStudio": "API y QA",
   "gitStudio.title": "Git & Code",
   "gitStudio.entryButton": "Git & Code",
   "gitStudio.selectProject": "Select project or repo",
