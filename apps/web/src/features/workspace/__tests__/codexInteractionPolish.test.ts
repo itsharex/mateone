@@ -88,6 +88,6 @@ describe('codexInteractionPolish', () => {
     expect(parsed?.path).toBe('/Users/mate/Codes/mate/matehive/outputs/太一智能体平台商务介绍.pptx');
 
     const dlUrl = buildRawWorkspaceFileUrl('/repo', 'outputs/deck.pptx', 1, true);
-    expect(dlUrl).toContain('download=1');
+    expect(dlUrl).toContain('download=true');
   });
 });

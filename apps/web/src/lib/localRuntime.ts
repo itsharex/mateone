@@ -688,7 +688,7 @@ export function buildRawWorkspaceFileUrl(
     qs.set('_v', String(cacheBust));
   }
   if (download) {
-    qs.set('download', '1');
+    qs.set('download', 'true');
   }
   return `${base}/v1/files/raw?${qs.toString()}`;
 }
