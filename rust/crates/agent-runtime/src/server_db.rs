@@ -598,24 +598,44 @@ async fn execute_guarded(
             "Use /query endpoint for read-only SELECT queries",
         );
     }
-    if analysis.requires_approval {
-        let Some(token) = req.approval_token.as_deref() else {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({
-                    "error": analysis.block_reason.clone().unwrap_or_else(|| "Approval token required".into()),
-                    "requiresApproval": true,
-                    "analysis": analysis,
-                })),
-            );
-        };
+    if let Some(token) = req
+        .approval_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        // Always enforce TOCTOU token binding whenever a token is presented,
+        // even on unlocked dev connections.
         if let Err(err) = state
             .db_ops
             .approvals
             .consume_token(token, &asset.id, &req.sql)
         {
+            if let Some(ref audit) = state.db_ops.audit {
+                audit.record(
+                    &asset.id,
+                    &asset.name,
+                    asset.engine.as_str(),
+                    "execute_guarded",
+                    &req.sql,
+                    analysis.classification,
+                    "toctou_rejected",
+                    None,
+                    0,
+                    Some(&err),
+                );
+            }
             return json_err(StatusCode::FORBIDDEN, err);
         }
+    } else if analysis.requires_approval {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": analysis.block_reason.clone().unwrap_or_else(|| "Approval token required".into()),
+                "requiresApproval": true,
+                "analysis": analysis,
+            })),
+        );
     }
 
     let (_, drv) = match state.db_ops.manager.get_or_connect(&asset.id).await {
