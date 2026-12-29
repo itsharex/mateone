@@ -4538,6 +4538,7 @@
   "artifacts.studio3d.pinSave": "Guardar pin 3D",
   "artifacts.studio3d.recompile": "Recompilar con Blender",
   "nav.git": "Git & Code",
+  "nav.database": "Base de datos",
   "gitStudio.title": "Git & Code",
   "gitStudio.entryButton": "Git & Code",
   "gitStudio.selectProject": "Select project or repo",

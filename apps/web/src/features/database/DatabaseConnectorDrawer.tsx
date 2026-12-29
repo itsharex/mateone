@@ -57,6 +57,7 @@ type DrawerTab = 'connections' | 'console' | 'inspect' | 'audit';
 
 export function DatabaseConnectorDrawer({
   open,
+  mode = 'drawer',
   initialTab = 'connections',
   initialConnectionId,
   workspaceRoot,
@@ -64,12 +65,14 @@ export function DatabaseConnectorDrawer({
   onAttachToChat,
 }: {
   open: boolean;
+  mode?: 'drawer' | 'page';
   initialTab?: DrawerTab;
   initialConnectionId?: string;
   workspaceRoot?: string;
   onClose: () => void;
   onAttachToChat?: (prompt: string) => void;
 }) {
+  const isPage = mode === 'page';
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const [connections, setConnections] = useState<DbConnectionAsset[]>([]);
   const [sshHosts, setSshHosts] = useState<SshHostAsset[]>([]);
@@ -191,7 +194,7 @@ export function DatabaseConnectorDrawer({
   }, [open, initialTab, initialConnectionId, reload]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -200,7 +203,7 @@ export function DatabaseConnectorDrawer({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, isPage, onClose]);
 
   const handleParseDsn = async () => {
     if (!dsnInput.trim()) return;
@@ -491,22 +494,20 @@ export function DatabaseConnectorDrawer({
 
   if (!open) return null;
 
-  return (
+  const panel = (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px] dark:bg-black/60"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      data-testid={isPage ? 'database-workbench-view' : 'db-connector-drawer'}
+      className={
+        isPage
+          ? 'flex h-full w-full flex-col'
+          : 'flex h-full w-full max-w-2xl flex-col border-l shadow-2xl'
+      }
+      style={{
+        backgroundColor: 'var(--mo-bg-canvas)',
+        borderColor: 'var(--mo-border-default)',
+        boxShadow: isPage ? undefined : 'var(--mo-popover-shadow)',
       }}
     >
-      <div
-        data-testid="db-connector-drawer"
-        className="flex h-full w-full max-w-2xl flex-col border-l shadow-2xl"
-        style={{
-          backgroundColor: 'var(--mo-bg-canvas)',
-          borderColor: 'var(--mo-border-default)',
-          boxShadow: 'var(--mo-popover-shadow)',
-        }}
-      >
         {/* Header */}
         <div
           className="flex items-center justify-between border-b px-4 py-3"
@@ -519,22 +520,24 @@ export function DatabaseConnectorDrawer({
             <Database className="h-4.5 w-4.5" style={{ color: 'var(--mo-accent-primary)' }} />
             <div>
               <h2 className="text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-                数据库连接器
+                {isPage ? '数据库工作台' : '数据库连接器'}
               </h2>
               <p className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
                 自动识别多数据库 · SSH 隧道 · AST 安全查询 · 真实巡检
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭数据库连接器"
-            className="cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--mo-bg-hover)]"
-            style={{ color: 'var(--mo-fg-muted)' }}
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!isPage && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭数据库连接器"
+              className="cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--mo-bg-hover)]"
+              style={{ color: 'var(--mo-fg-muted)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Tabs */}
@@ -607,6 +610,7 @@ export function DatabaseConnectorDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4">
+          <div className={isPage ? 'mx-auto w-full max-w-6xl space-y-4' : 'space-y-4'}>
           {tab === 'connections' && (
             <div className="space-y-4">
               {/* Smart DSN bar */}
@@ -1520,8 +1524,21 @@ export function DatabaseConnectorDrawer({
               )}
             </div>
           )}
+          </div>
         </div>
-      </div>
+    </div>
+  );
+
+  if (isPage) return panel;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px] dark:bg-black/60"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {panel}
     </div>
   );
 }

@@ -4538,6 +4538,7 @@
   "artifacts.studio3d.pinSave": "3D ピンを保存",
   "artifacts.studio3d.recompile": "Blender で再コンパイル",
   "nav.git": "Git & Code",
+  "nav.database": "データベース",
   "gitStudio.title": "Git & Code",
   "gitStudio.entryButton": "Git & Code",
   "gitStudio.selectProject": "Select project or repo",

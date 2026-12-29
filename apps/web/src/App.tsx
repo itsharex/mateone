@@ -51,6 +51,11 @@ const ArtifactsView = lazy(() =>
 const GitStudioView = lazy(() =>
   import('./features/git-studio/GitStudioView').then((m) => ({ default: m.GitStudioView })),
 );
+const DatabaseWorkbenchView = lazy(() =>
+  import('./features/database/DatabaseWorkbenchView').then((m) => ({
+    default: m.DatabaseWorkbenchView,
+  })),
+);
 const ProjectsView = lazy(() =>
   import('./features/projects/ProjectsView').then((m) => ({ default: m.ProjectsView })),
 );
@@ -205,7 +210,8 @@ function WorkspaceRoot() {
       (initialSection === 'models' && window.location.pathname === '/models') ||
       (initialSection === 'ssh' && window.location.pathname === '/ssh') ||
       (initialSection === 'artifacts' && window.location.pathname === '/artifacts') ||
-      (initialSection === 'git' && window.location.pathname === '/git')
+      (initialSection === 'git' && window.location.pathname === '/git') ||
+      (initialSection === 'database' && window.location.pathname === '/database')
         ? `${window.location.pathname}${window.location.search}`
         : sectionToPath(initialSection, initialSession);
     if (window.location.pathname + window.location.search !== normalizedPath) {
@@ -522,6 +528,14 @@ function WorkspaceRoot() {
           setPrefillDraft({ text: prompt, nonce: Date.now() });
           if (!targetSid) setNewChatNonce((n) => n + 1);
           navigateSection('chat', targetSid);
+        }}
+      />
+    ) : section === 'database' ? (
+      <DatabaseWorkbenchView
+        onAttachToChat={(prompt) => {
+          setPrefillDraft({ text: prompt, nonce: Date.now() });
+          setNewChatNonce((n) => n + 1);
+          navigateSection('chat', null);
         }}
       />
     ) : section === 'artifacts' ? (

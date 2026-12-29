@@ -4538,6 +4538,7 @@
   "artifacts.studio3d.pinSave": "保存锚点批注",
   "artifacts.studio3d.recompile": "用 Blender 编译新版本",
   "nav.git": "代码与 Git",
+  "nav.database": "数据库",
   "gitStudio.title": "代码与 Git",
   "gitStudio.entryButton": "代码与 Git",
   "gitStudio.selectProject": "选择项目或仓库",

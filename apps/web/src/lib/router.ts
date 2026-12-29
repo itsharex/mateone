@@ -4,6 +4,7 @@ export const NAV_SECTIONS = [
   'apps',
   'projects',
   'git',
+  'database',
   'artifacts',
   'bots',
   'models',
@@ -58,6 +59,9 @@ export function parseSectionFromPath(pathname: string): NavSection {
   }
   if (firstSegment === 'code' || firstSegment === 'git-studio') {
     return 'git';
+  }
+  if (firstSegment === 'db' || firstSegment === 'database') {
+    return 'database';
   }
   if (firstSegment === 'workflows') {
     return 'apps';

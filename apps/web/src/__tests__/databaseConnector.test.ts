@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_NAV_ORDER,
+  DEFAULT_PINNED_NAV_IDS,
+  normalizeSidebarNavPrefs,
+} from '../components/sidebarNavPrefs';
 import drawerSrc from '../features/database/DatabaseConnectorDrawer.tsx?raw';
 import reportSrc from '../features/database/DbInspectionReportPanel.tsx?raw';
 import { parseDbSlashCommand } from '../features/database/dbApi';
 import { DB_ENGINE_META, PRIMARY_DB_ENGINES } from '../features/database/icons/dbIcons';
 import { BUILTIN_SLASH_COMMANDS } from '../features/workspace/composerPalette';
+import { parseSectionFromPath, sectionToPath } from '../lib/router';
 
 describe('database connector integration', () => {
   it('registers /db slash command and parses subcommands', () => {
@@ -59,5 +65,24 @@ describe('database connector integration', () => {
     expect(drawerSrc).not.toContain('--mo-bg-app');
     expect(reportSrc).not.toContain('--mo-bg-app');
     expect(drawerSrc).toContain('--mo-bg-canvas');
+  });
+
+  it('places database right below git inside sidebar More menu and routes /database & /db', () => {
+    expect(parseSectionFromPath('/database')).toBe('database');
+    expect(parseSectionFromPath('/db')).toBe('database');
+    expect(sectionToPath('database')).toBe('/database');
+
+    const gitIdx = DEFAULT_NAV_ORDER.indexOf('git');
+    const dbIdx = DEFAULT_NAV_ORDER.indexOf('database');
+    expect(gitIdx).toBeGreaterThanOrEqual(0);
+    expect(dbIdx).toBe(gitIdx + 1);
+    expect(DEFAULT_PINNED_NAV_IDS).not.toContain('database');
+
+    const migrated = normalizeSidebarNavPrefs({
+      order: ['apps', 'projects', 'git', 'artifacts', 'scheduler', 'ssh', 'skills', 'inbox', 'prs'],
+      pinnedIds: ['apps', 'scheduler'],
+      hiddenIds: [],
+    });
+    expect(migrated.order.indexOf('database')).toBe(migrated.order.indexOf('git') + 1);
   });
 });
