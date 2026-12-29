@@ -9,6 +9,20 @@ export type WorkspaceFilePreviewKind =
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ico']);
 const MODEL3D_EXTS = new Set(['.glb', '.gltf', '.obj']);
 const BINARY_EXTS = new Set([
+  '.pptx',
+  '.ppt',
+  '.key',
+  '.odp',
+  '.docx',
+  '.doc',
+  '.pages',
+  '.odt',
+  '.rtf',
+  '.epub',
+  '.xlsx',
+  '.xls',
+  '.numbers',
+  '.ods',
   '.blend',
   '.blend1',
   '.blend2',
@@ -19,16 +33,31 @@ const BINARY_EXTS = new Set([
   '.mp4',
   '.mov',
   '.mkv',
+  '.webm',
+  '.avi',
+  '.mp3',
+  '.wav',
+  '.m4a',
+  '.flac',
+  '.ogg',
   '.pdf',
   '.zip',
   '.tar',
   '.gz',
+  '.7z',
+  '.rar',
+  '.bz2',
+  '.xz',
   '.dmg',
   '.exe',
   '.wasm',
   '.psd',
   '.exr',
   '.hdr',
+  '.sqlite',
+  '.sqlite3',
+  '.db',
+  '.parquet',
 ]);
 
 function getExtension(relPath?: string): string {
@@ -72,9 +101,44 @@ export function getBinaryFileLabel(relPath: string): string {
     case '.gltf':
     case '.obj':
       return `3D (${ext.slice(1).toUpperCase()})`;
+    case '.pptx':
+    case '.ppt':
+      return 'PowerPoint';
+    case '.key':
+      return 'Keynote';
+    case '.docx':
+    case '.doc':
+      return 'Word';
+    case '.xlsx':
+    case '.xls':
+      return 'Excel';
+    case '.odp':
+    case '.odt':
+    case '.ods':
+      return 'OpenDocument';
+    case '.zip':
+    case '.tar':
+    case '.gz':
+    case '.7z':
+    case '.rar':
+    case '.bz2':
+    case '.xz':
+      return 'Archive';
+    case '.mp3':
+    case '.wav':
+    case '.m4a':
+    case '.flac':
+    case '.ogg':
+      return 'Audio';
+    case '.sqlite':
+    case '.sqlite3':
+    case '.db':
+      return 'SQLite DB';
     case '.mp4':
     case '.mov':
     case '.mkv':
+    case '.webm':
+    case '.avi':
       return 'Video';
     case '.pdf':
       return 'PDF';

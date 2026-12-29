@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Box, ExternalLink, FolderOpen, Maximize2, Minimize2 } from 'lucide-react';
+import { Box, Download, ExternalLink, FolderOpen, Maximize2, Minimize2 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import {
   buildRawWorkspaceFileUrl,
@@ -7,6 +7,22 @@ import {
 } from '../../lib/localRuntime';
 import { getBinaryFileLabel, type WorkspaceFilePreviewKind } from './filePreviewKind';
 import { Workspace3dModelPreview } from './Workspace3dModelPreview';
+
+export function resolveRootAndRelForLocalFile(
+  workspaceRoot: string,
+  filePath: string,
+): { root: string; relPath: string; fileName: string } {
+  const normalized = filePath.replace(/\\/g, '/');
+  const isAbs = normalized.startsWith('/') || /^[A-Za-z]:\//.test(normalized);
+  if (isAbs) {
+    const slashIdx = normalized.lastIndexOf('/');
+    const root = slashIdx > 0 ? normalized.slice(0, slashIdx) : '/';
+    const relPath = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
+    return { root, relPath, fileName: relPath };
+  }
+  const fileName = normalized.split('/').pop() ?? normalized;
+  return { root: workspaceRoot, relPath: normalized, fileName };
+}
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -36,7 +52,9 @@ export function WorkspaceMediaPreview({
   const [zoomed, setZoomed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const rawUrl = buildRawWorkspaceFileUrl(workspaceRoot, relativePath, revision);
+  const resolved = resolveRootAndRelForLocalFile(workspaceRoot, relativePath);
+  const rawUrl = buildRawWorkspaceFileUrl(resolved.root, resolved.relPath, revision);
+  const downloadUrl = buildRawWorkspaceFileUrl(resolved.root, resolved.relPath, revision, true);
 
   useEffect(() => {
     setImgDims(null);
@@ -48,7 +66,7 @@ export function WorkspaceMediaPreview({
   const handleOpenNative = async (reveal: boolean) => {
     setActionError(null);
     try {
-      await openWorkspaceFileNative(workspaceRoot, relativePath, reveal);
+      await openWorkspaceFileNative(resolved.root, resolved.relPath, reveal);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     }
@@ -191,6 +209,19 @@ export function WorkspaceMediaPreview({
           <FolderOpen className="h-3.5 w-3.5" />
           <span>{t('inspector.revealNative')}</span>
         </button>
+        <a
+          href={downloadUrl}
+          download={resolved.fileName}
+          data-testid="inspector-download-binary-btn"
+          className="mo-hover inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium"
+          style={{
+            borderColor: 'var(--mo-border-default)',
+            color: 'var(--mo-fg-primary)',
+          }}
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>下载</span>
+        </a>
       </div>
       {actionError && (
         <div className="max-w-full rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[10px] text-red-400">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildRawWorkspaceFileUrl,
   execWorkspaceCommand,
   fetchGitContext,
   fetchGitDiff,
@@ -9,6 +10,7 @@ import {
   statLocalPath,
   type ExecutionPlane,
 } from '../../lib/localRuntime';
+import { resolveRootAndRelForLocalFile } from './WorkspaceMediaPreview';
 import { getWorkspaceFilePreviewKind, isBinaryPreviewKind } from './filePreviewKind';
 import {
   isExplicitPureChatMode,
@@ -135,16 +137,38 @@ export function useWorkspaceInspector(
     async (relativePath: string) => {
       setFilesError(null);
       const previewKind = getWorkspaceFilePreviewKind(relativePath);
+      const entry = fileEntriesRef.current.find((f) => f.relativePath === relativePath);
+      const hydrateBinarySize = (rev: number) => {
+        if (entry?.sizeBytes || typeof fetch !== 'function') return;
+        const target = resolveRootAndRelForLocalFile(workspaceRoot, relativePath);
+        const url = buildRawWorkspaceFileUrl(target.root, target.relPath, rev);
+        void fetch(url, { method: 'HEAD' })
+          .then((res) => {
+            const len = Number(res.headers.get('content-length') ?? '');
+            if (res.ok && Number.isFinite(len) && len >= 0) {
+              setSelectedFile((prev) =>
+                prev && prev.relativePath === relativePath && prev.revision === rev
+                  ? { ...prev, sizeBytes: len }
+                  : prev,
+              );
+            }
+          })
+          .catch(() => {
+            // keep 0B fallback if HEAD fails
+          });
+      };
+
       if (isBinaryPreviewKind(previewKind)) {
-        const entry = fileEntriesRef.current.find((f) => f.relativePath === relativePath);
+        const rev = Date.now();
         setSelectedFile({
           relativePath,
           content: '',
           sizeBytes: entry?.sizeBytes ?? 0,
           truncated: false,
           mediaKind: previewKind as 'image' | 'model3d' | 'binary',
-          revision: Date.now(),
+          revision: rev,
         });
+        hydrateBinarySize(rev);
         return;
       }
       try {
@@ -156,7 +180,21 @@ export function useWorkspaceInspector(
         setExecPlane(plane);
         setSelectedFile({ ...res, revision: Date.now() });
       } catch (e) {
-        setFilesError(e instanceof Error ? e.message : 'Failed to read file');
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/binary|utf-?8|unprocessable|\b422\b/i.test(msg)) {
+          const rev = Date.now();
+          setSelectedFile({
+            relativePath,
+            content: '',
+            sizeBytes: entry?.sizeBytes ?? 0,
+            truncated: false,
+            mediaKind: 'binary',
+            revision: rev,
+          });
+          hydrateBinarySize(rev);
+          return;
+        }
+        setFilesError(msg || 'Failed to read file');
       }
     },
     [workspaceRoot],

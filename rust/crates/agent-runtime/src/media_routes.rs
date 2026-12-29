@@ -17,6 +17,8 @@ const MAX_RAW_MEDIA_BYTES: u64 = 64 * 1024 * 1024;
 pub struct RawFileQuery {
     pub root: String,
     pub path: String,
+    #[serde(default)]
+    pub download: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +65,17 @@ fn guess_mime_type(path: &Path) -> &'static str {
         Some("gltf") => "model/gltf+json",
         Some("obj") | Some("mtl") => "text/plain; charset=utf-8",
         Some("pdf") => "application/pdf",
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        Some("ppt") => "application/vnd.ms-powerpoint",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("doc") => "application/msword",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("xls") => "application/vnd.ms-excel",
+        Some("zip") => "application/zip",
+        Some("mp4") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
         _ => "application/octet-stream",
     }
 }
@@ -80,6 +93,27 @@ fn read_raw_confined_bytes(root: &Path, rel_path: &str) -> Result<(Vec<u8>, &'st
     Ok((bytes, guess_mime_type(&target)))
 }
 
+fn encode_rfc5987_filename(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() * 2);
+    for b in name.bytes() {
+        let is_unreserved = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
+        if is_unreserved {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push_str(&format!("{b:02X}"));
+        }
+    }
+    out
+}
+
+fn build_content_disposition_attachment(file_path: &str) -> Option<HeaderValue> {
+    let normalized = file_path.replace('\\', "/");
+    let basename = normalized.rsplit('/').next().unwrap_or(normalized.as_str());
+    let encoded = encode_rfc5987_filename(basename);
+    HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}")).ok()
+}
+
 pub async fn files_raw(Query(q): Query<RawFileQuery>) -> impl IntoResponse {
     match read_raw_confined_bytes(&PathBuf::from(&q.root), &q.path) {
         Ok((bytes, mime)) => {
@@ -91,6 +125,11 @@ pub async fn files_raw(Query(q): Query<RawFileQuery>) -> impl IntoResponse {
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),
             );
+            if q.download {
+                if let Some(cd) = build_content_disposition_attachment(&q.path) {
+                    headers.insert(header::CONTENT_DISPOSITION, cd);
+                }
+            }
             resp
         }
         Err(err) => map_media_error(err).into_response(),
@@ -199,5 +238,19 @@ mod tests {
         assert_eq!(got_glb, glb_bytes);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn raw_media_serves_pptx_mime_and_utf8_content_disposition() {
+        assert_eq!(
+            guess_mime_type(Path::new("outputs/太一智能体平台商务介绍.pptx")),
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        );
+        let cd = build_content_disposition_attachment("outputs/太一智能体平台商务介绍.pptx")
+            .unwrap();
+        let cd_str = cd.to_str().unwrap();
+        assert!(cd_str.starts_with("attachment; filename*=UTF-8''"));
+        assert!(cd_str.ends_with(".pptx"));
+        assert!(cd_str.contains('%'));
     }
 }

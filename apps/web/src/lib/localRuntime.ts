@@ -679,12 +679,16 @@ export function buildRawWorkspaceFileUrl(
   root: string,
   path: string,
   cacheBust?: number,
+  download?: boolean,
 ): string {
   const cfg = getConnectionConfig();
   const base = cfg.localRuntimeUrl.replace(/\/+$/, '');
   const qs = new URLSearchParams({ root, path });
   if (cacheBust !== undefined && cacheBust > 0) {
     qs.set('_v', String(cacheBust));
+  }
+  if (download) {
+    qs.set('download', '1');
   }
   return `${base}/v1/files/raw?${qs.toString()}`;
 }

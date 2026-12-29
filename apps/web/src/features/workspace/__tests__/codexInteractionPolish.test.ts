@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeCodexFileCitations } from '../../../lib/streamingMarkdown';
-import { shouldAllowBackendWorkspaceFallback } from '../../../lib/localRuntime';
+import { parseLocalFileReference } from '../../../lib/localPathLinks';
+import { buildRawWorkspaceFileUrl, shouldAllowBackendWorkspaceFallback } from '../../../lib/localRuntime';
+import {
+  getBinaryFileLabel,
+  getWorkspaceFilePreviewKind,
+  isBinaryPreviewKind,
+} from '../filePreviewKind';
 import { formatToolCallDisplay } from '../toolCallDisplay';
 import persistedFoldSrc from '../PersistedToolCallsFold.tsx?raw';
 
@@ -62,5 +68,26 @@ describe('codexInteractionPolish', () => {
     expect(shouldAllowBackendWorkspaceFallback({ mode: 'hybrid' }, true)).toBe(false);
     expect(shouldAllowBackendWorkspaceFallback({ mode: 'hybrid' }, false)).toBe(true);
     expect(shouldAllowBackendWorkspaceFallback({ mode: 'backend' }, true)).toBe(true);
+  });
+
+  it('classifies Office/PPTX deliverables as binary and builds download URLs cleanly', () => {
+    expect(getWorkspaceFilePreviewKind('outputs/太一智能体平台商务介绍.pptx')).toBe('binary');
+    expect(isBinaryPreviewKind(getWorkspaceFilePreviewKind('report.docx'))).toBe(true);
+    expect(isBinaryPreviewKind(getWorkspaceFilePreviewKind('data.xlsx'))).toBe(true);
+    expect(isBinaryPreviewKind(getWorkspaceFilePreviewKind('slides.ppt'))).toBe(true);
+    expect(isBinaryPreviewKind(getWorkspaceFilePreviewKind('deck.key'))).toBe(true);
+    expect(isBinaryPreviewKind(getWorkspaceFilePreviewKind('bundle.zip'))).toBe(true);
+
+    expect(getBinaryFileLabel('outputs/deck.pptx')).toBe('PowerPoint');
+    expect(getBinaryFileLabel('outputs/doc.docx')).toBe('Word');
+    expect(getBinaryFileLabel('outputs/sheet.xlsx')).toBe('Excel');
+
+    const parsed = parseLocalFileReference(
+      'file:///Users/mate/Codes/mate/matehive/outputs/太一智能体平台商务介绍.pptx',
+    );
+    expect(parsed?.path).toBe('/Users/mate/Codes/mate/matehive/outputs/太一智能体平台商务介绍.pptx');
+
+    const dlUrl = buildRawWorkspaceFileUrl('/repo', 'outputs/deck.pptx', 1, true);
+    expect(dlUrl).toContain('download=1');
   });
 });

@@ -26,7 +26,7 @@ import type {
 import { openWorkspaceFileNative, type ExecutionPlane } from '../../lib/localRuntime';
 import { getWorkspaceFilePreviewKind, isBinaryPreviewKind } from './filePreviewKind';
 import { openGitStudio } from '../git-studio/gitStudioApi';
-import { WorkspaceMediaPreview } from './WorkspaceMediaPreview';
+import { resolveRootAndRelForLocalFile, WorkspaceMediaPreview } from './WorkspaceMediaPreview';
 import { useI18n } from '../../i18n';
 import { RichAnswerCard } from '../../components/RichAnswerCard';
 import { UiModal } from '../../components/ui';
@@ -548,7 +548,13 @@ export function WorkspaceInspectorDrawer(props: WorkspaceInspectorDrawerProps) {
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void openWorkspaceFileNative(workspaceRoot, selectedFile.relativePath, false)}
+                        onClick={() => {
+                          const target = resolveRootAndRelForLocalFile(
+                            workspaceRoot,
+                            selectedFile.relativePath,
+                          );
+                          void openWorkspaceFileNative(target.root, target.relPath, false);
+                        }}
                         className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border"
                         style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
                         title={t('inspector.openNative')}
@@ -558,7 +564,13 @@ export function WorkspaceInspectorDrawer(props: WorkspaceInspectorDrawerProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void openWorkspaceFileNative(workspaceRoot, selectedFile.relativePath, true)}
+                        onClick={() => {
+                          const target = resolveRootAndRelForLocalFile(
+                            workspaceRoot,
+                            selectedFile.relativePath,
+                          );
+                          void openWorkspaceFileNative(target.root, target.relPath, true);
+                        }}
                         className="mo-hover inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border"
                         style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
                         title={t('inspector.revealNative')}
@@ -593,38 +605,40 @@ export function WorkspaceInspectorDrawer(props: WorkspaceInspectorDrawerProps) {
                           )}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openGitStudio({
-                            rootPath: workspaceRoot && workspaceRoot !== '.' ? workspaceRoot : '',
-                            tab: 'reader',
-                            path: selectedFile.relativePath,
-                          })
-                        }
-                        className="mo-hover inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 font-sans text-[10px] font-medium"
-                        style={{
-                          borderColor: 'var(--mo-border-default)',
-                          color: 'var(--mo-fg-primary)',
-                          backgroundColor: 'var(--mo-bg-surface)',
-                        }}
-                        title={t('gitStudio.action.openInReader')}
-                      >
-                        <Code2 className="h-3 w-3" />
-                        <span>{t('gitStudio.tab.reader')}</span>
-                      </button>
+                      {!(selectedFile.mediaKind === 'binary' || isBinaryPreviewKind(selectedPreviewKind)) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openGitStudio({
+                              rootPath: workspaceRoot && workspaceRoot !== '.' ? workspaceRoot : '',
+                              tab: 'reader',
+                              path: selectedFile.relativePath,
+                            })
+                          }
+                          className="mo-hover inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 font-sans text-[10px] font-medium"
+                          style={{
+                            borderColor: 'var(--mo-border-default)',
+                            color: 'var(--mo-fg-primary)',
+                            backgroundColor: 'var(--mo-bg-surface)',
+                          }}
+                          title={t('gitStudio.action.openInReader')}
+                        >
+                          <Code2 className="h-3 w-3" />
+                          <span>{t('gitStudio.tab.reader')}</span>
+                        </button>
+                      )}
                       <span className="shrink-0">
                         {selectedFile.sizeBytes} bytes{' '}
                         {selectedFile.truncated ? '(truncated)' : ''}
                       </span>
                     </div>
                   </div>
-                  {selectedPreviewKind && isBinaryPreviewKind(selectedPreviewKind) ? (
+                  {(selectedFile.mediaKind === 'binary' || (selectedPreviewKind && isBinaryPreviewKind(selectedPreviewKind))) ? (
                     <WorkspaceMediaPreview
                       workspaceRoot={workspaceRoot}
                       relativePath={selectedFile.relativePath}
                       sizeBytes={selectedFile.sizeBytes}
-                      kind={selectedPreviewKind as 'image' | 'model3d' | 'binary'}
+                      kind={(selectedFile.mediaKind ?? selectedPreviewKind ?? 'binary') as 'image' | 'model3d' | 'binary'}
                       revision={selectedFile.revision}
                     />
                   ) : selectedPreviewKind && fileViewMode === 'preview' ? (
