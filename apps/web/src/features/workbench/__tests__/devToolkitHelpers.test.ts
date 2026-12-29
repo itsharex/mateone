@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import appShellSrc from '../../../components/AppShell.tsx?raw';
 import devToolkitSrc from '../DevToolkitModal.tsx?raw';
 import {
   clampDragOffset,
@@ -111,6 +112,12 @@ describe('devToolkitHelpers', () => {
     expect(devToolkitSrc).toContain('data-testid="dev-toolkit-fullscreen"');
     expect(devToolkitSrc).toContain('data-testid="dev-toolkit-close"');
     expect(devToolkitSrc).toContain('data-testid="dev-toolkit-restore"');
+    expect(devToolkitSrc).toContain('absolute inset-0 z-30 flex flex-col overflow-hidden');
+    expect(devToolkitSrc).toContain('getMainHeaderLeftPaddingClass');
     expect(devToolkitSrc).not.toContain('--mo-bg-app');
+
+    expect(appShellSrc).toContain('className="relative flex min-w-0 flex-1 flex-col"');
+    expect(appShellSrc).toContain('navigationKey={`${activeSection}:${activeSessionId ?? \'\'}`}');
+    expect(appShellSrc).toContain('desktopSidebarCollapsed={desktopSidebarCollapsed}');
   });
 });

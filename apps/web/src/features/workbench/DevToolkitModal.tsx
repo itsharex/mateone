@@ -7,12 +7,15 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  PanelLeft,
   RefreshCw,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
+import { DesktopWindowControls } from '../../components/DesktopWindowControls';
 import { copyTextToClipboard } from '../../lib/clipboard';
+import { getMainHeaderLeftPaddingClass, useDesktopChrome } from '../../lib/desktopChrome';
 import {
   decodeJwtToken,
   describeCronAndNextRuns,
@@ -100,12 +103,19 @@ function CopyChip({
 export function DevToolkitModal({
   open,
   restoreNonce = 0,
+  desktopSidebarCollapsed = false,
+  onToggleDesktopSidebar,
+  navigationKey = '',
   onClose,
 }: {
   open: boolean;
   restoreNonce?: number;
+  desktopSidebarCollapsed?: boolean;
+  onToggleDesktopSidebar?: () => void;
+  navigationKey?: string;
   onClose: () => void;
 }) {
+  const chrome = useDesktopChrome();
   const initialPrefs = useMemo(() => readDevToolkitPrefs(), []);
   const [tab, setTab] = useState<ToolkitTab>(initialPrefs.tab);
   const [windowMode, setWindowMode] = useState<ToolkitWindowMode>(initialPrefs.lastExpandedMode);
@@ -124,6 +134,7 @@ export function DevToolkitModal({
   const suppressBackdropClickRef = useRef(false);
   const prevOpenRef = useRef(open);
   const prevRestoreNonceRef = useRef(restoreNonce);
+  const prevNavKeyRef = useRef(navigationKey);
 
   // JWT
   const [jwtInput, setJwtInput] = useState('');
@@ -167,6 +178,17 @@ export function DevToolkitModal({
     prevOpenRef.current = open;
     prevRestoreNonceRef.current = restoreNonce;
   }, [open, restoreNonce, lastExpandedMode, windowMode]);
+
+  // When embedded fullscreen inside the right workbench, clicking a sidebar item
+  // automatically minimizes the toolkit into the dock pill so the new view is visible.
+  useEffect(() => {
+    const navChanged = navigationKey !== prevNavKeyRef.current;
+    prevNavKeyRef.current = navigationKey;
+    if (navChanged && open && windowMode === 'fullscreen') {
+      setLastExpandedMode('fullscreen');
+      setWindowMode('minimized');
+    }
+  }, [navigationKey, open, windowMode]);
 
   const toggleFullscreen = useCallback(() => {
     setDragOffset({ x: 0, y: 0 });
@@ -452,136 +474,190 @@ export function DevToolkitModal({
 
   const isFullscreen = windowMode === 'fullscreen';
 
+  const headerAndControls = (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        {isFullscreen && desktopSidebarCollapsed && onToggleDesktopSidebar && (
+          <button
+            type="button"
+            data-tauri-drag-region="false"
+            onClick={onToggleDesktopSidebar}
+            className="mo-hover mr-0.5 hidden h-7 w-7 cursor-pointer items-center justify-center rounded-lg border lg:inline-flex"
+            style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+            title="展开侧边栏"
+            aria-label="展开侧边栏"
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        )}
+        <Wrench className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-accent-primary)' }} />
+        <span className="truncate text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+          极客离线工具箱
+        </span>
+        <span
+          className="hidden rounded-full px-2 py-0.5 text-[10px] sm:inline-block"
+          style={{
+            backgroundColor: isFullscreen ? 'var(--mo-bg-surface)' : 'var(--mo-bg-canvas)',
+            color: 'var(--mo-fg-muted)',
+            border: '1px solid var(--mo-border-default)',
+          }}
+        >
+          {isFullscreen ? '已嵌入工作台 · Esc 切回浮窗' : '双击标题栏嵌入工作台 · ⌘1-6 切工具'}
+        </span>
+      </div>
+      <div data-tauri-drag-region="false" className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          data-testid="dev-toolkit-minimize"
+          onClick={handleMinimize}
+          title="缩小到右下角悬浮"
+          aria-label="缩小到右下角悬浮"
+          className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
+          style={{ color: 'var(--mo-fg-secondary)' }}
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          data-testid="dev-toolkit-fullscreen"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? '切回浮窗模式' : '嵌入工作台全屏显示'}
+          aria-label={isFullscreen ? '切回浮窗模式' : '嵌入工作台全屏显示'}
+          className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
+          style={{ color: 'var(--mo-fg-secondary)' }}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-4 w-4" />
+          ) : (
+            <Maximize2 className="h-4 w-4" />
+          )}
+        </button>
+        <button
+          type="button"
+          data-testid="dev-toolkit-close"
+          onClick={onClose}
+          title="关闭 (Esc)"
+          aria-label="关闭"
+          className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
+          style={{ color: 'var(--mo-fg-muted)' }}
+        >
+          <X className="h-4 w-4" />
+        </button>
+        {isFullscreen && <DesktopWindowControls chrome={chrome} />}
+      </div>
+    </>
+  );
+
+  const tabsBar = (
+    <div
+      className={`flex shrink-0 flex-wrap gap-1 border-b pt-2 text-xs ${
+        isFullscreen ? 'px-6' : 'px-4'
+      }`}
+      style={{
+        borderColor: 'var(--mo-border-default)',
+        backgroundColor: isFullscreen ? 'var(--mo-bg-canvas)' : 'var(--mo-bg-surface)',
+      }}
+    >
+      {TOOLKIT_TABS.map((item, idx) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => setTab(item.id)}
+          className="cursor-pointer border-b-2 px-3 pb-2 font-medium transition-colors"
+          style={{
+            borderColor: tab === item.id ? 'var(--mo-accent-primary)' : 'transparent',
+            color: tab === item.id ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
+          }}
+        >
+          <span>{item.label}</span>
+          <span className="ml-1 hidden text-[10px] opacity-45 md:inline">{idx + 1}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const modalShellClass = isFullscreen
+    ? 'absolute inset-0 z-30 flex flex-col overflow-hidden'
+    : 'h-[80vh] max-h-[840px] w-full max-w-4xl rounded-2xl flex flex-col overflow-hidden border shadow-2xl';
+
+  const outerWrapperClass = isFullscreen
+    ? 'contents'
+    : 'fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px] transition-colors';
+
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center transition-colors ${
-        isFullscreen ? 'bg-black/45 p-2 sm:p-3' : 'bg-black/35 p-4 backdrop-blur-[1px]'
-      }`}
+      className={outerWrapperClass}
       onClick={(e) => {
-        if (suppressBackdropClickRef.current) return;
-        if (e.target === e.currentTarget && !isFullscreen) onClose();
+        if (isFullscreen || suppressBackdropClickRef.current) return;
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         data-testid="dev-toolkit-modal"
         data-window-mode={windowMode}
-        role="dialog"
+        role={isFullscreen ? 'region' : 'dialog'}
         aria-label="极客离线工具箱"
-        className={`flex flex-col overflow-hidden border shadow-2xl ${
-          isFullscreen
-            ? 'h-full w-full max-w-none rounded-xl'
-            : 'h-[80vh] max-h-[840px] w-full max-w-4xl rounded-2xl'
-        }`}
+        className={modalShellClass}
         style={{
           backgroundColor: 'var(--mo-bg-canvas)',
           borderColor: 'var(--mo-border-default)',
-          boxShadow: 'var(--mo-popover-shadow)',
+          boxShadow: isFullscreen ? undefined : 'var(--mo-popover-shadow)',
           transform: isFullscreen
             ? undefined
             : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
           transition: isDragging ? 'none' : 'transform 160ms ease, width 180ms ease, height 180ms ease',
         }}
       >
-        {/* Header (Draggable in normal mode, double-click toggles fullscreen) */}
-        <div
-          onPointerDown={handleHeaderPointerDown}
-          onDoubleClick={(e) => {
-            const target = e.target as HTMLElement | null;
-            if (target?.closest('button')) return;
-            toggleFullscreen();
-          }}
-          className={`flex shrink-0 select-none items-center justify-between border-b px-4 py-2.5 ${
-            isFullscreen ? '' : isDragging ? 'cursor-grabbing' : 'cursor-grab'
-          }`}
-          style={{
-            borderColor: 'var(--mo-border-default)',
-            backgroundColor: 'var(--mo-bg-surface)',
-          }}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <Wrench className="h-4 w-4 shrink-0" style={{ color: 'var(--mo-accent-primary)' }} />
-            <span className="truncate text-sm font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-              极客离线工具箱
-            </span>
-            <span
-              className="hidden rounded-full px-2 py-0.5 text-[10px] sm:inline-block"
-              style={{
-                backgroundColor: 'var(--mo-bg-canvas)',
-                color: 'var(--mo-fg-muted)',
-                border: '1px solid var(--mo-border-default)',
-              }}
-            >
-              {isFullscreen ? '全屏模式 · Esc 还原' : '双击标题栏全屏 · ⌘1-6 切工具'}
-            </span>
+        {/* Header: native h-12 workbench bar when embedded fullscreen, draggable when floating */}
+        {isFullscreen ? (
+          <header
+            data-tauri-drag-region={chrome.dragRegion}
+            onDoubleClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('button')) return;
+              toggleFullscreen();
+            }}
+            className={`flex h-12 shrink-0 select-none items-center justify-between border-b pr-4 ${getMainHeaderLeftPaddingClass(chrome.isMacOverlay, desktopSidebarCollapsed)}`}
+            style={{
+              backgroundColor: 'var(--mo-bg-canvas)',
+              borderColor: 'var(--mo-border-default)',
+            }}
+          >
+            {headerAndControls}
+          </header>
+        ) : (
+          <div
+            onPointerDown={handleHeaderPointerDown}
+            onDoubleClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('button')) return;
+              toggleFullscreen();
+            }}
+            className={`flex shrink-0 select-none items-center justify-between border-b px-4 py-2.5 ${
+              isDragging ? 'cursor-grabbing' : 'cursor-grab'
+            }`}
+            style={{
+              borderColor: 'var(--mo-border-default)',
+              backgroundColor: 'var(--mo-bg-surface)',
+            }}
+          >
+            {headerAndControls}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              data-testid="dev-toolkit-minimize"
-              onClick={handleMinimize}
-              title="缩小到右下角悬浮"
-              aria-label="缩小到右下角悬浮"
-              className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
-              style={{ color: 'var(--mo-fg-secondary)' }}
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-testid="dev-toolkit-fullscreen"
-              onClick={toggleFullscreen}
-              title={isFullscreen ? '还原窗口' : '全屏显示'}
-              aria-label={isFullscreen ? '还原窗口' : '全屏显示'}
-              className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
-              style={{ color: 'var(--mo-fg-secondary)' }}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-4 w-4" />
-              ) : (
-                <Maximize2 className="h-4 w-4" />
-              )}
-            </button>
-            <button
-              type="button"
-              data-testid="dev-toolkit-close"
-              onClick={onClose}
-              title="关闭 (Esc)"
-              aria-label="关闭"
-              className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mo-bg-hover)]"
-              style={{ color: 'var(--mo-fg-muted)' }}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        )}
 
-        {/* Tabs */}
-        <div
-          className="flex shrink-0 flex-wrap gap-1 border-b px-4 pt-2 text-xs"
-          style={{
-            borderColor: 'var(--mo-border-default)',
-            backgroundColor: 'var(--mo-bg-surface)',
-          }}
-        >
-          {TOOLKIT_TABS.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className="cursor-pointer border-b-2 px-3 pb-2 font-medium transition-colors"
-              style={{
-                borderColor: tab === item.id ? 'var(--mo-accent-primary)' : 'transparent',
-                color: tab === item.id ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
-              }}
-            >
-              <span>{item.label}</span>
-              <span className="ml-1 hidden text-[10px] opacity-45 md:inline">{idx + 1}</span>
-            </button>
-          ))}
-        </div>
+        {tabsBar}
 
         {/* Body */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-xs">
+        <div
+          className={`flex min-h-0 flex-1 flex-col overflow-y-auto text-xs ${
+            isFullscreen ? 'px-6 py-5' : 'p-4'
+          }`}
+        >
+          <div
+            className={`flex min-h-0 flex-1 flex-col ${
+              isFullscreen ? 'mx-auto w-full max-w-6xl' : ''
+            }`}
+          >
           {tab === 'jwt' && (
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1303,6 +1379,7 @@ export function DevToolkitModal({
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

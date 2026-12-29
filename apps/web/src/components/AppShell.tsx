@@ -273,7 +273,7 @@ export function AppShell({
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         {!hideTopHeader && (
           <header
             data-tauri-drag-region={chrome.dragRegion}
@@ -400,6 +400,18 @@ export function AppShell({
             </div>
           )}
         </main>
+        {toolkitOpen && (
+          <Suspense fallback={null}>
+            <DevToolkitModal
+              open={toolkitOpen}
+              restoreNonce={toolkitRestoreNonce}
+              desktopSidebarCollapsed={desktopSidebarCollapsed}
+              onToggleDesktopSidebar={onToggleDesktopSidebar}
+              navigationKey={`${activeSection}:${activeSessionId ?? ''}`}
+              onClose={() => setToolkitOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
       {cmdOpen && (
         <Suspense fallback={null}>
@@ -418,15 +430,6 @@ export function AppShell({
           <ShortcutCheatSheetModal
             open={shortcutsOpen}
             onClose={() => setShortcutsOpen(false)}
-          />
-        </Suspense>
-      )}
-      {toolkitOpen && (
-        <Suspense fallback={null}>
-          <DevToolkitModal
-            open={toolkitOpen}
-            restoreNonce={toolkitRestoreNonce}
-            onClose={() => setToolkitOpen(false)}
           />
         </Suspense>
       )}
