@@ -104,14 +104,18 @@ const KNOWN_EXTENSIONLESS = new Set([
   'README',
 ]);
 
-function stripFileScheme(input: string): string {
-  if (!input.startsWith('file://')) return input;
-  const withoutScheme = input.slice('file://'.length);
+function safeDecodePercentPath(input: string): string {
+  if (!/%[0-9A-Fa-f]{2}/.test(input)) return input;
   try {
-    return decodeURIComponent(withoutScheme);
+    return decodeURIComponent(input);
   } catch {
-    return withoutScheme;
+    return input;
   }
+}
+
+function stripFileScheme(input: string): string {
+  const withoutScheme = input.startsWith('file://') ? input.slice('file://'.length) : input;
+  return safeDecodePercentPath(withoutScheme);
 }
 
 export function parseLocalFileReference(token: string): ParsedLocalFileRef | null {
@@ -179,7 +183,7 @@ function normalizeRootForCompare(root: string): string {
 }
 
 export function normalizeWorkspaceRelativePath(rawPath: string, workspaceRoot: string): string {
-  const clean = stripFileScheme(rawPath).trim().replace(/\\/g, '/');
+  const clean = safeDecodePercentPath(stripFileScheme(rawPath)).trim().replace(/\\/g, '/');
   const normRoot = normalizeRootForCompare(workspaceRoot);
   if (normRoot && normRoot !== '.' && clean.startsWith(`${normRoot}/`)) {
     return clean.slice(normRoot.length + 1);

@@ -12,6 +12,7 @@ import { appendToolOutputDelta } from '../workspaceTypes';
 import localRuntimeSrc from '../../../lib/localRuntime.ts?raw';
 import msgComponentsSrc from '../WorkspaceMessageComponents.tsx?raw';
 import msgStreamSrc from '../WorkspaceMessageStream.tsx?raw';
+import mediaPreviewSrc from '../WorkspaceMediaPreview.tsx?raw';
 import persistedFoldSrc from '../PersistedToolCallsFold.tsx?raw';
 
 describe('codexInteractionPolish', () => {
@@ -113,5 +114,21 @@ describe('codexInteractionPolish', () => {
     expect(localRuntimeSrc).toContain('export function prewarmCodexAppServer');
     expect(msgComponentsSrc).toContain('data-testid="live-tool-output-tail"');
     expect(msgStreamSrc).toContain('data-testid="stream-phase-bar"');
+  });
+
+  it('decodes percent-encoded Markdown file paths and keeps binary preview card overflow-safe', () => {
+    const encodedAbs =
+      '/Users/mate/Codes/mate/matehive/outputs/%E5%A4%AA%E4%B8%80%E6%99%BA%E8%83%BD%E4%BD%93%E5%B9%B3%E5%8F%B0%E5%95%86%E5%8A%A1%E4%BB%8B%E7%BB%8D.pptx';
+    expect(parseLocalFileReference(encodedAbs)?.path).toBe(
+      '/Users/mate/Codes/mate/matehive/outputs/太一智能体平台商务介绍.pptx',
+    );
+
+    const encodedRel = 'outputs/%E5%A4%AA%E4%B8%80%20deck.pptx';
+    expect(parseLocalFileReference(encodedRel)?.path).toBe('outputs/太一 deck.pptx');
+
+    expect(parseLocalFileReference('/tmp/100%done.pptx')?.path).toBe('/tmp/100%done.pptx');
+
+    expect(mediaPreviewSrc).toContain('w-full min-w-0 flex-col items-center justify-center gap-3 overflow-hidden');
+    expect(mediaPreviewSrc).toContain('mx-auto max-w-full truncate px-2 font-mono text-[10px]');
   });
 });

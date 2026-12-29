@@ -149,7 +149,7 @@ export function WorkspaceMediaPreview({
   return (
     <div
       data-testid="inspector-binary-card"
-      className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-xl border p-6 text-center"
+      className="flex min-h-[280px] w-full min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border p-6 text-center"
       style={{
         borderColor: 'var(--mo-border-default)',
         backgroundColor: 'var(--mo-bg-surface)',
@@ -165,7 +165,7 @@ export function WorkspaceMediaPreview({
       >
         <Box className="h-6 w-6" />
       </div>
-      <div className="space-y-1">
+      <div className="w-full min-w-0 space-y-1">
         <div
           className="inline-flex items-center rounded-full px-2 py-0.5 font-sans text-[10px] font-semibold"
           style={{
@@ -175,10 +175,18 @@ export function WorkspaceMediaPreview({
         >
           {getBinaryFileLabel(relativePath)}
         </div>
-        <div className="max-w-[280px] truncate font-sans text-xs font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
-          {relativePath.split('/').pop() ?? relativePath}
+        <div
+          className="mx-auto max-w-full truncate px-2 font-sans text-xs font-medium"
+          style={{ color: 'var(--mo-fg-primary)' }}
+          title={resolved.fileName}
+        >
+          {resolved.fileName}
         </div>
-        <div className="font-mono text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+        <div
+          className="mx-auto max-w-full truncate px-2 font-mono text-[10px]"
+          style={{ color: 'var(--mo-fg-muted)' }}
+          title={relativePath}
+        >
           {formatBytes(sizeBytes)} · {relativePath}
         </div>
       </div>
