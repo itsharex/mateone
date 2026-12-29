@@ -6,6 +6,7 @@ import {
   Download,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -83,7 +84,7 @@ export function DatabaseConnectorDrawer({
 
   // Form state
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<UpsertDbConnectionPayload>({
+  const defaultForm: UpsertDbConnectionPayload = {
     name: '',
     engine: 'postgresql',
     environment: 'dev',
@@ -97,7 +98,9 @@ export function DatabaseConnectorDrawer({
     sslMode: 'disable',
     sshHostId: '',
     maskSensitiveColumns: true,
-  });
+  };
+  const [form, setForm] = useState<UpsertDbConnectionPayload>(defaultForm);
+  const formRef = useRef<HTMLDivElement | null>(null);
 
   // Console & inspection quick states
   const [activeId, setActiveId] = useState<string>(initialConnectionId ?? '');
@@ -187,6 +190,18 @@ export function DatabaseConnectorDrawer({
     void reload();
   }, [open, initialTab, initialConnectionId, reload]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const handleParseDsn = async () => {
     if (!dsnInput.trim()) return;
     setError(null);
@@ -255,13 +270,42 @@ export function DatabaseConnectorDrawer({
     setShowForm(true);
   };
 
+  const handleEditConnection = (c: DbConnectionAsset) => {
+    setForm({
+      id: c.id,
+      name: c.name,
+      engine: c.engine,
+      environment: c.environment,
+      readOnlyLock: c.readOnlyLock,
+      host: c.host,
+      port: c.port,
+      database: c.database,
+      username: c.username,
+      password: '',
+      filePath: c.filePath ?? '',
+      sslMode: c.sslMode,
+      sshHostId: c.sshHostId ?? '',
+      maskSensitiveColumns: c.maskSensitiveColumns,
+      source: c.source,
+      notes: c.notes,
+    });
+    setActiveId(c.id);
+    setShowForm(true);
+    setError(null);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
+  };
+
   const handleSave = async () => {
     setError(null);
     try {
+      const isEditing = Boolean(form.id);
       const saved = await saveDbConnection(form);
       setShowForm(false);
+      setForm(defaultForm);
       setActiveId(saved.id);
-      setNotice(`已保存连接：${saved.name}`);
+      setNotice(isEditing ? `已更新连接：${saved.name}` : `已保存连接：${saved.name}`);
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -448,19 +492,28 @@ export function DatabaseConnectorDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-[1px]">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px] dark:bg-black/60"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         data-testid="db-connector-drawer"
         className="flex h-full w-full max-w-2xl flex-col border-l shadow-2xl"
         style={{
-          backgroundColor: 'var(--mo-bg-app)',
+          backgroundColor: 'var(--mo-bg-canvas)',
           borderColor: 'var(--mo-border-default)',
+          boxShadow: 'var(--mo-popover-shadow)',
         }}
       >
         {/* Header */}
         <div
           className="flex items-center justify-between border-b px-4 py-3"
-          style={{ borderColor: 'var(--mo-border-default)' }}
+          style={{
+            borderColor: 'var(--mo-border-default)',
+            backgroundColor: 'var(--mo-bg-surface)',
+          }}
         >
           <div className="flex items-center gap-2">
             <Database className="h-4.5 w-4.5" style={{ color: 'var(--mo-accent-primary)' }} />
@@ -476,7 +529,8 @@ export function DatabaseConnectorDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg p-1.5 hover:bg-black/5 dark:hover:bg-white/10"
+            aria-label="关闭数据库连接器"
+            className="cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--mo-bg-hover)]"
             style={{ color: 'var(--mo-fg-muted)' }}
           >
             <X className="h-4 w-4" />
@@ -486,7 +540,10 @@ export function DatabaseConnectorDrawer({
         {/* Tabs */}
         <div
           className="flex items-center gap-1 border-b px-4 pt-2"
-          style={{ borderColor: 'var(--mo-border-default)' }}
+          style={{
+            borderColor: 'var(--mo-border-default)',
+            backgroundColor: 'var(--mo-bg-surface)',
+          }}
         >
           {(
             [
@@ -520,13 +577,29 @@ export function DatabaseConnectorDrawer({
         {(error || notice) && (
           <div className="space-y-1 px-4 pt-2.5">
             {error && (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-600 dark:text-red-300">
-                {error}
+              <div className="flex items-start justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-600 dark:text-red-300">
+                <span className="min-w-0 flex-1 break-words">{error}</span>
+                <button
+                  type="button"
+                  onClick={() => setError(null)}
+                  aria-label="关闭错误提示"
+                  className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             )}
             {notice && !error && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-                {notice}
+              <div className="flex items-start justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                <span className="min-w-0 flex-1 break-words">{notice}</span>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  aria-label="关闭提示"
+                  className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             )}
           </div>
@@ -559,8 +632,15 @@ export function DatabaseConnectorDrawer({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowForm((v) => !v)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-white"
+                      onClick={() => {
+                        if (showForm && !form.id) {
+                          setShowForm(false);
+                        } else {
+                          setForm(defaultForm);
+                          setShowForm(true);
+                        }
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-white hover:opacity-90"
                       style={{ backgroundColor: 'var(--mo-accent-primary)' }}
                     >
                       <Plus className="h-3 w-3" />
@@ -572,11 +652,17 @@ export function DatabaseConnectorDrawer({
                   <input
                     value={dsnInput}
                     onChange={(e) => setDsnInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleParseDsn();
+                      }
+                    }}
                     placeholder="postgres://user:pass@host:5432/db 或 jdbc:mysql://... 或 /path/to/app.db"
-                    className="flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11.5px] outline-none"
+                    className="flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11.5px] transition-colors outline-none focus:border-[var(--mo-border-focus)]"
                     style={{
                       borderColor: 'var(--mo-border-default)',
-                      backgroundColor: 'var(--mo-bg-app)',
+                      backgroundColor: 'var(--mo-bg-canvas)',
                       color: 'var(--mo-fg-primary)',
                     }}
                   />
@@ -630,21 +716,37 @@ export function DatabaseConnectorDrawer({
               {/* Create/edit form */}
               {showForm && (
                 <div
+                  ref={formRef}
                   className="space-y-3 rounded-xl border p-3.5"
                   style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-                      配置数据源
+                      {form.id ? '编辑数据源' : '配置数据源'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowForm(false)}
-                      className="cursor-pointer text-[11px]"
-                      style={{ color: 'var(--mo-fg-muted)' }}
-                    >
-                      收起
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {form.id && (
+                        <button
+                          type="button"
+                          onClick={() => setForm(defaultForm)}
+                          className="cursor-pointer text-[11px] hover:underline"
+                          style={{ color: 'var(--mo-fg-muted)' }}
+                        >
+                          重置新建
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowForm(false);
+                          if (form.id) setForm(defaultForm);
+                        }}
+                        className="cursor-pointer text-[11px] hover:underline"
+                        style={{ color: 'var(--mo-fg-muted)' }}
+                      >
+                        {form.id ? '取消编辑' : '收起'}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Engine icon grid */}
@@ -664,119 +766,171 @@ export function DatabaseConnectorDrawer({
                             }))
                           }
                           title={meta.label}
-                          className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border p-1.5 text-[10px] transition-colors"
+                          className={`flex min-h-[58px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-1 py-2 text-[10px] transition-colors ${
+                            active ? 'ring-1 ring-blue-500/40' : 'hover:bg-[var(--mo-bg-hover)]'
+                          }`}
                           style={{
                             borderColor: active ? 'var(--mo-accent-primary)' : 'var(--mo-border-default)',
-                            backgroundColor: active ? 'rgba(59,130,246,0.1)' : 'transparent',
-                            color: 'var(--mo-fg-secondary)',
+                            backgroundColor: active ? 'rgba(59,130,246,0.14)' : 'var(--mo-bg-canvas)',
+                            color: active ? 'var(--mo-fg-primary)' : 'var(--mo-fg-secondary)',
                           }}
                         >
-                          <DbEngineIcon engine={eng} size={18} />
-                          <span className="max-w-full truncate">{meta.label}</span>
+                          <DbEngineIcon engine={eng} size={22} />
+                          <span className="w-full truncate text-center leading-tight">{meta.label}</span>
                         </button>
                       );
                     })}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <input
-                      placeholder="连接名称"
-                      value={form.name}
-                      onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                      className="rounded-lg border px-2.5 py-1.5 outline-none"
-                      style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                    />
-                    <select
-                      value={form.environment}
-                      onChange={(e) => {
-                        const env = e.target.value as DbEnvironment;
-                        setForm((f) => ({ ...f, environment: env, readOnlyLock: env === 'prod' ? true : f.readOnlyLock }));
-                      }}
-                      className="rounded-lg border px-2.5 py-1.5 outline-none"
-                      style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                    >
-                      <option value="dev">开发 (Dev)</option>
-                      <option value="staging">测试 (Staging)</option>
-                      <option value="prod">生产 (Prod · 默认只读)</option>
-                    </select>
+                    <label className="space-y-1">
+                      <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                        连接名称
+                      </span>
+                      <input
+                        placeholder="如 prod-orders"
+                        value={form.name}
+                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                        className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                        style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                        环境
+                      </span>
+                      <select
+                        value={form.environment}
+                        onChange={(e) => {
+                          const env = e.target.value as DbEnvironment;
+                          setForm((f) => ({ ...f, environment: env, readOnlyLock: env === 'prod' ? true : f.readOnlyLock }));
+                        }}
+                        className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                        style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                      >
+                        <option value="dev">开发 (Dev)</option>
+                        <option value="staging">测试 (Staging)</option>
+                        <option value="prod">生产 (Prod · 默认只读)</option>
+                      </select>
+                    </label>
 
                     {DB_ENGINE_META[form.engine]?.fileBased ? (
-                      <input
-                        placeholder="SQLite 文件绝对路径"
-                        value={form.filePath ?? ''}
-                        onChange={(e) => setForm((f) => ({ ...f, filePath: e.target.value }))}
-                        className="col-span-2 rounded-lg border px-2.5 py-1.5 font-mono outline-none"
-                        style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                      />
+                      <label className="col-span-2 space-y-1">
+                        <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                          SQLite 文件路径
+                        </span>
+                        <input
+                          placeholder="SQLite 文件绝对路径"
+                          value={form.filePath ?? ''}
+                          onChange={(e) => setForm((f) => ({ ...f, filePath: e.target.value }))}
+                          className="w-full rounded-lg border px-2.5 py-1.5 font-mono transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                        />
+                      </label>
                     ) : (
                       <>
-                        <input
-                          placeholder="Host"
-                          value={form.host ?? ''}
-                          onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        />
-                        <input
-                          type="number"
-                          placeholder="Port"
-                          value={form.port ?? 0}
-                          onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) || 0 }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        />
-                        <input
-                          placeholder="Database / Schema"
-                          value={form.database ?? ''}
-                          onChange={(e) => setForm((f) => ({ ...f, database: e.target.value }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        />
-                        <input
-                          placeholder="Username"
-                          value={form.username ?? ''}
-                          onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        />
-                        <input
-                          type="password"
-                          placeholder="密码（加密写入系统钥匙串）"
-                          value={form.password ?? ''}
-                          onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        />
-                        <select
-                          value={form.sslMode}
-                          onChange={(e) => setForm((f) => ({ ...f, sslMode: e.target.value as DbSslMode }))}
-                          className="rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        >
-                          <option value="disable">TLS: 关闭</option>
-                          <option value="prefer">TLS: 优先</option>
-                          <option value="require">TLS: 强制</option>
-                          <option value="verify_full">TLS: 校验完整证书</option>
-                        </select>
-                        <select
-                          value={form.sshHostId ?? ''}
-                          onChange={(e) => setForm((f) => ({ ...f, sshHostId: e.target.value }))}
-                          className="col-span-2 rounded-lg border px-2.5 py-1.5 outline-none"
-                          style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)', color: 'var(--mo-fg-primary)' }}
-                        >
-                          <option value="">直连（不走 SSH 隧道）</option>
-                          {sshHosts.map((h) => (
-                            <option key={h.id} value={h.id}>
-                              SSH 隧道: {h.name} ({h.hostname})
-                            </option>
-                          ))}
-                        </select>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            主机 Host
+                          </span>
+                          <input
+                            placeholder="127.0.0.1"
+                            value={form.host ?? ''}
+                            onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            端口 Port
+                          </span>
+                          <input
+                            type="number"
+                            placeholder="5432"
+                            value={form.port ?? 0}
+                            onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) || 0 }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            数据库 / Schema
+                          </span>
+                          <input
+                            placeholder="app_db"
+                            value={form.database ?? ''}
+                            onChange={(e) => setForm((f) => ({ ...f, database: e.target.value }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            用户名
+                          </span>
+                          <input
+                            placeholder="postgres / root"
+                            value={form.username ?? ''}
+                            onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            密码（写入系统钥匙串）
+                          </span>
+                          <input
+                            type="password"
+                            placeholder={form.id ? '留空表示保持原密码不变' : '加密写入系统钥匙串'}
+                            value={form.password ?? ''}
+                            onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            TLS 加密
+                          </span>
+                          <select
+                            value={form.sslMode}
+                            onChange={(e) => setForm((f) => ({ ...f, sslMode: e.target.value as DbSslMode }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          >
+                            <option value="disable">TLS: 关闭</option>
+                            <option value="prefer">TLS: 优先</option>
+                            <option value="require">TLS: 强制</option>
+                            <option value="verify_full">TLS: 校验完整证书</option>
+                          </select>
+                        </label>
+                        <label className="col-span-2 space-y-1">
+                          <span className="block text-[10.5px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                            SSH 跳板隧道
+                          </span>
+                          <select
+                            value={form.sshHostId ?? ''}
+                            onChange={(e) => setForm((f) => ({ ...f, sshHostId: e.target.value }))}
+                            className="w-full rounded-lg border px-2.5 py-1.5 transition-colors outline-none focus:border-[var(--mo-border-focus)]"
+                            style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)', color: 'var(--mo-fg-primary)' }}
+                          >
+                            <option value="">直连（不走 SSH 隧道）</option>
+                            {sshHosts.map((h) => (
+                              <option key={h.id} value={h.id}>
+                                SSH 隧道: {h.name} ({h.hostname})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       </>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <label className="flex cursor-pointer items-center gap-1.5" style={{ color: 'var(--mo-fg-secondary)' }}>
                         <input
                           type="checkbox"
@@ -793,14 +947,19 @@ export function DatabaseConnectorDrawer({
                         />
                         敏感列脱敏
                       </label>
+                      {form.environment === 'prod' && !form.id && (
+                        <span className="text-[10.5px] text-amber-600 dark:text-amber-300">
+                          新建 Prod 默认只读，保存后可在编辑中解锁
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
                       onClick={handleSave}
-                      className="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-medium text-white"
+                      className="cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90"
                       style={{ backgroundColor: 'var(--mo-accent-primary)' }}
                     >
-                      保存连接
+                      {form.id ? '更新连接' : '保存连接'}
                     </button>
                   </div>
                 </div>
@@ -840,7 +999,18 @@ export function DatabaseConnectorDrawer({
                         backgroundColor: 'var(--mo-bg-surface)',
                       }}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+                        onClick={() => setActiveId(c.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setActiveId(c.id);
+                          }
+                        }}
+                      >
                         <DbEngineIcon engine={c.engine} size={26} />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -882,6 +1052,16 @@ export function DatabaseConnectorDrawer({
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditConnection(c)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] hover:opacity-85"
+                          style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                          title="编辑连接"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          编辑
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleTest(c.id)}

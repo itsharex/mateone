@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import drawerSrc from '../features/database/DatabaseConnectorDrawer.tsx?raw';
+import reportSrc from '../features/database/DbInspectionReportPanel.tsx?raw';
 import { parseDbSlashCommand } from '../features/database/dbApi';
 import { DB_ENGINE_META, PRIMARY_DB_ENGINES } from '../features/database/icons/dbIcons';
 import { BUILTIN_SLASH_COMMANDS } from '../features/workspace/composerPalette';
@@ -34,5 +36,28 @@ describe('database connector integration', () => {
     expect(DB_ENGINE_META.redis.iconUrl).toBeTruthy();
     expect(DB_ENGINE_META.mongodb.iconUrl).toBeTruthy();
     expect(DB_ENGINE_META.mssql.iconUrl).toBeTruthy();
+  });
+
+  it('uses light-well dark contrast for dark-ink brand icons and valid opaque theme tokens', () => {
+    const darkInkEngines = [
+      'sqlite',
+      'mysql',
+      'mariadb',
+      'mssql',
+      'duckdb',
+      'oracle',
+      'cassandra',
+      'elasticsearch',
+      'influxdb',
+      'neo4j',
+    ] as const;
+    for (const id of darkInkEngines) {
+      expect(DB_ENGINE_META[id].darkContrast).toBe('light-well');
+    }
+    expect(DB_ENGINE_META.cockroachdb.darkContrast).toBe('brighten');
+
+    expect(drawerSrc).not.toContain('--mo-bg-app');
+    expect(reportSrc).not.toContain('--mo-bg-app');
+    expect(drawerSrc).toContain('--mo-bg-canvas');
   });
 });

@@ -127,7 +127,7 @@ export function DbInspectionReportPanel({
             <div
               key={k}
               className="rounded-lg border p-2"
-              style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-app)' }}
+              style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-canvas)' }}
             >
               <div className="truncate text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
                 {k}
@@ -194,7 +194,7 @@ export function DbInspectionReportPanel({
                       className="overflow-x-auto rounded-md border p-2 pr-14 font-mono text-[10.5px]"
                       style={{
                         borderColor: 'var(--mo-border-default)',
-                        backgroundColor: 'var(--mo-bg-app)',
+                        backgroundColor: 'var(--mo-bg-canvas)',
                         color: 'var(--mo-fg-primary)',
                       }}
                     >

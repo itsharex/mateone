@@ -67,6 +67,7 @@ export interface DbEngineMeta {
   accent: string;
   iconUrl?: string;
   shortGlyph?: string;
+  darkContrast?: 'light-well' | 'brighten' | 'none';
   fileBased?: boolean;
   wireSupported: boolean;
 }
@@ -90,6 +91,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 3306,
     accent: '#00758F',
     iconUrl: mysqlSvg,
+    darkContrast: 'light-well',
     wireSupported: true,
   },
   mariadb: {
@@ -100,6 +102,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 3306,
     accent: '#003545',
     iconUrl: mariadbSvg,
+    darkContrast: 'light-well',
     wireSupported: true,
   },
   tidb: {
@@ -160,6 +163,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 26257,
     accent: '#6933FF',
     iconUrl: cockroachdbSvg,
+    darkContrast: 'brighten',
     wireSupported: true,
   },
   timescaledb: {
@@ -200,6 +204,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 0,
     accent: '#0F80CC',
     iconUrl: sqliteSvg,
+    darkContrast: 'light-well',
     fileBased: true,
     wireSupported: true,
   },
@@ -211,6 +216,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 0,
     accent: '#FFF000',
     iconUrl: duckdbSvg,
+    darkContrast: 'light-well',
     fileBased: true,
     wireSupported: false,
   },
@@ -222,6 +228,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 1433,
     accent: '#CC2927',
     iconUrl: mssqlSvg,
+    darkContrast: 'light-well',
     wireSupported: true,
   },
   clickhouse: {
@@ -272,6 +279,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 1521,
     accent: '#F80000',
     iconUrl: oracleSvg,
+    darkContrast: 'light-well',
     wireSupported: false,
   },
   dm8: {
@@ -312,6 +320,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 9042,
     accent: '#1287B1',
     iconUrl: cassandraSvg,
+    darkContrast: 'light-well',
     wireSupported: false,
   },
   elasticsearch: {
@@ -322,6 +331,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 9200,
     accent: '#00BFB3',
     iconUrl: elasticsearchSvg,
+    darkContrast: 'light-well',
     wireSupported: false,
   },
   influxdb: {
@@ -332,6 +342,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 8086,
     accent: '#22ADF6',
     iconUrl: influxdbSvg,
+    darkContrast: 'light-well',
     wireSupported: false,
   },
   neo4j: {
@@ -342,6 +353,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 7687,
     accent: '#008CC1',
     iconUrl: neo4jSvg,
+    darkContrast: 'light-well',
     wireSupported: false,
   },
   dynamodb: {
@@ -409,6 +421,24 @@ export function DbEngineIcon({
   const key = (engine in DB_ENGINE_META ? engine : 'generic') as DbEngineId;
   const meta = DB_ENGINE_META[key];
   if (meta.iconUrl) {
+    if (meta.darkContrast === 'light-well') {
+      const pad = Math.max(2, Math.round(size * 0.12));
+      return (
+        <span
+          className={`inline-flex shrink-0 items-center justify-center rounded-md dark:bg-[#f4f4f2] dark:ring-1 dark:ring-white/15 ${className}`}
+          style={{ width: size, height: size, padding: pad }}
+        >
+          <img
+            src={meta.iconUrl}
+            alt={meta.label}
+            width={size - pad * 2}
+            height={size - pad * 2}
+            draggable={false}
+            className="h-full w-full object-contain"
+          />
+        </span>
+      );
+    }
     return (
       <img
         src={meta.iconUrl}
@@ -416,7 +446,7 @@ export function DbEngineIcon({
         width={size}
         height={size}
         draggable={false}
-        className={`shrink-0 object-contain ${className}`}
+        className={`shrink-0 object-contain ${meta.darkContrast === 'brighten' ? 'dark:brightness-125' : ''} ${className}`}
         style={{ width: size, height: size }}
       />
     );
@@ -425,7 +455,7 @@ export function DbEngineIcon({
   return (
     <span
       aria-label={meta.label}
-      className={`inline-flex shrink-0 items-center justify-center rounded-md font-bold tracking-tight text-white select-none ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-md font-bold tracking-tight text-white shadow-xs select-none ${className}`}
       style={{
         width: size,
         height: size,
