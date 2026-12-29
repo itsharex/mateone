@@ -36,6 +36,7 @@ import { resolveCompanionResumeSessionId } from './features/bots/companionHistor
 import { clearActiveWorkspaceToPureChat, hydrateDiscoveredProjects } from './features/projects/projectsStore';
 import { hydrateAppsStateFromRuntime } from './features/apps/appsStore';
 import { LAUNCH_APPS_IN_CHAT_EVENT } from './features/apps/AppDraftChatCard';
+import { LAUNCH_WORKFLOW_CHAT_EVENT } from './features/workflow/workflowApi';
 import { writeDraftStorage } from './features/workspace/workspaceTypes';
 
 const AdminConsoleView = lazy(() =>
@@ -82,9 +83,6 @@ const SshOpsWorkbenchView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
-);
-const WorkflowDagView = lazy(() =>
-  import('./features/workflow/WorkflowDagView').then((m) => ({ default: m.WorkflowDagView })),
 );
 
 interface ErrorBoundaryProps {
@@ -381,7 +379,19 @@ function WorkspaceRoot() {
       launchAppsInFreshChat({ appIds: detail.appIds, starterPrompt: detail.starterPrompt });
     };
     window.addEventListener(LAUNCH_APPS_IN_CHAT_EVENT, onLaunch);
-    return () => window.removeEventListener(LAUNCH_APPS_IN_CHAT_EVENT, onLaunch);
+    const onWfChat = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ prompt?: string }>).detail;
+      const text = detail?.prompt?.trim();
+      if (!text) return;
+      setPrefillDraft({ text, nonce: Date.now() });
+      setSection('chat');
+      setLastMainSection('chat');
+    };
+    window.addEventListener(LAUNCH_WORKFLOW_CHAT_EVENT, onWfChat);
+    return () => {
+      window.removeEventListener(LAUNCH_APPS_IN_CHAT_EVENT, onLaunch);
+      window.removeEventListener(LAUNCH_WORKFLOW_CHAT_EVENT, onWfChat);
+    };
   }, [launchAppsInFreshChat]);
 
   useEffect(() => {
@@ -556,8 +566,6 @@ function WorkspaceRoot() {
           }, 60);
         }}
       />
-    ) : section === 'workflows' ? (
-      <WorkflowDagView />
     ) : section === 'admin' ? (
       <AdminConsoleView />
     ) : section === 'settings' ? (

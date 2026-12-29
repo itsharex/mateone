@@ -14,6 +14,8 @@ import { UiModal, UiStatusToggle } from '../../components/ui';
 import type { ScenarioAppDef } from '../apps/appsCatalog';
 import type { PlaygroundMcpTool } from './McpToolPlaygroundModal';
 import { PluginDetailLinkedAppsSection } from './PluginLinkedAppsStrip';
+import { EmbeddedWorkflowsSection } from '../workflow/EmbeddedWorkflowsSection';
+import { getStoredWorkspaceRoot } from '../workspace/workspaceTypes';
 
 export interface PluginDetailData {
   pluginId: string;
@@ -288,6 +290,12 @@ export function PluginDetailModal({
             <span>{t('marketplace.linkedAppsImpactHint', { count: linkedApps.length })}</span>
           </div>
         )}
+        <EmbeddedWorkflowsSection
+          pluginId={plugin.pluginId}
+          defaultMcpTool={plugin.tools[0]}
+          workspaceRoot={getStoredWorkspaceRoot()}
+        />
+
         <div
           className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
           style={{ borderColor: 'var(--mo-border-default)' }}

@@ -14,7 +14,6 @@ export const NAV_SECTIONS = [
   'memory',
   'im',
   'skills',
-  'workflows',
   'admin',
   'settings',
 ] as const;
@@ -59,6 +58,9 @@ export function parseSectionFromPath(pathname: string): NavSection {
   }
   if (firstSegment === 'code' || firstSegment === 'git-studio') {
     return 'git';
+  }
+  if (firstSegment === 'workflows') {
+    return 'apps';
   }
   if (NAV_SECTION_SET.has(firstSegment)) {
     return firstSegment as NavSection;

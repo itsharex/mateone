@@ -22,6 +22,8 @@ import {
   type ScenarioAppDef,
 } from './appsCatalog';
 import { AppIconBadge, getAppIconTheme } from './AppIconBadge';
+import { EmbeddedWorkflowsSection } from '../workflow/EmbeddedWorkflowsSection';
+import { getStoredWorkspaceRoot } from '../workspace/workspaceTypes';
 
 export function AppDetailModal({
   app,
@@ -405,6 +407,11 @@ export function AppDetailModal({
             </div>
           )}
         </div>
+
+        <EmbeddedWorkflowsSection
+          appId={app.id}
+          workspaceRoot={getStoredWorkspaceRoot()}
+        />
 
         {/* Footer CTAs */}
         <div

@@ -162,27 +162,6 @@ export interface StoredImDefaultsRecord {
   autoChunk: boolean;
 }
 
-export interface StoredWorkflowDagRecord {
-  id: string;
-  tenantId: string | null;
-  accountId: string;
-  name: string;
-  description: string | null;
-  definitionJson: string;
-  status: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface StoredWorkflowRunRecord {
-  id: string;
-  dagId: string;
-  status: string;
-  nodeStatesJson: string;
-  createdAt: number;
-  finishedAt: number | null;
-}
-
 export interface BrowserFallbackState {
   sessions: StoredSessionRecord[];
   messages: Record<string, StoredMessageRecord[]>;
@@ -194,8 +173,6 @@ export interface BrowserFallbackState {
   imBindings?: StoredImBindingRecord[];
   imMessages?: Record<string, StoredImMessageRecord[]>;
   imDefaults?: StoredImDefaultsRecord;
-  workflows?: StoredWorkflowDagRecord[];
-  workflowRuns?: StoredWorkflowRunRecord[];
   botGroups?: BotGroup[];
   botGroupMembers?: BotGroupMember[];
   botGroupMessages?: BotGroupMessage[];
@@ -249,8 +226,6 @@ export function readBrowserFallback(): BrowserFallbackState {
                 groupPolicy: 'mention_only',
                 autoChunk: true,
               },
-        workflows: Array.isArray(parsed.workflows) ? parsed.workflows : undefined,
-        workflowRuns: Array.isArray(parsed.workflowRuns) ? parsed.workflowRuns : [],
         botGroups: Array.isArray(parsed.botGroups) ? parsed.botGroups : [],
         botGroupMembers: Array.isArray(parsed.botGroupMembers) ? parsed.botGroupMembers : [],
         botGroupMessages: Array.isArray(parsed.botGroupMessages) ? parsed.botGroupMessages : [],
@@ -277,8 +252,6 @@ export function readBrowserFallback(): BrowserFallbackState {
       groupPolicy: 'mention_only',
       autoChunk: true,
     },
-    workflows: undefined,
-    workflowRuns: [],
   };
 }
 

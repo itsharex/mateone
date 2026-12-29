@@ -156,6 +156,15 @@ export const BUILTIN_SLASH_COMMANDS: SlashCommandItem[] = [
     actionKind: 'action',
   },
   {
+    id: 'builtin-workflow',
+    name: 'workflow',
+    description: 'Run or create deterministic dev workflows (.mateone/workflows)',
+    descriptionZh: '运行或创建确定性开发工作流（支持 .mateone/workflows 与 MCP）',
+    descKey: 'palette.cmd.workflow.desc',
+    category: 'builtin',
+    actionKind: 'action',
+  },
+  {
     id: 'builtin-review',
     name: 'review',
     description: 'Attach @git-diff and run a code review',

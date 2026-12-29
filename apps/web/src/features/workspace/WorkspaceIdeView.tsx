@@ -60,6 +60,8 @@ import { useWorkspaceShortcuts } from './useWorkspaceShortcuts';
 import { resolveFailoverRetryTarget } from './quotaFailover';
 import { GoalDialog } from './GoalDialog';
 import { GoalIndicator } from './GoalIndicator';
+import { WorkflowRunnerModal } from '../workflow/WorkflowRunnerModal';
+import { parseWorkflowSlashCommand } from '../workflow/workflowApi';
 import {
   buildGoalInactiveNote,
   parseGoalSlashCommand,
@@ -198,6 +200,8 @@ export function WorkspaceIdeView({
   );
   const [cliCredentialMode, setCliCredentialMode] = useState<'native' | 'bridge'>('native');
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
+  const [workflowRunnerOpen, setWorkflowRunnerOpen] = useState(false);
+  const [workflowRunnerQuery, setWorkflowRunnerQuery] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     writeSavedHarness(activeHarness);
@@ -807,6 +811,12 @@ export function WorkspaceIdeView({
 
     if (/^\/clear(?:\s+context)?$/i.test(rawUserText)) { handleContextResetCommand(effectiveSelectedId, detail?.messages ?? []); return; }
     if (options?.goalOrigin !== 'goal') {
+      const wfCmd = parseWorkflowSlashCommand(rawUserText);
+      if (wfCmd) {
+        setWorkflowRunnerQuery(wfCmd.query || undefined);
+        setWorkflowRunnerOpen(true);
+        return;
+      }
       const goalCmd = parseGoalSlashCommand(rawUserText);
       if (goalCmd) {
         if (goalCmd.action === 'open-dialog') { sessionGoal.openCreateDialog(); return; }
@@ -1257,7 +1267,7 @@ export function WorkspaceIdeView({
   } = useWorkspacePaletteActions({
     draft, caretPos, setDraft, setCaretPos, setQuotedText, setAttachedChips, textareaRef,
     skills, bots, memories, mcpServers: skillMcp.mcpServers, liveMcpTools: skillMcp.liveMcpTools, liveMcpBaseUrl: skillMcp.liveMcpBaseUrl,
-    paletteFiles, workspaceRoot, activeHarness, selectSession, setInspectorOpen, setInspectorTab, handleHandoff, onOpenHandoffModal: () => setHandoffModalOpen(true), handleSendStream,
+    paletteFiles, workspaceRoot, activeHarness, selectSession, setInspectorOpen, setInspectorTab, handleHandoff, onOpenHandoffModal: () => setHandoffModalOpen(true), onOpenWorkflowRunner: (q) => { setWorkflowRunnerQuery(q); setWorkflowRunnerOpen(true); }, handleSendStream,
   });
 
   triggerActiveRef.current = trigger.kind !== 'none';
@@ -1650,6 +1660,17 @@ export function WorkspaceIdeView({
           } else {
             await sessionGoal.startGoal(obj, limits);
           }
+        }}
+      />
+      <WorkflowRunnerModal
+        open={workflowRunnerOpen}
+        onClose={() => setWorkflowRunnerOpen(false)}
+        workspaceRoot={workspaceRoot}
+        initialQuery={workflowRunnerQuery}
+        onHandoffToChat={(prompt) => {
+          setDraft(prompt);
+          writeDraftStorage(selectedIdRef.current, prompt);
+          focusComposerAtEnd(prompt);
         }}
       />
       <SessionHandoffModal

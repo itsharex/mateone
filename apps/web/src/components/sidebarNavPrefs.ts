@@ -9,8 +9,7 @@ export type CustomizableNavId =
   | 'ssh'
   | 'skills'
   | 'inbox'
-  | 'prs'
-  | 'workflows';
+  | 'prs';
 
 export const DEFAULT_NAV_ORDER: readonly CustomizableNavId[] = [
   'apps',
@@ -22,7 +21,6 @@ export const DEFAULT_NAV_ORDER: readonly CustomizableNavId[] = [
   'skills',
   'inbox',
   'prs',
-  'workflows',
 ];
 
 export const DEFAULT_PINNED_NAV_IDS: readonly CustomizableNavId[] = ['apps', 'scheduler'];

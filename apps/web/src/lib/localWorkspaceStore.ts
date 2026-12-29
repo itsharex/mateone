@@ -24,7 +24,6 @@ import { handleLocalImApiRequest } from './localImStore';
 import { handleLocalMarketplaceApiRequest } from './localMarketplaceStore';
 import { handleLocalMemoryApiRequest } from './localMemoryStore';
 import { handleLocalScheduleApiRequest } from './localScheduleStore';
-import { handleLocalWorkflowApiRequest } from './localWorkflowEngine';
 import { parseBotMarkdownImport } from '../features/bots/companionTypes';
 
 export type { LocalStoreStatsView };
@@ -1198,12 +1197,6 @@ async function dispatchLocalOfflineApiRequest(
   if (path.startsWith('/api/v1/im/')) {
     const imResult = await handleLocalImApiRequest(path, method, body);
     if (imResult.handled) return imResult.data;
-  }
-
-  // ---- Local Offline Workflow DAG Engine ----
-  if (path.startsWith('/api/v1/workflows')) {
-    const wfResult = handleLocalWorkflowApiRequest(path, method, body);
-    if (wfResult.handled) return wfResult.data;
   }
 
   // ---- Local Offline Schedules ----

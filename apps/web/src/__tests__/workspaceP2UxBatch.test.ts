@@ -159,17 +159,18 @@ describe('P2-11 sidebarNavPrefs', () => {
 
   it('recovers missing, duplicate, legacy, and unknown IDs', () => {
     const normalized = normalizeSidebarNavPrefs({
-      order: ['prs', 'unknown', 'goals', 'orca', 'prs'],
-      pinnedIds: ['prs', 'workflows', 'orca'],
-      hiddenIds: ['workflows', 'goals', 'invalid'],
+      order: ['prs', 'unknown', 'goals', 'orca', 'workflows', 'prs'],
+      pinnedIds: ['prs', 'skills', 'orca', 'workflows'],
+      hiddenIds: ['skills', 'goals', 'workflows', 'invalid'],
     });
     expect(normalized.order.length).toBe(DEFAULT_NAV_ORDER.length);
     expect(normalized.order[0]).toBe('prs');
     expect(normalized.order).not.toContain('goals');
     expect(normalized.order).not.toContain('orca');
+    expect(normalized.order).not.toContain('workflows');
     expect(new Set(normalized.order).size).toBe(DEFAULT_NAV_ORDER.length);
     expect(normalized.pinnedIds).toEqual(['prs']);
-    expect(normalized.hiddenIds).toEqual(['workflows']);
+    expect(normalized.hiddenIds).toEqual(['skills']);
   });
 
   it('reorders, pins/hides mutually exclusively, and resets cleanly', () => {

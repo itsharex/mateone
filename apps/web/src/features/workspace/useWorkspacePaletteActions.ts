@@ -55,6 +55,7 @@ export function useWorkspacePaletteActions(params: {
   setInspectorTab: (tab: 'files' | 'diff' | 'terminal') => void;
   handleHandoff: (targetHarness: string) => Promise<void>;
   onOpenHandoffModal?: () => void;
+  onOpenWorkflowRunner?: (query?: string) => void;
   handleSendStream: (promptOverride?: string, extraChips?: AttachedContextChip[]) => Promise<void>;
 }) {
   const {
@@ -79,6 +80,7 @@ export function useWorkspacePaletteActions(params: {
     setInspectorTab,
     handleHandoff,
     onOpenHandoffModal,
+    onOpenWorkflowRunner,
     handleSendStream,
   } = params;
   const { t } = useI18n();
@@ -368,6 +370,12 @@ export function useWorkspacePaletteActions(params: {
       } else if (cmd.name === 'terminal') {
         setInspectorOpen(true);
         setInspectorTab('terminal');
+      } else if (cmd.name === 'workflow') {
+        onOpenWorkflowRunner?.(nextText.trim() || undefined);
+        setDraft('');
+        setCaretPos(0);
+        focusComposerAt(0);
+        return;
       } else if (cmd.name === 'compact') {
         const focusNote = nextText.trim() || undefined;
         window.dispatchEvent(
