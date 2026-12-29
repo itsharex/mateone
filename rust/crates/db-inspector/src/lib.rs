@@ -1,8 +1,12 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod clickhouse;
 pub mod model;
+pub mod mongodb;
+pub mod mssql;
 pub mod mysql;
 pub mod postgres;
+pub mod redis;
 pub mod scoring;
 pub mod sqlite;
 
@@ -100,10 +104,14 @@ pub async fn inspect_connection(asset: &DbConnectionAsset, driver: &dyn DbDriver
         DbWireFamily::SqliteFile => {
             sqlite::run_sqlite_checks(driver, asset.file_path.as_deref(), &mut report).await;
         }
+        DbWireFamily::ClickHouseHttp => clickhouse::run_clickhouse_checks(driver, &mut report).await,
+        DbWireFamily::RedisResp => redis::run_redis_checks(driver, &mut report).await,
+        DbWireFamily::MssqlWire => mssql::run_mssql_checks(driver, &mut report).await,
+        DbWireFamily::MongoWire => mongodb::run_mongodb_checks(driver, &mut report).await,
         other => {
             report.skipped_checks.push(SkippedCheck {
                 check: "dialect_checks".into(),
-                reason: format!("deep inspection for {other:?} scheduled for Batch 3"),
+                reason: format!("deep inspection is not implemented for {other:?}"),
             });
         }
     }

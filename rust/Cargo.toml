@@ -73,6 +73,10 @@ tokio-postgres-rustls = { version = "0.14", features = ["ring", "webpki-roots"] 
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1.0"
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "rustls-tls", "ring", "tls12", "chrono"] }
+redis = { version = "0.29", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager", "acl", "streams"] }
+tiberius = { version = "0.13", default-features = false, features = ["tds80", "tds73", "rustls", "rustls-webpki-roots", "chrono"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+mongodb = { version = "3.11", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
 
 mateone-collections = { path = "crates/collections" }
 mateone-core = { path = "crates/core" }

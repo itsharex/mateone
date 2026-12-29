@@ -89,6 +89,19 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
     let statements = match parsed {
         Ok(stmts) => stmts,
         Err(err) => {
+            if engine == DbEngine::Sqlite && is_safe_sqlite_read_pragma_call(trimmed) {
+                return SqlAnalysis {
+                    original_sql: trimmed.to_string(),
+                    rewritten_sql: trimmed.trim_end_matches(';').trim().to_string(),
+                    classification: SqlRiskClass::SafeRead,
+                    statement_kind: "PRAGMA_READ".into(),
+                    allowed_direct_read: true,
+                    requires_approval: false,
+                    limit_injected: false,
+                    warnings: Vec::new(),
+                    block_reason: None,
+                };
+            }
             return SqlAnalysis {
                 original_sql: trimmed.to_string(),
                 rewritten_sql: trimmed.to_string(),
@@ -426,6 +439,43 @@ fn query_contains_dangerous_function(q: &Query) -> bool {
         "benchmark(",
     ];
     needles.iter().any(|n| compact.contains(n))
+}
+
+fn is_safe_sqlite_read_pragma_call(raw: &str) -> bool {
+    let body = raw.trim().trim_end_matches(';').trim();
+    if body.contains(';') || body.contains('=') {
+        return false;
+    }
+    let Some(rest) = body
+        .strip_prefix("PRAGMA ")
+        .or_else(|| body.strip_prefix("pragma "))
+        .map(str::trim)
+    else {
+        return false;
+    };
+    let lower = rest.to_ascii_lowercase();
+    let Some((name, arg_part)) = lower.split_once('(') else {
+        return false;
+    };
+    let Some(arg) = arg_part.strip_suffix(')') else {
+        return false;
+    };
+    let safe_names = [
+        "table_info",
+        "table_xinfo",
+        "index_list",
+        "index_info",
+        "index_xinfo",
+        "foreign_key_list",
+    ];
+    if !safe_names.contains(&name.trim()) {
+        return false;
+    }
+    let clean_arg = arg.trim().trim_matches('"').trim_matches('\'');
+    !clean_arg.is_empty()
+        && clean_arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn is_tautology(expr: &Expr) -> bool {

@@ -329,47 +329,105 @@ async fn query_readonly(
         .max_rows
         .unwrap_or(asset.max_rows)
         .clamp(1, 5000) as usize;
-    let policy = SqlGuardPolicy {
-        read_only_lock: true,
-        environment: asset.environment,
-        max_rows,
-        allow_multi_statement: false,
-    };
-    let analysis = analyze_sql(&req.sql, asset.engine, &policy);
-    if !analysis.allowed_direct_read {
-        if let Some(ref audit) = state.db_ops.audit {
-            audit.record(
-                &asset.id,
-                &asset.name,
-                asset.engine.as_str(),
-                "query_readonly",
-                &req.sql,
-                analysis.classification,
-                "blocked",
-                None,
-                0,
-                analysis.block_reason.as_deref(),
-            );
+
+    // Non-SQL wire families validate via engine-native command/pipeline guards instead of SQL AST.
+    let (analysis, sql_to_run) = match asset.engine.wire_family() {
+        mateone_db_core::DbWireFamily::RedisResp => {
+            if let Err(err) = mateone_db_core::drivers::redis::validate_redis_read_command(&req.sql) {
+                if let Some(ref audit) = state.db_ops.audit {
+                    audit.record(&asset.id, &asset.name, asset.engine.as_str(), "query_readonly", &req.sql, SqlRiskClass::HighRisk, "blocked", None, 0, Some(&err.to_string()));
+                }
+                return json_err(StatusCode::FORBIDDEN, err.to_string());
+            }
+            (
+                mateone_db_guard::SqlAnalysis {
+                    original_sql: req.sql.clone(),
+                    rewritten_sql: req.sql.clone(),
+                    classification: SqlRiskClass::SafeRead,
+                    statement_kind: "REDIS_READ".into(),
+                    allowed_direct_read: true,
+                    requires_approval: false,
+                    limit_injected: false,
+                    warnings: Vec::new(),
+                    block_reason: None,
+                },
+                req.sql.clone(),
+            )
         }
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": analysis.block_reason.clone().unwrap_or_else(|| "SQL rejected by read-only guard".into()),
-                "analysis": analysis,
-            })),
-        );
-    }
+        mateone_db_core::DbWireFamily::MongoWire => {
+            let parsed: Value = match serde_json::from_str(req.sql.trim()) {
+                Ok(v) => v,
+                Err(e) => return json_err(StatusCode::BAD_REQUEST, format!("MongoDB query must be JSON: {e}")),
+            };
+            if let Some(pipeline) = parsed.get("pipeline").and_then(Value::as_array) {
+                if let Err(err) = mateone_db_core::drivers::mongodb::validate_mongo_pipeline(pipeline) {
+                    if let Some(ref audit) = state.db_ops.audit {
+                        audit.record(&asset.id, &asset.name, asset.engine.as_str(), "query_readonly", &req.sql, SqlRiskClass::HighRisk, "blocked", None, 0, Some(&err.to_string()));
+                    }
+                    return json_err(StatusCode::FORBIDDEN, err.to_string());
+                }
+            }
+            (
+                mateone_db_guard::SqlAnalysis {
+                    original_sql: req.sql.clone(),
+                    rewritten_sql: req.sql.clone(),
+                    classification: SqlRiskClass::SafeRead,
+                    statement_kind: "MONGO_READ".into(),
+                    allowed_direct_read: true,
+                    requires_approval: false,
+                    limit_injected: false,
+                    warnings: Vec::new(),
+                    block_reason: None,
+                },
+                req.sql.clone(),
+            )
+        }
+        _ => {
+            let policy = SqlGuardPolicy {
+                read_only_lock: true,
+                environment: asset.environment,
+                max_rows,
+                allow_multi_statement: false,
+            };
+            let analysis = analyze_sql(&req.sql, asset.engine, &policy);
+            if !analysis.allowed_direct_read {
+                if let Some(ref audit) = state.db_ops.audit {
+                    audit.record(
+                        &asset.id,
+                        &asset.name,
+                        asset.engine.as_str(),
+                        "query_readonly",
+                        &req.sql,
+                        analysis.classification,
+                        "blocked",
+                        None,
+                        0,
+                        analysis.block_reason.as_deref(),
+                    );
+                }
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": analysis.block_reason.clone().unwrap_or_else(|| "SQL rejected by read-only guard".into()),
+                        "analysis": analysis,
+                    })),
+                );
+            }
+            let target_sql = if analysis.limit_injected {
+                analysis.rewritten_sql.clone()
+            } else {
+                req.sql.clone()
+            };
+            (analysis, target_sql)
+        }
+    };
 
     let (_, drv) = match state.db_ops.manager.get_or_connect(&asset.id).await {
         Ok(pair) => pair,
         Err(e) => return json_err(StatusCode::BAD_GATEWAY, e.to_string()),
     };
 
-    let sql_to_run = if analysis.limit_injected {
-        &analysis.rewritten_sql
-    } else {
-        &req.sql
-    };
+    let sql_to_run = sql_to_run.as_str();
 
     match drv
         .execute_query(sql_to_run, max_rows, asset.timeout_secs, true)

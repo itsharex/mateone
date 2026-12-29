@@ -5,8 +5,12 @@ use mateone_ssh_core::{EphemeralSshTunnel, SshConnectionPool};
 use tokio::sync::RwLock;
 
 use crate::driver::DbDriver;
+use crate::drivers::clickhouse::ClickHouseDriver;
+use crate::drivers::mongodb::MongoDriver;
+use crate::drivers::mssql::MssqlDriver;
 use crate::drivers::mysql::MysqlDriver;
 use crate::drivers::postgres::PostgresDriver;
+use crate::drivers::redis::RedisDriver;
 use crate::drivers::sqlite::SqliteDriver;
 use crate::error::DbError;
 use crate::model::{DbConnectionAsset, DbConnectionStatus, DbWireFamily};
@@ -101,9 +105,53 @@ impl DbConnectionManager {
                 asset.timeout_secs,
                 asset.read_only_lock,
             )?),
+            DbWireFamily::ClickHouseHttp => Arc::new(ClickHouseDriver::new(
+                &target_host,
+                target_port,
+                &asset.database,
+                &asset.username,
+                password.as_deref(),
+                asset.ssl_mode,
+                asset.timeout_secs,
+            )?),
+            DbWireFamily::RedisResp => Arc::new(
+                RedisDriver::connect(
+                    &target_host,
+                    target_port,
+                    &asset.database,
+                    &asset.username,
+                    password.as_deref(),
+                    asset.ssl_mode,
+                    asset.timeout_secs,
+                )
+                .await?,
+            ),
+            DbWireFamily::MssqlWire => Arc::new(
+                MssqlDriver::connect(
+                    &target_host,
+                    target_port,
+                    &asset.database,
+                    &asset.username,
+                    password.as_deref(),
+                    asset.ssl_mode,
+                    asset.timeout_secs,
+                )
+                .await?,
+            ),
+            DbWireFamily::MongoWire => Arc::new(
+                MongoDriver::connect(
+                    &target_host,
+                    target_port,
+                    &asset.database,
+                    &asset.username,
+                    password.as_deref(),
+                    asset.ssl_mode,
+                )
+                .await?,
+            ),
             other => {
                 return Err(DbError::UnsupportedEngine(format!(
-                    "{} ({other:?}) driver scheduled for Batch 3",
+                    "{} ({other:?}) does not have an active pure-Rust wire driver yet",
                     asset.engine.display_name()
                 )));
             }

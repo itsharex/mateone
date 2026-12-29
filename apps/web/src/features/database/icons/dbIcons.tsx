@@ -222,7 +222,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 1433,
     accent: '#CC2927',
     iconUrl: mssqlSvg,
-    wireSupported: false,
+    wireSupported: true,
   },
   clickhouse: {
     id: 'clickhouse',
@@ -232,7 +232,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 8123,
     accent: '#EAB308',
     iconUrl: clickhouseSvg,
-    wireSupported: false,
+    wireSupported: true,
   },
   redis: {
     id: 'redis',
@@ -242,7 +242,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 6379,
     accent: '#DC382D',
     iconUrl: redisSvg,
-    wireSupported: false,
+    wireSupported: true,
   },
   valkey: {
     id: 'valkey',
@@ -252,7 +252,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 6379,
     accent: '#3B82F6',
     shortGlyph: 'VK',
-    wireSupported: false,
+    wireSupported: true,
   },
   mongodb: {
     id: 'mongodb',
@@ -262,7 +262,7 @@ export const DB_ENGINE_META: Record<DbEngineId, DbEngineMeta> = {
     defaultPort: 27017,
     accent: '#47A248',
     iconUrl: mongodbSvg,
-    wireSupported: false,
+    wireSupported: true,
   },
   oracle: {
     id: 'oracle',
