@@ -22,7 +22,7 @@ pub use model::{
     AuthMethod, HostConnectionStatus, HostKeyDecision, HostKeyRecord, PortForwardKind,
     PortForwardSpec, SshConfigSyncResult, SshHostAsset, UpsertHostRequest,
 };
-pub use pool::{PooledConnection, SshConnectionPool};
+pub use pool::{EphemeralSshTunnel, PooledConnection, SshConnectionPool};
 pub use pty::{
     MicroBatcher, PtyInput, PtySessionManager, PtySessionMeta, PtyStreamBatch,
     DEFAULT_MICRO_BATCH_MS, MAX_BATCH_BYTES,

@@ -54,6 +54,7 @@ pub mod server_browser_ws;
 pub mod server_collab;
 pub mod server_companions;
 pub mod server_computer_use;
+pub mod server_db;
 pub mod server_engineering;
 pub mod server_marketplace;
 pub mod server_memory;

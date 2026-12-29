@@ -1,0 +1,24 @@
+[package]
+name = "mateone-db-guard"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "AST-level SQL safety guard (sqlparser), auto-LIMIT injection, sensitive column masking, TOCTOU approval tokens, and audit ledger"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+hex.workspace = true
+mateone-db-core.workspace = true
+parking_lot.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlparser.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

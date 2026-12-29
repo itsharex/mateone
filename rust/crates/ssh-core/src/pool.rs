@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +14,47 @@ use crate::error::SshError;
 use crate::jump::{resolve_dial_order, ReconnectPolicy};
 use crate::model::{HostConnectionStatus, PortForwardKind, SshHostAsset};
 use crate::vault::{HostAssetStore, HostKeyStore};
+
+/// Ephemeral localhost TCP forward backed by an SSH `direct-tcpip` channel.
+/// Automatically shuts down the listener and background task when dropped.
+pub struct EphemeralSshTunnel {
+    local_addr: SocketAddr,
+    shutdown_tx: watch::Sender<bool>,
+    task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl EphemeralSshTunnel {
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    pub fn local_port(&self) -> u16 {
+        self.local_addr.port()
+    }
+
+    pub async fn close(self) {
+        let _ = self.shutdown_tx.send(true);
+        let task = {
+            let mut guard = self.task.lock().await;
+            guard.take()
+        };
+        if let Some(handle) = task {
+            handle.abort();
+            let _ = handle.await;
+        }
+    }
+}
+
+impl Drop for EphemeralSshTunnel {
+    fn drop(&mut self) {
+        let _ = self.shutdown_tx.send(true);
+        if let Ok(mut guard) = self.task.try_lock() {
+            if let Some(handle) = guard.take() {
+                handle.abort();
+            }
+        }
+    }
+}
 
 pub struct PooledConnection {
     pub host_id: String,
@@ -317,6 +359,85 @@ impl SshConnectionPool {
                 }
             }
         }
+    }
+
+    /// Opens an ephemeral `127.0.0.1:0` local forward to `(remote_host, remote_port)`
+    /// through the target SSH host (including any configured JumpHost chain).
+    pub async fn open_ephemeral_local_forward(
+        &self,
+        host_id: &str,
+        remote_host: &str,
+        remote_port: u16,
+    ) -> Result<EphemeralSshTunnel, SshError> {
+        let target_host = remote_host.trim().to_string();
+        if target_host.is_empty() || remote_port == 0 {
+            return Err(SshError::ConnectionFailed(
+                "invalid tunnel destination host or port".to_string(),
+            ));
+        }
+
+        let conn = match self.get(host_id).await {
+            Some(c) => c,
+            None => {
+                self.connect(host_id).await?;
+                self.get(host_id).await.ok_or_else(|| {
+                    SshError::ConnectionFailed(format!("host {host_id} is not connected"))
+                })?
+            }
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| SshError::ConnectionFailed(format!("bind ephemeral tunnel failed: {e}")))?;
+        let local_addr = listener
+            .local_addr()
+            .map_err(|e| SshError::ConnectionFailed(format!("read tunnel local addr failed: {e}")))?;
+        let local_port = u32::from(local_addr.port());
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let conn_clone = Arc::clone(&conn);
+
+        let task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    res = listener.accept() => {
+                        let Ok((mut inbound, peer)) = res else {
+                            break;
+                        };
+                        let th = target_host.clone();
+                        let cc = Arc::clone(&conn_clone);
+                        let peer_port = u32::from(peer.port());
+                        let originator_port = if peer_port > 0 { peer_port } else { local_port };
+                        tokio::spawn(async move {
+                            let ch_res = {
+                                let cg = cc.chain.lock().await;
+                                let Some(handle) = cg.last() else {
+                                    return;
+                                };
+                                handle
+                                    .channel_open_direct_tcpip(
+                                        &th,
+                                        u32::from(remote_port),
+                                        "127.0.0.1",
+                                        originator_port,
+                                    )
+                                    .await
+                            };
+                            if let Ok(ch) = ch_res {
+                                let mut remote = ch.into_stream();
+                                let _ = tokio::io::copy_bidirectional(&mut inbound, &mut remote).await;
+                            }
+                        });
+                    }
+                    _ = shutdown_rx.changed() => break,
+                }
+            }
+        });
+
+        Ok(EphemeralSshTunnel {
+            local_addr,
+            shutdown_tx,
+            task: Mutex::new(Some(task)),
+        })
     }
 
     async fn start_auto_forwards(&self, conn: &Arc<PooledConnection>, host: &SshHostAsset) {

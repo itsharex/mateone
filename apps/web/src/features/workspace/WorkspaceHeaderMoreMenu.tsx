@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRightCircle,
+  Database,
   Keyboard,
   KeyRound,
   LayoutGrid,
@@ -9,6 +10,7 @@ import {
   Search,
   Share2,
 } from 'lucide-react';
+import { openDbDrawer } from '../database/dbApi';
 import { useI18n } from '../../i18n';
 import {
   formatCompactTokens,
@@ -233,6 +235,17 @@ export function WorkspaceHeaderMoreMenu({
           )}
 
           <div className="my-1 border-t" style={{ borderColor: 'var(--mo-border-default)' }} />
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="header-open-db"
+            onClick={() => runAction(() => openDbDrawer({ tab: 'connections' }))}
+            className="mo-hover flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left"
+            style={{ color: 'var(--mo-fg-primary)' }}
+          >
+            <Database className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            <span className="truncate">数据库连接器 (/db)</span>
+          </button>
           <button
             type="button"
             role="menuitem"

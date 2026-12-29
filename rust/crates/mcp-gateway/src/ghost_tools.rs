@@ -297,6 +297,32 @@ impl GhostPluginRegistry {
                 },
                 "# MateOne Android ADB\n\nOpt-in Android control enabled under **Settings → 自动操作**. Requires USB debugging and local `adb`.",
             ),
+            (
+                GhostManifest {
+                    id: "mateone-db".to_string(),
+                    schema_version: GHOST_MANIFEST_SCHEMA_VERSION,
+                    name: "MateOne Database Connector".to_string(),
+                    version: "1.0.0".to_string(),
+                    summary: Some("Pure-Rust multi-database connector with 4-layer auto-detection, SSH tunnel support, AST-guarded SQL execution, and real data-source health inspection.".to_string()),
+                    launch_mode: Some(GhostLaunchMode::Resident),
+                    locales: Some(GhostManifestLocales { en: "MateOne Database Connector".into(), zh_cn: Some("多数据库连接器与巡检".into()), ja: Some("データベース接続・点検".into()), es: Some("Conector de bases de datos".into()), ko: Some("데이터베이스 커넥터".into()) }),
+                    panel: None,
+                    main_view: None,
+                    task_view: None,
+                    tools: Some(vec![
+                        tool("db_discover", "Auto-discover database candidates from workspace, local ports, and Docker"),
+                        tool("db_connections_list", "List configured database connections (passwords redacted)"),
+                        tool("db_schema_inspect", "Inspect schemas, tables, columns, indexes, and foreign keys"),
+                        tool("db_explain", "Run EXPLAIN on a SQL statement"),
+                        tool("db_query_readonly", "Execute an AST-guarded read-only SQL query with auto LIMIT"),
+                        tool("db_execute_guarded", "Propose or execute approved write/DDL SQL statements"),
+                        tool("db_health_inspect", "Run real dialect-aware data-source health inspection"),
+                    ]),
+                    agent_settings: None,
+                    host_tools: None,
+                },
+                "# MateOne Database Connector\n\nConnect PostgreSQL, MySQL/MariaDB/TiDB/OceanBase/PolarDB/StarRocks/Doris, SQLite, SQL Server, ClickHouse, Redis/Valkey, and MongoDB with automatic engine detection, OS Keyring credential storage, SSH tunnel forwarding, AST-level SQL Guard, and real health inspection.",
+            ),
         ];
 
         for (manifest, manual) in builtins {
@@ -528,8 +554,9 @@ mod tests {
         let registry = GhostPluginRegistry::new();
         registry.register_builtin_plugins();
         let enabled = registry.list_plugins(true);
-        assert_eq!(enabled.len(), 6);
+        assert_eq!(enabled.len(), 7);
         assert!(registry.get_plugin("mateone-teams").is_none());
+        assert!(registry.get_plugin("mateone-db").is_some());
         assert!(registry.get_plugin("mateone-computer").is_some());
         assert!(registry.get_plugin("mateone-android").is_some());
         let proj = registry

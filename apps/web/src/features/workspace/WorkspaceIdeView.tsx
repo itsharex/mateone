@@ -62,6 +62,8 @@ import { GoalDialog } from './GoalDialog';
 import { GoalIndicator } from './GoalIndicator';
 import { WorkflowRunnerModal } from '../workflow/WorkflowRunnerModal';
 import { parseWorkflowSlashCommand } from '../workflow/workflowApi';
+import { DatabaseConnectorDrawer } from '../database/DatabaseConnectorDrawer';
+import { OPEN_DB_DRAWER_EVENT, parseDbSlashCommand } from '../database/dbApi';
 import {
   buildGoalInactiveNote,
   parseGoalSlashCommand,
@@ -201,6 +203,20 @@ export function WorkspaceIdeView({
   const [cliCredentialMode, setCliCredentialMode] = useState<'native' | 'bridge'>('native');
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
   const [workflowRunnerOpen, setWorkflowRunnerOpen] = useState(false);
+  const [dbDrawerOpen, setDbDrawerOpen] = useState(false);
+  const [dbDrawerTab, setDbDrawerTab] = useState<'connections' | 'console' | 'inspect'>('connections');
+  const [dbDrawerConnId, setDbDrawerConnId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const onOpenDb = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: 'connections' | 'console' | 'inspect'; connectionId?: string }>).detail;
+      if (detail?.tab) setDbDrawerTab(detail.tab);
+      if (detail?.connectionId) setDbDrawerConnId(detail.connectionId);
+      setDbDrawerOpen(true);
+    };
+    window.addEventListener(OPEN_DB_DRAWER_EVENT, onOpenDb);
+    return () => window.removeEventListener(OPEN_DB_DRAWER_EVENT, onOpenDb);
+  }, []);
   const [workflowRunnerQuery, setWorkflowRunnerQuery] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -816,6 +832,22 @@ export function WorkspaceIdeView({
         setWorkflowRunnerQuery(wfCmd.query || undefined);
         setWorkflowRunnerOpen(true);
         return;
+      }
+      const dbCmd = parseDbSlashCommand(rawUserText);
+      if (dbCmd) {
+        if (dbCmd.action === 'open' || dbCmd.action === 'discover') {
+          setDbDrawerTab('connections');
+          setDbDrawerConnId(dbCmd.target);
+          setDbDrawerOpen(true);
+          return;
+        }
+        if (dbCmd.action === 'inspect') {
+          setDbDrawerTab('inspect');
+          setDbDrawerConnId(dbCmd.target);
+          setDbDrawerOpen(true);
+          return;
+        }
+        // dbCmd.action === 'query' falls through into AI agent chat with explicit @db hint
       }
       const goalCmd = parseGoalSlashCommand(rawUserText);
       if (goalCmd) {
@@ -1668,6 +1700,18 @@ export function WorkspaceIdeView({
         workspaceRoot={workspaceRoot}
         initialQuery={workflowRunnerQuery}
         onHandoffToChat={(prompt) => {
+          setDraft(prompt);
+          writeDraftStorage(selectedIdRef.current, prompt);
+          focusComposerAtEnd(prompt);
+        }}
+      />
+      <DatabaseConnectorDrawer
+        open={dbDrawerOpen}
+        initialTab={dbDrawerTab}
+        initialConnectionId={dbDrawerConnId}
+        workspaceRoot={workspaceRoot}
+        onClose={() => setDbDrawerOpen(false)}
+        onAttachToChat={(prompt) => {
           setDraft(prompt);
           writeDraftStorage(selectedIdRef.current, prompt);
           focusComposerAtEnd(prompt);

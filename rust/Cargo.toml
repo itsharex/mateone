@@ -20,6 +20,8 @@ members = [
     "crates/ssh-agent-tools",
     "crates/artifact-engine",
     "crates/git-studio",
+    "crates/db-core",
+    "crates/db-guard",
 ]
 
 [workspace.package]
@@ -64,6 +66,12 @@ zeroize = { version = "1.9", features = ["derive"] }
 rand = "0.10"
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
 russh-sftp = "4.0"
+sqlparser = "0.64"
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_json-1", "with-uuid-1"] }
+tokio-postgres-rustls = { version = "0.14", features = ["ring", "webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0"
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "rustls-tls", "ring", "tls12", "chrono"] }
 
 mateone-collections = { path = "crates/collections" }
 mateone-core = { path = "crates/core" }
@@ -73,6 +81,8 @@ mateone-ssh-audit = { path = "crates/ssh-audit" }
 mateone-ssh-agent-tools = { path = "crates/ssh-agent-tools" }
 mateone-artifact-engine = { path = "crates/artifact-engine" }
 mateone-git-studio = { path = "crates/git-studio" }
+mateone-db-core = { path = "crates/db-core" }
+mateone-db-guard = { path = "crates/db-guard" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Database,
   Download,
   MessageSquare,
   Play,
@@ -9,6 +10,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
+import { openDbDrawer } from '../database/dbApi';
 import { useI18n } from '../../i18n';
 import { UiModal, UiStatusToggle } from '../../components/ui';
 import type { ScenarioAppDef } from '../apps/appsCatalog';
@@ -288,6 +290,25 @@ export function PluginDetailModal({
           >
             <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
             <span>{t('marketplace.linkedAppsImpactHint', { count: linkedApps.length })}</span>
+          </div>
+        )}
+        {plugin.pluginId === 'mateone-db' && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs" style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}>
+            <span className="flex items-center gap-2" style={{ color: 'var(--mo-fg-primary)' }}>
+              <Database className="h-4 w-4 text-blue-500" />
+              管理数据库连接、自动探测、AST 安全 SQL 与健康巡检
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                openDbDrawer({ tab: 'connections' });
+              }}
+              className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium text-white"
+              style={{ backgroundColor: 'var(--mo-accent-primary)' }}
+            >
+              打开连接器
+            </button>
           </div>
         )}
         <EmbeddedWorkflowsSection

@@ -42,6 +42,7 @@ pub struct McpGatewayState {
     pub computer_tools: Arc<crate::computer_tools::ComputerMcpBridge>,
     pub android_tools: Arc<crate::android_tools::AndroidMcpBridge>,
     pub ssh_tools: Arc<crate::ssh_tools::SshMcpBridge>,
+    pub db_tools: Arc<crate::db_tools::DbMcpBridge>,
     pub artifact_tools: Arc<crate::artifact_tools::ArtifactMcpBridge>,
 }
 
@@ -67,12 +68,20 @@ impl McpGatewayState {
         crate::memory_tools::install_memory_tools(&host);
         crate::project_tools::install_project_tools(&host);
         let ssh_tools = Arc::new(crate::ssh_tools::SshMcpBridge::new());
+        let db_tools = Arc::new(crate::db_tools::DbMcpBridge::new());
         let artifact_tools = Arc::new(crate::artifact_tools::ArtifactMcpBridge::new());
         host.register_server(RegisteredMcpServer {
             id: "mateone-ssh".to_string(),
             name: "MateOne SSH & Ops".to_string(),
             transport: crate::host::McpTransportKind::Internal,
             endpoint_or_command: "internal://ssh-ops".to_string(),
+            enabled: true,
+        });
+        host.register_server(RegisteredMcpServer {
+            id: "mateone-db".to_string(),
+            name: "MateOne Database Connector".to_string(),
+            transport: crate::host::McpTransportKind::Internal,
+            endpoint_or_command: "internal://db-ops".to_string(),
             enabled: true,
         });
         host.register_server(RegisteredMcpServer {
@@ -93,6 +102,7 @@ impl McpGatewayState {
             computer_tools,
             android_tools,
             ssh_tools,
+            db_tools,
             artifact_tools,
         }
     }
@@ -242,6 +252,7 @@ async fn health(State(state): State<McpGatewayState>) -> impl IntoResponse {
         + state.computer_tools.list_tools().len()
         + state.android_tools.list_tools().len()
         + state.ssh_tools.list_tools().len()
+        + state.db_tools.list_tools().len()
         + state.artifact_tools.list_tools().len();
     let external_tools = state.external.list_aggregated_tools().len();
     Json(serde_json::json!({
@@ -269,6 +280,7 @@ async fn prometheus_metrics(State(state): State<McpGatewayState>) -> impl IntoRe
             + state.computer_tools.list_tools().len()
             + state.android_tools.list_tools().len()
             + state.ssh_tools.list_tools().len()
+            + state.db_tools.list_tools().len()
             + state.artifact_tools.list_tools().len(),
         state.host.list_servers().len(),
         state.ghost.list_plugins(false).len(),
@@ -306,6 +318,7 @@ async fn handle_mcp_rpc(
             tools.extend(state.computer_tools.list_tools());
             tools.extend(state.android_tools.list_tools());
             tools.extend(state.ssh_tools.list_tools());
+            tools.extend(state.db_tools.list_tools());
             tools.extend(state.artifact_tools.list_tools());
             tools.extend(state.external.list_aggregated_tools());
             tools.sort_by(|a, b| a.name.cmp(&b.name));
@@ -334,6 +347,8 @@ async fn handle_mcp_rpc(
                 JsonRpcResponse::ok(id, serde_json::to_value(a_res).unwrap_or_default())
             } else if let Some(ssh_res) = state.ssh_tools.call_tool(tool_name, args.clone()).await {
                 JsonRpcResponse::ok(id, serde_json::to_value(ssh_res).unwrap_or_default())
+            } else if let Some(db_res) = state.db_tools.call_tool(tool_name, args.clone()).await {
+                JsonRpcResponse::ok(id, serde_json::to_value(db_res).unwrap_or_default())
             } else if let Some(art_res) = state.artifact_tools.call_tool(tool_name, args.clone()).await {
                 JsonRpcResponse::ok(id, serde_json::to_value(art_res).unwrap_or_default())
             } else if let Some(ext_res) = state.external.call_aggregated_tool(tool_name, args).await {
@@ -359,6 +374,7 @@ async fn list_tools(State(state): State<McpGatewayState>) -> impl IntoResponse {
     tools.extend(state.computer_tools.list_tools());
     tools.extend(state.android_tools.list_tools());
     tools.extend(state.ssh_tools.list_tools());
+    tools.extend(state.db_tools.list_tools());
     tools.extend(state.artifact_tools.list_tools());
     tools.extend(state.external.list_aggregated_tools());
     tools.sort_by(|a, b| a.name.cmp(&b.name));
@@ -383,6 +399,9 @@ async fn call_tool_direct(
     }
     if let Some(ssh_res) = state.ssh_tools.call_tool(&req.name, req.arguments.clone()).await {
         return (StatusCode::OK, Json(serde_json::to_value(ssh_res).unwrap_or_default()));
+    }
+    if let Some(db_res) = state.db_tools.call_tool(&req.name, req.arguments.clone()).await {
+        return (StatusCode::OK, Json(serde_json::to_value(db_res).unwrap_or_default()));
     }
     if let Some(art_res) = state.artifact_tools.call_tool(&req.name, req.arguments.clone()).await {
         return (StatusCode::OK, Json(serde_json::to_value(art_res).unwrap_or_default()));

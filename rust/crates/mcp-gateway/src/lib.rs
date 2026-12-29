@@ -3,6 +3,7 @@ pub mod artifact_tools;
 pub mod browser;
 pub mod browser_tools;
 pub mod computer_tools;
+pub mod db_tools;
 pub mod docs;
 pub mod external;
 pub mod external_helpers;

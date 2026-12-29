@@ -165,6 +165,14 @@ export const BUILTIN_SLASH_COMMANDS: SlashCommandItem[] = [
     actionKind: 'action',
   },
   {
+    id: 'builtin-db',
+    name: 'db',
+    description: 'Open multi-database connector, auto-discover, SQL & inspection',
+    descriptionZh: '打开多数据库连接器（自动探测、SSH 隧道、AST 安全 SQL 与巡检）',
+    category: 'builtin',
+    actionKind: 'action',
+  },
+  {
     id: 'builtin-review',
     name: 'review',
     description: 'Attach @git-diff and run a code review',
