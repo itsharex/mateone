@@ -6,6 +6,12 @@
 
 想系统提升 AI 编程效率与代码质量，可直接按这 **13 篇实战攻略**逐篇练习：[四段式提示词](content/zh-CN/playbooks/prompt-engineering.md) · [先规划再编码](content/zh-CN/playbooks/plan-before-code.md) · [上下文与记忆](content/zh-CN/playbooks/context-and-memory.md) · [并行 Worktree](content/zh-CN/playbooks/parallel-worktrees.md) · [盲测方案评审](content/zh-CN/playbooks/arena-design-review.md) · [对抗式 Review](content/zh-CN/playbooks/adversarial-review.md) · [证据排障与 TDD](content/zh-CN/playbooks/tdd-bug-hunting.md) · [多角色分工交接](content/zh-CN/playbooks/multi-agent-handoff.md) · [技能复利沉淀](content/zh-CN/playbooks/skill-compounding.md) · [存量安全重构](content/zh-CN/playbooks/legacy-refactoring.md) · [SSH 运维审查](content/zh-CN/playbooks/ssh-adversarial-ops.md) · [浏览器与桌面操控](content/zh-CN/playbooks/browser-computer-automation.md) · [自动化工程巡检](content/zh-CN/playbooks/scheduled-engineering-audits.md)。
 
+按岗位查找「少装工具、直接干活」的具体场景，看这 **13 篇角色实战指南**：
+- **开发人员**：[免装六大工具](content/zh-CN/scenarios/dev-all-in-one-workspace.md) · [免装 SSH 连服务器](content/zh-CN/scenarios/dev-zero-ssh-client-ops.md) · [免装数据库查与审](content/zh-CN/scenarios/dev-zero-db-client-sql.md) · [免装接口与工具箱](content/zh-CN/scenarios/dev-zero-api-client-toolkit.md) · [免重型 IDE 审代码](content/zh-CN/scenarios/dev-ide-free-git-review.md)
+- **产品经理**：[免画图直出原型](content/zh-CN/scenarios/pm-canvas-prototype-no-design-tool.md) · [直开发验证 MVP](content/zh-CN/scenarios/pm-from-prd-to-working-mvp.md) · [汇报 PPT 与 3D 展示](content/zh-CN/scenarios/pm-visual-slides-and-3d-showcase.md)
+- **测试工程师**：[直写自动化脚本](content/zh-CN/scenarios/qa-script-and-api-regression.md) · [直连 SSH 查日志](content/zh-CN/scenarios/qa-ssh-logs-and-bug-triage.md) · [HAR 对比与 PRD 验收](content/zh-CN/scenarios/qa-har-diff-and-prd-acceptance.md)
+- **协同与远程**：[线上故障 15 分钟闭环](content/zh-CN/scenarios/team-incident-warroom-closed-loop.md) · [多设备远程与自治循环](content/zh-CN/scenarios/solo-engineer-remote-workstation.md)
+
 ## 常用入口
 
 | 想做什么 | 入口 | 第一步 |

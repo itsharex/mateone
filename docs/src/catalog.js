@@ -47,11 +47,11 @@ export const languages = {
 };
 export const labels = {
   'zh-CN':
-    '文档中心|搜索文档|快速入门|日常使用|使用帮助|本页目录|上一页|下一页|外观|暗黑|浅色|跟随系统|复制|已复制|没有找到相关内容|关闭|展开导航|语言|放大截图|返回顶部|示例界面|复制失败，请手动复制|模型配置|源代码仓库|工程指南|编程攻略',
-  en: 'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering|Playbooks',
-  ja: 'ドキュメント|ドキュメントを検索|はじめに|ワークスペース|ヘルプ|このページの内容|前へ|次へ|外観|ダーク|ライト|システム|コピー|コピーしました|該当する記事はありません|閉じる|メニュー|言語|画像を拡大|トップへ|画面例|手動でコピーしてください|モデル設定|ソースコード|開発ガイド|実践ガイド',
-  es: 'Documentación|Buscar en la guía|Primeros pasos|Espacio de trabajo|Ayuda|En esta página|Anterior|Siguiente|Apariencia|Oscuro|Claro|Sistema|Copiar|Copiado|Sin resultados|Cerrar|Abrir menú|Idioma|Ampliar imagen|Volver arriba|Pantalla de ejemplo|Copia el texto manualmente|Configurar modelos|Repositorio de código|Guía técnica|Guías prácticas',
-  ko: '문서|문서 검색|시작하기|작업 공간|도움말|이 페이지에서|이전|다음|화면 설정|다크|라이트|시스템|복사|복사됨|검색 결과 없음|닫기|메뉴 열기|언어|이미지 확대|맨 위로|화면 예시|직접 복사하세요|모델 설정|소스 저장소|개발 가이드|실전 공략',
+    '文档中心|搜索文档|快速入门|日常使用|使用帮助|本页目录|上一页|下一页|外观|暗黑|浅色|跟随系统|复制|已复制|没有找到相关内容|关闭|展开导航|语言|放大截图|返回顶部|示例界面|复制失败，请手动复制|模型配置|源代码仓库|工程指南|编程攻略|角色实战',
+  en: 'Docs|Search docs|Get started|Workspace|Help|On this page|Previous|Next|Appearance|Dark|Light|System|Copy|Copied|No results|Close|Open navigation|Language|Enlarge image|Back to top|Example screen|Select and copy manually|Model setup|Source repository|Engineering|Playbooks|Role Scenarios',
+  ja: 'ドキュメント|ドキュメントを検索|はじめに|ワークスペース|ヘルプ|このページの内容|前へ|次へ|外観|ダーク|ライト|システム|コピー|コピーしました|該当する記事はありません|閉じる|メニュー|言語|画像を拡大|トップへ|画面例|手動でコピーしてください|モデル設定|ソースコード|開発ガイド|実践ガイド|職種別シナリオ',
+  es: 'Documentación|Buscar en la guía|Primeros pasos|Espacio de trabajo|Ayuda|En esta página|Anterior|Siguiente|Apariencia|Oscuro|Claro|Sistema|Copiar|Copiado|Sin resultados|Cerrar|Abrir menú|Idioma|Ampliar imagen|Volver arriba|Pantalla de ejemplo|Copia el texto manualmente|Configurar modelos|Repositorio de código|Guía técnica|Guías prácticas|Escenarios por rol',
+  ko: '문서|문서 검색|시작하기|작업 공간|도움말|이 페이지에서|이전|다음|화면 설정|다크|라이트|시스템|복사|복사됨|검색 결과 없음|닫기|메뉴 열기|언어|이미지 확대|맨 위로|화면 예시|직접 복사하세요|모델 설정|소스 저장소|개발 가이드|실전 공략|직군별 시나리오',
 };
 const productMenus = { en: 'Meet MateOne', ja: '製品紹介', es: 'Conoce MateOne', ko: '제품 소개' };
 const homeMenus = { en: 'Home', ja: 'ホーム', es: 'Inicio', ko: '홈' };
@@ -75,6 +75,23 @@ const topics = [
   ['agents', Users, 'workspace', '定时任务'],
   ['workflow', Workflow, 'workspace', '流程审批'],
   ['blender-mcp', Box, 'workspace', 'Blender 3D'],
+  ['git-studio', GitBranch, 'workspace', '代码与 Git'],
+  ['database', Database, 'workspace', '多数据库工作台'],
+  ['dev-workbench', SlidersHorizontal, 'workspace', '接口与工具箱'],
+  ['artifacts-and-devices', Layers, 'workspace', '产物与设备'],
+  ['dev-all-in-one-workspace', Laptop, 'scenarios', '开发免装六大工具'],
+  ['dev-zero-ssh-client-ops', Terminal, 'scenarios', '免装 SSH 连服务器'],
+  ['dev-zero-db-client-sql', Database, 'scenarios', '免装数据库查与审'],
+  ['dev-zero-api-client-toolkit', SlidersHorizontal, 'scenarios', '免装接口与工具箱'],
+  ['dev-ide-free-git-review', GitPullRequest, 'scenarios', '免重型 IDE 审代码'],
+  ['pm-canvas-prototype-no-design-tool', Layers, 'scenarios', '产品免画图直出原型'],
+  ['pm-from-prd-to-working-mvp', Sparkles, 'scenarios', '产品直开发验证 MVP'],
+  ['pm-visual-slides-and-3d-showcase', Box, 'scenarios', '汇报 PPT 与 3D 展示'],
+  ['qa-script-and-api-regression', Bug, 'scenarios', '测试直写自动化脚本'],
+  ['qa-ssh-logs-and-bug-triage', ShieldCheck, 'scenarios', '测试直连 SSH 查日志'],
+  ['qa-har-diff-and-prd-acceptance', ClipboardList, 'scenarios', 'HAR 对比与 PRD 验收'],
+  ['team-incident-warroom-closed-loop', Clock, 'scenarios', '线上故障 15 分钟闭环'],
+  ['solo-engineer-remote-workstation', Monitor, 'scenarios', '多设备远程与自治循环'],
   ['prompt-engineering', BookOpen, 'playbooks', '四段式提示词'],
   ['plan-before-code', ClipboardList, 'playbooks', '先规划再编码'],
   ['context-and-memory', Brain, 'playbooks', '上下文与记忆'],
@@ -113,7 +130,7 @@ export function restoreHome(entries) {
   });
 }
 
-const groups = { start: 2, models: 22, workspace: 3, playbooks: 25, engineering: 24, support: 4 };
+const groups = { start: 2, models: 22, workspace: 3, scenarios: 26, playbooks: 25, engineering: 24, support: 4 };
 export const sectionOrder = Object.values(groups);
 // A single dynamic entry per language avoids one loader request per article.
 const bundles = import.meta.glob('./guides/guide-*.js', { import: 'default' });
