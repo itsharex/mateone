@@ -67,7 +67,8 @@ export function GoalDialog({
         noProgressLimit: editingGoal.noProgressLimit,
       });
       setAdvancedOpen(
-        editingGoal.maxTurns != null ||
+        editingGoal.status === 'budgetLimited' ||
+          editingGoal.maxTurns != null ||
           editingGoal.budgetTokens != null ||
           editingGoal.noProgressLimit !== DEFAULT_GOAL_LIMITS.noProgressLimit,
       );
@@ -160,6 +161,9 @@ export function GoalDialog({
               color: 'var(--mo-fg-primary)',
             }}
           />
+          <div className="text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
+            {t('goal.dialog.shortcutHint')}
+          </div>
         </div>
 
         <div className="space-y-2.5">

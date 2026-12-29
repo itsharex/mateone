@@ -826,9 +826,10 @@ export const RichAnswerCard = memo(function RichAnswerCard({
       body
         ? stripGoalVerdictBlock(
             normalizeInlineMarkdownHeadings(unwrapWholeMarkdownDocumentFence(body)),
+            { isStreaming },
           )
         : '',
-    [body],
+    [body, isStreaming],
   );
   const streamedChunks = useMemo(
     () => (isStreaming && normalizedBody ? splitStreamingMarkdownChunks(normalizedBody) : null),

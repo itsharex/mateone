@@ -35,6 +35,8 @@ function formatElapsedCompact(ms: number): string {
 
 export interface GoalIndicatorProps {
   goal: SessionGoalRecord | null;
+  isStreaming?: boolean;
+  hasScheduledTimer?: boolean;
   onEdit: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -43,6 +45,8 @@ export interface GoalIndicatorProps {
 
 export function GoalIndicator({
   goal,
+  isStreaming = false,
+  hasScheduledTimer = false,
   onEdit,
   onPause,
   onResume,
@@ -50,7 +54,9 @@ export function GoalIndicator({
 }: GoalIndicatorProps) {
   const { t } = useI18n();
   const isWaiting = goal?.status === 'active' && goal.waitingSince != null;
-  const isRunning = goal?.status === 'active' && !isWaiting;
+  const isDormant =
+    goal?.status === 'active' && !isWaiting && !isStreaming && !hasScheduledTimer;
+  const isRunning = goal?.status === 'active' && !isWaiting && !isDormant;
   const isComplete = goal?.status === 'complete';
   const isAttention =
     goal?.status === 'blocked' ||
@@ -75,11 +81,13 @@ export function GoalIndicator({
 
   const statusLabel = isWaiting
     ? t('goal.status.waiting')
-    : isCapacityBackoff
-      ? t('goal.status.capacityLimited')
-      : isNetworkWaiting
-        ? t('goal.status.networkWaiting')
-        : t(`goal.status.${goal.status}`);
+    : isDormant
+      ? t('goal.status.dormant')
+      : isCapacityBackoff
+        ? t('goal.status.capacityLimited')
+        : isNetworkWaiting
+          ? t('goal.status.networkWaiting')
+          : t(`goal.status.${goal.status}`);
 
   const elapsedMs = isWaiting
     ? Math.max(0, (goal.waitingSince ?? goal.startedAt) - goal.startedAt)
@@ -120,6 +128,13 @@ export function GoalIndicator({
     return redactGoalSecretText(reason);
   };
 
+  const nearNoProgressLimit =
+    goal.status === 'active' &&
+    !isWaiting &&
+    goal.noProgressLimit != null &&
+    goal.noProgressLimit > 1 &&
+    goal.noProgressStreak >= goal.noProgressLimit - 1;
+
   const detailReason = formatReason(goal.lastReason);
   const retryText =
     goal.status === 'usageLimited' ? formatGoalRetryTime(goal.usageResetAt, nowMs) : '';
@@ -128,7 +143,8 @@ export function GoalIndicator({
     goal.status === 'blocked' ||
     goal.status === 'budgetLimited' ||
     goal.status === 'usageLimited' ||
-    isWaiting;
+    isWaiting ||
+    isDormant;
 
   return (
     <div data-testid="goal-indicator" className="mb-1.5 space-y-1">
@@ -178,6 +194,22 @@ export function GoalIndicator({
             : t('goal.turns', { used: goal.turnsUsed })}
         </span>
 
+        {nearNoProgressLimit && (
+          <span
+            data-testid="goal-indicator-no-progress-warn"
+            className="hidden shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium sm:inline"
+            style={{
+              backgroundColor: 'rgba(217,119,6,0.12)',
+              color: '#d97706',
+            }}
+          >
+            {t('goal.noProgressWarning', {
+              streak: goal.noProgressStreak,
+              limit: goal.noProgressLimit ?? 0,
+            })}
+          </span>
+        )}
+
         {goal.budgetTokens != null && (
           <span
             className="hidden shrink-0 font-mono text-[11px] tabular-nums sm:inline"
@@ -210,7 +242,7 @@ export function GoalIndicator({
               <SquarePen className="h-3 w-3" />
             </button>
           )}
-          {goal.status === 'active' && !isWaiting && (
+          {goal.status === 'active' && !isWaiting && !isDormant && (
             <button
               type="button"
               data-testid="goal-indicator-pause-btn"

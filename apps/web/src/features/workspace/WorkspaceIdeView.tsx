@@ -60,7 +60,11 @@ import { useWorkspaceShortcuts } from './useWorkspaceShortcuts';
 import { resolveFailoverRetryTarget } from './quotaFailover';
 import { GoalDialog } from './GoalDialog';
 import { GoalIndicator } from './GoalIndicator';
-import { parseGoalSlashCommand } from './goalProtocol';
+import {
+  buildGoalInactiveNote,
+  parseGoalSlashCommand,
+  shouldPrependGoalInactiveNote,
+} from './goalProtocol';
 import { useSessionGoal } from './useSessionGoal';
 import {
   buildModelSourceOptions,
@@ -740,9 +744,10 @@ export function WorkspaceIdeView({
       onSessionChange?.(sid);
       onSessionsMutated?.();
     },
-    onDispatchGoalTurn: (prompt, sid) => {
+    onDispatchGoalTurn: (prompt, sid, systemDirective) => {
       void sendStreamRef.current?.(prompt, [], {
         goalOrigin: 'goal',
+        goalDirectiveSystemPrompt: systemDirective,
         sessionIdOverride: sid,
         trustBypass: true,
       });
@@ -769,6 +774,7 @@ export function WorkspaceIdeView({
       sessionIdOverride?: string | null; permissionOverride?: WorkspacePermissionMode;
       credentialModeOverride?: 'native' | 'bridge'; trustBypass?: boolean;
       goalOrigin?: 'goal' | 'user';
+      goalDirectiveSystemPrompt?: string;
     },
   ) => {
     const rawInput = promptOverride ?? draft; const rawUserText = rawInput.trim();
@@ -831,7 +837,14 @@ export function WorkspaceIdeView({
     let turnFailed = false;
     let turnErrorMsg: string | undefined;
     let turnSawToolUse = false;
+    let latestTurnDetail: SessionDetailView | null = null;
     let didAutoFailover = false;
+    const applyTurnDetail = (d: SessionDetailView, opts?: { syncWorkspace?: boolean }) => {
+      if (d.session.session.id === activeTargetSessionId) {
+        latestTurnDetail = d;
+      }
+      applySessionDetail(d, opts);
+    };
     const onTurnToolCall = (tc: Parameters<typeof handle.upsertTool>[0]) => {
       turnSawToolUse = true;
       handle.upsertTool(tc);
@@ -890,7 +903,20 @@ export function WorkspaceIdeView({
         : composedPrompt;
       const skillMcpPrompt = buildSkillAndMcpSystemPrompt(activeChips, skillMcp.liveMcpBaseUrl, skills);
       const baseSysPrompt = singleCompanionExec ? singleCompanionExec.systemPrompt : priorMessages.length === 0 ? buildScopedMemoryContextBlock(memories, effectiveCwd) ?? undefined : undefined;
-      const cliSystemPrompt = mergeSystemPrompts(baseSysPrompt, skillMcpPrompt);
+      const latestPriorAssistant = [...priorMessages].reverse().find((m) => m.role === 'assistant')?.contentText ?? '';
+      const goalSysNote =
+        options?.goalDirectiveSystemPrompt ??
+        (options?.goalOrigin !== 'goal' &&
+        shouldPrependGoalInactiveNote({
+          goal: sessionGoal.goal,
+          latestAssistantText: latestPriorAssistant,
+        })
+          ? buildGoalInactiveNote(isZh)
+          : undefined);
+      const cliSystemPrompt = mergeSystemPrompts(
+        mergeSystemPrompts(baseSysPrompt, skillMcpPrompt),
+        goalSysNote,
+      );
       const companionMeta = singleCompanionExec
         ? {
             name: singleCompanionExec.companion.name,
@@ -1020,7 +1046,7 @@ export function WorkspaceIdeView({
             onUsageUpdate: guardActiveView(eng.setLiveUsage),
             onTurnChangeSet: guardActiveView(eng.handleTurnChangeSet),
             onDelta: handle.appendDelta,
-            flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
+            flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail: applyTurnDetail, resetStreamingState: handle.finish, onSessionsMutated,
           });
           turnCompleted = true;
           return;
@@ -1046,7 +1072,7 @@ export function WorkspaceIdeView({
           permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
           signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
           onThinking: handle.appendThinking, onToolCall: onTurnToolCall, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
-          flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
+          flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail: applyTurnDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
           turnCompleted = true;
@@ -1069,7 +1095,7 @@ export function WorkspaceIdeView({
           permissionMode: effectivePermissionMode, workspaceRoot: effectiveCwd, userIntent: effectiveUserIntent, onRequestToolApproval,
           signal: handle.abortController.signal, cliThinkingRef: handle.cliThinkingRef,
           onThinking: handle.appendThinking, onToolCall: onTurnToolCall, onToolResult: handle.completeTool, onDelta: handle.appendDelta,
-          flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail, resetStreamingState: handle.finish, onSessionsMutated,
+          flushPendingStream: handle.flush, fetchSessionDetail, applySessionDetail: applyTurnDetail, resetStreamingState: handle.finish, onSessionsMutated,
         });
         if (handled) {
           turnCompleted = true;
@@ -1102,7 +1128,7 @@ export function WorkspaceIdeView({
         skipUserPersistence: effectiveSkipUserPersistence,
         flushPendingStream: handle.flush,
         fetchSessionDetail,
-        applySessionDetail,
+        applySessionDetail: applyTurnDetail,
         resetStreamingState: handle.finish,
         setWallet,
         onSessionsMutated,
@@ -1115,7 +1141,7 @@ export function WorkspaceIdeView({
         handle.finish();
         handleModelSelectionChange(nextRoute.value);
         setSessionError(activeTargetSessionId, t('ws.failover.autoSwitched', { from: describeSelectionLabel(activeSelection), to: nextRoute.label }));
-        await handleSendStream(rawUserText, activeChips, { skipUserPersistence: true, priorMessagesOverride: resolvedPriorMessages, quoteOverride: activeQuote, selectionOverride: nextRoute.value, failoverAttempted: true, sessionIdOverride: activeTargetSessionId });
+        await handleSendStream(rawUserText, activeChips, { skipUserPersistence: true, priorMessagesOverride: resolvedPriorMessages, quoteOverride: activeQuote, selectionOverride: nextRoute.value, failoverAttempted: true, sessionIdOverride: activeTargetSessionId, goalOrigin: options?.goalOrigin, goalDirectiveSystemPrompt: options?.goalDirectiveSystemPrompt });
         return;
       }
       if ((e as Error).name !== 'AbortError') {
@@ -1139,7 +1165,7 @@ export function WorkspaceIdeView({
         notifyTurnOutcome({ sessionId: activeTargetSessionId, title: sessionTitle, outcome: turnCompleted ? 'completed' : 'error', errorMessage: turnFailed ? turnErrorMsg : undefined });
       }
       if (activeTargetSessionId) {
-        const applied = lastAppliedDetailRef.current;
+        const applied = latestTurnDetail ?? lastAppliedDetailRef.current;
         const lastAssistant =
           applied && applied.session.session.id === activeTargetSessionId
             ? [...applied.messages].reverse().find((m) => m.role === 'assistant')
@@ -1364,6 +1390,8 @@ export function WorkspaceIdeView({
       goalBannerNode={
         <GoalIndicator
           goal={sessionGoal.goal}
+          isStreaming={streaming}
+          hasScheduledTimer={sessionGoal.hasScheduledTimer}
           onEdit={sessionGoal.openEditDialog}
           onPause={() => void sessionGoal.pauseGoal()}
           onResume={() => void sessionGoal.resumeGoal()}

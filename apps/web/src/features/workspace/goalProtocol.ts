@@ -75,6 +75,52 @@ function tryParseVerdict(candidate: string): GoalVerdict | null {
   };
 }
 
+function findTrailingJsonObject(text: string): { start: number; end: number; raw: string } | null {
+  const trimmed = text.trimEnd();
+  if (!trimmed.endsWith('}')) return null;
+  const end = trimmed.length;
+  const searchStart = Math.max(0, end - 2048);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = end - 1; i >= searchStart; i -= 1) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '"') {
+        // Count preceding backslashes to distinguish escaped quote vs string boundary
+        let bs = 0;
+        let k = i - 1;
+        while (k >= 0 && trimmed[k] === '\\') {
+          bs += 1;
+          k -= 1;
+        }
+        if (bs % 2 === 0) {
+          inString = false;
+        }
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '}') {
+      depth += 1;
+    } else if (ch === '{') {
+      depth -= 1;
+      if (depth === 0) {
+        const raw = trimmed.slice(i, end);
+        return { start: i, end, raw };
+      }
+    }
+  }
+  return null;
+}
+
 export function parseGoalVerdict(finalText: string | null | undefined): GoalVerdict | null {
   if (!finalText || typeof finalText !== 'string') return null;
 
@@ -86,6 +132,13 @@ export function parseGoalVerdict(finalText: string | null | undefined): GoalVerd
   }
   if (lastFenced) return lastFenced;
 
+  // Backward balanced-brace scan handles nested `{}` inside JSON string values like "reason"
+  const trailing = findTrailingJsonObject(finalText);
+  if (trailing) {
+    const v = tryParseVerdict(trailing.raw);
+    if (v) return v;
+  }
+
   const bareRe = /\{[^{}]*"goal_status"[^{}]*\}/gi;
   let m: RegExpExecArray | null;
   let lastBare: GoalVerdict | null = null;
@@ -96,40 +149,135 @@ export function parseGoalVerdict(finalText: string | null | undefined): GoalVerd
   return lastBare;
 }
 
-const FENCE_OPEN_SUFFIX = /```(?:json|jsonc)?$/i;
+const STREAMING_VERDICT_FENCE_RE =
+  /```(?:json|jsonc)?\s*\{\s*"goal_(?:status|setup)"[\s\S]*$/i;
 
-function hasGoalVerdictKey(inner: string): boolean {
-  const lower = inner.toLowerCase();
-  return lower.includes('"goal_status"') || lower.includes('"goal_setup"');
+function isGoalProtocolObject(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      ('goal_status' in parsed || 'goal_setup' in parsed)
+    );
+  } catch {
+    return false;
+  }
 }
 
-export function stripGoalVerdictBlock(content: string): string {
-  if (
-    !content ||
-    typeof content !== 'string' ||
-    (!content.includes('goal_status') && !content.includes('goal_setup'))
-  ) {
+export function stripGoalVerdictBlock(
+  content: string,
+  opts?: { isStreaming?: boolean },
+): string {
+  if (!content || typeof content !== 'string') {
     return content;
   }
+  if (!content.includes('goal_status') && !content.includes('goal_setup')) {
+    return content;
+  }
+
   const trimmed = content.trimEnd();
-  const openBrace = trimmed.lastIndexOf('{');
-  if (openBrace < 0) return content;
-  const closeBrace = trimmed.indexOf('}', openBrace + 1);
-  if (closeBrace < 0) return content;
-  const inner = trimmed.slice(openBrace + 1, closeBrace);
-  if (!hasGoalVerdictKey(inner)) return content;
-  const afterClose = trimmed.slice(closeBrace + 1);
-  if (afterClose.endsWith('```') && afterClose.slice(0, -3).trim() === '') {
-    const beforeBrace = trimmed.slice(0, openBrace).trimEnd();
-    const fenceOpen = FENCE_OPEN_SUFFIX.exec(beforeBrace);
-    if (fenceOpen) {
-      return beforeBrace.slice(0, fenceOpen.index).trimEnd();
+
+  // 1. Trailing complete fenced JSON/JSONC verdict block (handles `{}` inside reason)
+  if (trimmed.endsWith('```')) {
+    const withoutClose = trimmed.slice(0, -3);
+    const openFenceIdx = withoutClose.lastIndexOf('```');
+    if (openFenceIdx >= 0) {
+      const fenceInner = withoutClose
+        .slice(openFenceIdx + 3)
+        .replace(/^(?:jsonc?)?\s*/i, '')
+        .trim();
+      if (isGoalProtocolObject(fenceInner)) {
+        return trimmed.slice(0, openFenceIdx).trimEnd();
+      }
     }
   }
-  if (afterClose === '') {
-    return trimmed.slice(0, openBrace).trimEnd();
+
+  // 2. Trailing bare JSON verdict object (balanced-brace scan)
+  const trailingObj = findTrailingJsonObject(trimmed);
+  if (trailingObj && isGoalProtocolObject(trailingObj.raw)) {
+    return trimmed.slice(0, trailingObj.start).trimEnd();
   }
+
+  // 3. During live streaming, hide an in-progress trailing unclosed verdict fence
+  if (opts?.isStreaming) {
+    const m = STREAMING_VERDICT_FENCE_RE.exec(trimmed);
+    if (m) {
+      return trimmed.slice(0, m.index).trimEnd();
+    }
+  }
+
   return content;
+}
+
+export function hasTrailingGoalVerdictBlock(text: string): boolean {
+  if (!text || typeof text !== 'string') return false;
+  return stripGoalVerdictBlock(text) !== text;
+}
+
+export function shouldPrependGoalInactiveNote(input: {
+  goal: { status: string; usageResetAt: number | null } | null;
+  latestAssistantText: string;
+}): boolean {
+  const g = input.goal;
+  const stillContinues =
+    g != null &&
+    (g.status === 'active' || (g.status === 'usageLimited' && g.usageResetAt != null));
+  if (stillContinues) return false;
+  return hasTrailingGoalVerdictBlock(input.latestAssistantText);
+}
+
+export function buildGoalInactiveNote(isZh = false): string {
+  if (isZh) {
+    return [
+      '[目标状态] 本会话当前没有运行中的目标，此前回复末尾的 goal_status 裁决块仅属于目标模式。',
+      '本轮回复末尾不要再输出 goal_status 裁决块，也不要承诺会自动继续推进。',
+      '如需持续多轮推进，请提示用户开启 /goal 或设置定时任务。',
+    ].join('\n');
+  }
+  return [
+    '[Goal Status] No autonomous goal is currently running in this session; earlier goal_status blocks applied only to Goal Mode.',
+    'Do NOT emit a goal_status verdict block at the end of this reply, and do NOT promise automatic continuation.',
+    'If ongoing autonomous work is desired, suggest starting /goal or creating a schedule.',
+  ].join('\n');
+}
+
+export function buildGoalUserPrompt(
+  kind: 'first' | 'continue',
+  objective: string,
+  opts?: { turnNumber?: number; lastReason?: string | null },
+): string {
+  const cleanObj = objective.trim();
+  if (kind === 'first') {
+    return `[Goal] ${cleanObj}`;
+  }
+  const label = opts?.turnNumber ? `[Goal · #${opts.turnNumber}]` : '[Goal]';
+  const note = opts?.lastReason?.trim();
+  return note ? `${label} Continue: ${note}` : `${label} Continue: ${cleanObj}`;
+}
+
+export function buildGoalSystemDirective(
+  kind: 'first' | 'continue',
+  objective: string,
+  opts?: { maxTurns?: number | null; clarify?: boolean; lastReason?: string | null },
+): string {
+  const clarify = kind === 'first' && opts?.clarify !== false;
+  if (kind === 'first') {
+    return buildFirstTurnGoalDirective(objective, {
+      maxTurns: opts?.maxTurns ?? null,
+      clarify,
+    });
+  }
+  return buildContinuationGoalDirective(objective, opts?.lastReason ?? null);
+}
+
+export function exceedsGoalBudget(
+  goal: Pick<SessionGoalRecord, 'maxTurns' | 'turnsUsed' | 'budgetTokens' | 'tokensUsed'>,
+): boolean {
+  return (
+    (goal.maxTurns != null && goal.turnsUsed >= goal.maxTurns) ||
+    (goal.budgetTokens != null && goal.tokensUsed >= goal.budgetTokens)
+  );
 }
 
 function buildVerdictContract(includeRefinedObjective: boolean): string {
@@ -309,14 +457,37 @@ export function evaluateGoalTurnOutcome(
 
   if (input.errored) {
     const recovery = computeGoalRecoveryDecision(goal, input.errorMessage, input.nowMs);
+    const isTransientNoTokens =
+      recovery.nextStatus === 'usageLimited' &&
+      (recovery.patch.lastReason === 'network_outage' || addedTokens === 0);
     return {
       nextStatus: recovery.nextStatus,
       shouldContinue: false,
       patch: {
         ...objectivePatch,
-        turnsUsed: nextTurns,
+        turnsUsed: isTransientNoTokens ? goal.turnsUsed : nextTurns,
         tokensUsed: nextTokens,
         ...recovery.patch,
+      },
+    };
+  }
+
+  // User follow-up turn wakes a waiting goal or unblocks a blocked goal without burning turnsUsed
+  if (!isGoalTurn) {
+    return {
+      nextStatus: 'active',
+      shouldContinue: true,
+      patch: {
+        ...objectivePatch,
+        status: 'active',
+        turnsUsed: goal.turnsUsed,
+        tokensUsed: nextTokens,
+        noProgressStreak: 0,
+        lastReason: null,
+        waitingSince: null,
+        usageResetAt: null,
+        networkFirstFailedAt: null,
+        networkOnlineAttempts: 0,
       },
     };
   }
