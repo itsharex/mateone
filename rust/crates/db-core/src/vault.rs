@@ -96,6 +96,11 @@ impl DbConnectionStore {
             }
         }
 
+        if req.engine == crate::model::DbEngine::Sqlite {
+            if let Some(ref fp) = req.file_path {
+                crate::drivers::sqlite::validate_sqlite_path(fp)?;
+            }
+        }
         let default_ro = req.read_only_lock.unwrap_or(true) || is_prod;
         let port = if req.port == 0 && !req.engine.is_file_based() {
             req.engine.default_port()

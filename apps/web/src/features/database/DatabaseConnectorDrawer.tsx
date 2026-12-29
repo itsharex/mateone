@@ -3,11 +3,14 @@ import {
   Activity,
   CheckCircle2,
   Database,
+  Download,
   Loader2,
   Lock,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Wand2,
@@ -20,18 +23,23 @@ import {
   describeDbTable,
   discoverDatabases,
   explainDbSql,
+  exportDbAudit,
   inspectDatabase,
   listDbAudit,
   listDbConnections,
+  listDbProposals,
   listDbTables,
   parseDbDsn,
   runDbReadonlyQuery,
   saveDbConnection,
   testDbConnection,
+  verifyDbAuditChain,
+  type AuditChainVerification,
   type DbAuditEntry,
   type DbConnectionAsset,
   type DbEnvironment,
   type DbInspectionReport,
+  type DbSqlProposal,
   type DbSslMode,
   type DiscoveredDataSource,
   type QueryResult,
@@ -39,6 +47,7 @@ import {
   type TableSummary,
   type UpsertDbConnectionPayload,
 } from './dbApi';
+import { DbApprovalCard } from './DbApprovalCard';
 import { DbInspectionReportPanel } from './DbInspectionReportPanel';
 import { DbQueryResultCard } from './DbQueryResultCard';
 import { DB_ENGINE_META, DbEngineIcon, PRIMARY_DB_ENGINES, type DbEngineId } from './icons/dbIcons';
@@ -110,6 +119,17 @@ export function DatabaseConnectorDrawer({
   const [inspectBusy, setInspectBusy] = useState(false);
   const [auditEntries, setAuditEntries] = useState<DbAuditEntry[]>([]);
   const [auditBusy, setAuditBusy] = useState(false);
+  const [proposals, setProposals] = useState<DbSqlProposal[]>([]);
+  const [chainStatus, setChainStatus] = useState<AuditChainVerification | null>(null);
+  const [chainBusy, setChainBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [auditActorFilter, setAuditActorFilter] = useState<string>('all');
+  const [auditDecisionFilter, setAuditDecisionFilter] = useState<string>('all');
+
+  const pendingProposals = useMemo(
+    () => proposals.filter((p) => p.status === 'pending'),
+    [proposals],
+  );
 
   const abortAllInFlight = useCallback(() => {
     queryAbortRef.current?.abort();
@@ -142,12 +162,14 @@ export function DatabaseConnectorDrawer({
     setLoading(true);
     setError(null);
     try {
-      const [conns, hosts] = await Promise.all([
+      const [conns, hosts, props] = await Promise.all([
         listDbConnections(),
         sshTransport.listHosts().catch(() => [] as SshHostAsset[]),
+        listDbProposals().catch(() => [] as DbSqlProposal[]),
       ]);
       setConnections(conns);
       setSshHosts(hosts);
+      setProposals(props);
       if (!activeIdRef.current && conns.length > 0) {
         setActiveId(initialConnectionId || conns[0].id);
       }
@@ -347,14 +369,55 @@ export function DatabaseConnectorDrawer({
     setAuditBusy(true);
     setError(null);
     try {
-      const rows = await listDbAudit(activeId || undefined, 100);
+      const [rows, props] = await Promise.all([
+        listDbAudit(activeId || undefined, 150, {
+          actor: auditActorFilter,
+          decision: auditDecisionFilter,
+        }),
+        listDbProposals().catch(() => [] as DbSqlProposal[]),
+      ]);
       setAuditEntries(rows);
+      setProposals(props);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setAuditBusy(false);
     }
-  }, [activeId]);
+  }, [activeId, auditActorFilter, auditDecisionFilter]);
+
+  const handleVerifyChain = async () => {
+    setChainBusy(true);
+    setError(null);
+    try {
+      const res = await verifyDbAuditChain();
+      setChainStatus(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setChainBusy(false);
+    }
+  };
+
+  const handleExportAudit = async (format: 'csv' | 'ndjson') => {
+    setExportBusy(true);
+    setError(null);
+    try {
+      const content = await exportDbAudit(format, activeId || undefined, 1000);
+      const mime = format === 'csv' ? 'text/csv;charset=utf-8' : 'application/x-ndjson;charset=utf-8';
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mateone-db-audit-${Date.now()}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice(`已导出 ${format.toUpperCase()} 审计账本`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (open && tab === 'audit') {
@@ -430,20 +493,25 @@ export function DatabaseConnectorDrawer({
               ['connections', '连接与自动发现'],
               ['console', '表结构与查询'],
               ['inspect', '数据源巡检'],
-              ['audit', '审计日志'],
+              ['audit', '安全与审计'],
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className="cursor-pointer border-b-2 px-3 pb-2 text-xs font-medium transition-colors"
+              className="inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3 pb-2 text-xs font-medium transition-colors"
               style={{
                 borderColor: tab === id ? 'var(--mo-accent-primary)' : 'transparent',
                 color: tab === id ? 'var(--mo-fg-primary)' : 'var(--mo-fg-muted)',
               }}
             >
-              {label}
+              <span>{label}</span>
+              {id === 'audit' && pendingProposals.length > 0 && (
+                <span className="rounded-full bg-red-500 px-1.5 py-0.2 text-[10px] font-semibold text-white">
+                  {pendingProposals.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -1055,55 +1123,219 @@ export function DatabaseConnectorDrawer({
           )}
 
           {tab === 'audit' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span style={{ color: 'var(--mo-fg-muted)' }}>
-                  SQL 审计账本（{auditEntries.length}）
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleLoadAudit()}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
-                  style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
-                >
-                  <RefreshCw className={`h-3 w-3 ${auditBusy ? 'animate-spin' : ''}`} />
-                  刷新
-                </button>
+            <div className="space-y-4">
+              {/* Pending SQL Approval Queue */}
+              {pendingProposals.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-300">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      待人工审批 SQL（{pendingProposals.length}）
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {pendingProposals.map((prop) => (
+                      <DbApprovalCard
+                        key={prop.id}
+                        proposal={prop}
+                        onUpdated={() => {
+                          void handleLoadAudit();
+                        }}
+                        onExecuted={(res) => {
+                          setNotice(`已执行批准的 SQL（影响 ${res.affectedRows ?? res.rowCount} 行）`);
+                          void handleLoadAudit();
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Tamper-Evident Hash Chain Integrity Bar */}
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 text-[11px]"
+                style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={chainBusy}
+                    onClick={() => void handleVerifyChain()}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 font-medium hover:opacity-85 disabled:opacity-50"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+                  >
+                    {chainBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3 w-3" />
+                    )}
+                    校验 SHA-256 哈希链
+                  </button>
+                  {chainStatus && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[10.5px] ${
+                        chainStatus.valid
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-red-500/15 text-red-600 dark:text-red-300'
+                      }`}
+                    >
+                      {chainStatus.valid ? (
+                        <>
+                          <ShieldCheck className="h-3 w-3" />
+                          完整 · 已验 {chainStatus.verifiedEntries}/{chainStatus.totalEntries}
+                          {chainStatus.tipHash ? ` · ${chainStatus.tipHash.slice(0, 10)}…` : ''}
+                        </>
+                      ) : (
+                        <>
+                          <ShieldAlert className="h-3 w-3" />
+                          疑似篡改 #{chainStatus.firstBrokenId ?? '?'}：{chainStatus.reason ?? 'hash mismatch'}
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={exportBusy}
+                    onClick={() => void handleExportAudit('csv')}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 font-medium hover:opacity-85 disabled:opacity-50"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                  >
+                    <Download className="h-3 w-3" />
+                    导出 CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportBusy}
+                    onClick={() => void handleExportAudit('ndjson')}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 font-medium hover:opacity-85 disabled:opacity-50"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                  >
+                    <Download className="h-3 w-3" />
+                    导出 NDJSON
+                  </button>
+                </div>
               </div>
+
+              {/* Filters + Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span style={{ color: 'var(--mo-fg-muted)' }}>
+                  安全审计账本（{auditEntries.length}）
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={auditActorFilter}
+                    onChange={(e) => setAuditActorFilter(e.target.value)}
+                    aria-label="按调用方筛选"
+                    className="rounded-lg border px-2 py-1 text-[11px] outline-none"
+                    style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-primary)' }}
+                  >
+                    <option value="all">全部主体</option>
+                    <option value="agent_mcp">agent_mcp</option>
+                    <option value="human_ui">human_ui</option>
+                    <option value="workflow">workflow</option>
+                  </select>
+                  <select
+                    value={auditDecisionFilter}
+                    onChange={(e) => setAuditDecisionFilter(e.target.value)}
+                    aria-label="按决策筛选"
+                    className="rounded-lg border px-2 py-1 text-[11px] outline-none"
+                    style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-primary)' }}
+                  >
+                    <option value="all">全部决策</option>
+                    <option value="blocked">blocked</option>
+                    <option value="toctou_rejected">toctou_rejected</option>
+                    <option value="executed">executed</option>
+                    <option value="prod_write_unlocked">prod_write_unlocked</option>
+                    <option value="pending_approval">pending_approval</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadAudit()}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
+                    style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                  >
+                    <RefreshCw className={`h-3 w-3 ${auditBusy ? 'animate-spin' : ''}`} />
+                    刷新
+                  </button>
+                </div>
+              </div>
+
               {auditEntries.length === 0 ? (
                 <div className="rounded-xl border border-dashed px-4 py-8 text-center text-xs" style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}>
-                  暂无 SQL 执行审计记录。
+                  暂无匹配的 SQL 安全审计记录。
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  {auditEntries.map((row) => (
-                    <div
-                      key={row.id}
-                      className="space-y-1 rounded-lg border p-2.5 text-[11px]"
-                      style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)' }}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
-                            {row.connectionName}
-                          </span>
-                          <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[9.5px] dark:bg-white/10">
-                            {row.classification}
-                          </span>
-                          <span className="rounded bg-blue-500/12 px-1.5 py-0.5 font-mono text-[9.5px] text-blue-600 dark:text-blue-300">
-                            {row.decision}
+                  {auditEntries.map((row) => {
+                    const isBlocked =
+                      row.decision === 'blocked' ||
+                      row.decision === 'toctou_rejected' ||
+                      row.decision === 'blocked_approval_required';
+                    const isWarn = row.decision === 'prod_write_unlocked';
+                    return (
+                      <div
+                        key={row.id}
+                        className="space-y-1 rounded-lg border p-2.5 text-[11px]"
+                        style={{
+                          borderColor: isBlocked
+                            ? 'rgba(239,68,68,0.4)'
+                            : isWarn
+                              ? 'rgba(245,158,11,0.45)'
+                              : 'var(--mo-border-default)',
+                          backgroundColor: 'var(--mo-bg-surface)',
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold" style={{ color: 'var(--mo-fg-primary)' }}>
+                              {row.connectionName}
+                            </span>
+                            <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[9.5px] dark:bg-white/10">
+                              {row.actor || 'unknown'}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] uppercase ${
+                                row.environment === 'prod'
+                                  ? 'bg-red-500/15 text-red-600 dark:text-red-300'
+                                  : 'bg-black/5 dark:bg-white/10'
+                              }`}
+                            >
+                              {row.environment || 'dev'}
+                            </span>
+                            <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[9.5px] dark:bg-white/10">
+                              {row.action}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] ${
+                                isBlocked
+                                  ? 'bg-red-500/15 text-red-600 dark:text-red-300'
+                                  : isWarn
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-blue-500/12 text-blue-600 dark:text-blue-300'
+                              }`}
+                            >
+                              {row.decision}
+                            </span>
+                            {row.maskedCount > 0 && (
+                              <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300">
+                                脱敏 {row.maskedCount}
+                              </span>
+                            )}
+                          </div>
+                          <span style={{ color: 'var(--mo-fg-muted)' }}>
+                            {row.entryHash ? `${row.entryHash.slice(0, 8)}… · ` : ''}
+                            {row.elapsedMs}ms · {new Date(row.tsMs).toLocaleTimeString()}
                           </span>
                         </div>
-                        <span style={{ color: 'var(--mo-fg-muted)' }}>
-                          {row.elapsedMs}ms · {new Date(row.tsMs).toLocaleTimeString()}
-                        </span>
+                        <div className="truncate font-mono opacity-80" title={row.sqlPreview}>
+                          {row.sqlPreview}
+                        </div>
+                        {row.error && <div className="text-red-500">{row.error}</div>}
                       </div>
-                      <div className="truncate font-mono opacity-80" title={row.sqlPreview}>
-                        {row.sqlPreview}
-                      </div>
-                      {row.error && <div className="text-red-500">{row.error}</div>}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

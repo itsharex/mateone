@@ -19,11 +19,46 @@ pub struct SqliteDriver {
     read_only: bool,
 }
 
+pub fn validate_sqlite_path(raw: &str) -> Result<(), DbError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(DbError::InvalidDsn("sqlite file_path is required".into()));
+    }
+    if trimmed.contains('\0') {
+        return Err(DbError::InvalidDsn("sqlite file_path contains null byte".into()));
+    }
+    let normalized = trimmed.replace('\\', "/").to_ascii_lowercase();
+    let blocked_fragments = [
+        "/.mateone/db/audit.db",
+        "/.mateone/db/connections.json",
+        "/.mateone/ssh/audit.db",
+        "/.mateone/ssh/hosts.json",
+        "/.mateone/ssh/reviews.json",
+        "/library/keychains/",
+        "/login data",
+        "/cookies",
+        "/web data",
+        "/key4.db",
+        "/logins.json",
+        "/cert9.db",
+        "/etc/shadow",
+        "/etc/passwd",
+        "/system32/config/sam",
+        "/ntds.dit",
+    ];
+    for frag in blocked_fragments {
+        if normalized.contains(frag) {
+            return Err(DbError::ReadOnlyRejected(format!(
+                "blocked sensitive system/vault SQLite path matching '{frag}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl SqliteDriver {
     pub fn new(path: String, read_only: bool) -> Result<Self, DbError> {
-        if path.trim().is_empty() {
-            return Err(DbError::InvalidDsn("sqlite file_path is required".into()));
-        }
+        validate_sqlite_path(&path)?;
         Ok(Self { path, read_only })
     }
 

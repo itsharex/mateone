@@ -1,7 +1,8 @@
 use mateone_db_core::{DbEngine, DbEnvironment};
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{
-    BinaryOperator, Expr, LimitClause, Query, SetExpr, Statement, UnaryOperator, Value as SqlValue,
+    BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, LimitClause, Query,
+    SelectItem, SetExpr, Statement, UnaryOperator, Value as SqlValue,
 };
 use sqlparser::dialect::{
     ClickHouseDialect, Dialect, GenericDialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect,
@@ -49,6 +50,8 @@ pub struct SqlAnalysis {
     pub limit_injected: bool,
     pub warnings: Vec<String>,
     pub block_reason: Option<String>,
+    #[serde(default)]
+    pub sensitive_projection_indices: Vec<usize>,
 }
 
 fn dialect_for(engine: DbEngine) -> Box<dyn Dialect> {
@@ -100,6 +103,7 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
                     limit_injected: false,
                     warnings: Vec::new(),
                     block_reason: None,
+                    sensitive_projection_indices: Vec::new(),
                 };
             }
             return SqlAnalysis {
@@ -112,6 +116,7 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
                 limit_injected: false,
                 warnings: vec![format!("AST parse failed: {err}")],
                 block_reason: Some(format!("Unable to verify SQL safety via AST parser: {err}")),
+                sensitive_projection_indices: Vec::new(),
             };
         }
     };
@@ -138,6 +143,7 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
                 block_reason: Some(
                     "Multi-statement SQL is blocked for read-only safety".into(),
                 ),
+                sensitive_projection_indices: Vec::new(),
             };
         }
         warnings.push(format!("Multi-statement batch ({} statements)", statements.len()));
@@ -205,6 +211,16 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
         None
     };
 
+    let sensitive_projection_indices = if statements.len() == 1 {
+        if let Statement::Query(ref q) = statements[0] {
+            detect_sensitive_projections(q)
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+
     SqlAnalysis {
         original_sql: trimmed.to_string(),
         rewritten_sql,
@@ -215,6 +231,7 @@ pub fn analyze_sql(sql: &str, engine: DbEngine, policy: &SqlGuardPolicy) -> SqlA
         limit_injected,
         warnings,
         block_reason,
+        sensitive_projection_indices,
     }
 }
 
@@ -239,6 +256,73 @@ fn blocked(sql: &str, reason: &str, kind: &str) -> SqlAnalysis {
         limit_injected: false,
         warnings: vec![reason.to_string()],
         block_reason: Some(reason.to_string()),
+        sensitive_projection_indices: Vec::new(),
+    }
+}
+
+fn detect_sensitive_projections(q: &Query) -> Vec<usize> {
+    let SetExpr::Select(ref sel) = *q.body else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (idx, item) in sel.projection.iter().enumerate() {
+        let expr = match item {
+            SelectItem::UnnamedExpr(e) => Some(e),
+            SelectItem::ExprWithAlias { expr, .. } => Some(expr),
+            _ => None,
+        };
+        if let Some(e) = expr {
+            if expr_references_sensitive_column(e) {
+                out.push(idx);
+            }
+        }
+    }
+    out
+}
+
+fn expr_references_sensitive_column(expr: &Expr) -> bool {
+    match expr {
+        Expr::Identifier(ident) => crate::masking::is_sensitive_column(&ident.value),
+        Expr::CompoundIdentifier(parts) => parts
+            .last()
+            .is_some_and(|ident| crate::masking::is_sensitive_column(&ident.value)),
+        Expr::Nested(inner)
+        | Expr::UnaryOp { expr: inner, .. }
+        | Expr::Cast { expr: inner, .. } => expr_references_sensitive_column(inner),
+        Expr::BinaryOp { left, right, .. } => {
+            expr_references_sensitive_column(left) || expr_references_sensitive_column(right)
+        }
+        Expr::Function(func) => match &func.args {
+            FunctionArguments::List(list) => list.args.iter().any(|arg| match arg {
+                FunctionArg::Unnamed(FunctionArgExpr::Expr(e))
+                | FunctionArg::Named {
+                    arg: FunctionArgExpr::Expr(e),
+                    ..
+                } => expr_references_sensitive_column(e),
+                _ => false,
+            }),
+            _ => false,
+        },
+        Expr::Case {
+            operand,
+            conditions,
+            else_result,
+            ..
+        } => {
+            operand
+                .as_deref()
+                .is_some_and(expr_references_sensitive_column)
+                || conditions.iter().any(|cw| {
+                    expr_references_sensitive_column(&cw.condition)
+                        || expr_references_sensitive_column(&cw.result)
+                })
+                || else_result
+                    .as_deref()
+                    .is_some_and(expr_references_sensitive_column)
+        }
+        Expr::Substring { expr: inner, .. } => expr_references_sensitive_column(inner),
+        Expr::Trim { expr: inner, .. } => expr_references_sensitive_column(inner),
+        _ => false,
     }
 }
 

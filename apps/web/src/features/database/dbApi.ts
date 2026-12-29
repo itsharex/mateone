@@ -188,17 +188,32 @@ export interface TableDetail {
 export interface DbAuditEntry {
   id: number;
   tsMs: number;
+  actor: string;
   connectionId: string;
   connectionName: string;
   engine: string;
+  environment: string;
   action: string;
   sqlHash: string;
   sqlPreview: string;
   classification: SqlRiskClass;
   decision: string;
   rowCount?: number;
+  maskedCount: number;
   elapsedMs: number;
   error?: string;
+  prevHash: string;
+  entryHash: string;
+}
+
+export interface AuditChainVerification {
+  valid: boolean;
+  totalEntries: number;
+  legacyEntries: number;
+  verifiedEntries: number;
+  firstBrokenId?: number;
+  reason?: string;
+  tipHash?: string;
 }
 
 export interface DbInspectionReport {
@@ -256,6 +271,7 @@ async function dbFetch<T>(
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
+        'x-mateone-actor': 'human_ui',
         ...(init?.headers ?? {}),
       },
     });
@@ -405,12 +421,45 @@ export const inspectDatabase = (id: string, signal?: AbortSignal) =>
     timeoutMs: 45_000,
   });
 
-export const listDbAudit = (connectionId?: string, limit = 100) => {
+export const listDbProposals = () => dbFetch<DbSqlProposal[]>('/v1/db/proposals');
+
+export const listDbAudit = (
+  connectionId?: string,
+  limit = 100,
+  filters?: { actor?: string; decision?: string; classification?: string },
+) => {
   const qs = new URLSearchParams();
   if (connectionId) qs.set('connectionId', connectionId);
+  if (filters?.actor && filters.actor !== 'all') qs.set('actor', filters.actor);
+  if (filters?.decision && filters.decision !== 'all') qs.set('decision', filters.decision);
+  if (filters?.classification && filters.classification !== 'all') {
+    qs.set('classification', filters.classification);
+  }
   qs.set('limit', String(limit));
   return dbFetch<DbAuditEntry[]>(`/v1/db/audit?${qs.toString()}`);
 };
+
+export const verifyDbAuditChain = () =>
+  dbFetch<AuditChainVerification>('/v1/db/audit/verify');
+
+export async function exportDbAudit(
+  format: 'csv' | 'ndjson',
+  connectionId?: string,
+  limit = 500,
+): Promise<string> {
+  const base = getConnectionConfig().localRuntimeUrl.replace(/\/+$/, '');
+  const qs = new URLSearchParams();
+  qs.set('format', format);
+  if (connectionId) qs.set('connectionId', connectionId);
+  qs.set('limit', String(limit));
+  const resp = await fetch(`${base}/v1/db/audit/export?${qs.toString()}`, {
+    headers: { 'x-mateone-actor': 'human_ui' },
+  });
+  if (!resp.ok) {
+    throw new Error(`Export failed: HTTP ${resp.status}`);
+  }
+  return resp.text();
+}
 
 export function parseDbSlashCommand(
   input: string,

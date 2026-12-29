@@ -7,8 +7,12 @@ pub mod masking;
 
 pub use approval::{DbApprovalStore, DbProposalStatus, DbSqlProposal};
 pub use ast::{analyze_sql, SqlAnalysis, SqlGuardPolicy, SqlRiskClass};
-pub use audit::{hash_sql, DbAuditEntry, DbAuditLedger};
-pub use masking::{is_sensitive_column, mask_query_result};
+pub use audit::{
+    hash_sql, redact_sql_literals, AuditChainVerification, AuditFilter, DbAuditEntry, DbAuditLedger,
+};
+pub use masking::{
+    is_sensitive_column, mask_query_result, mask_query_result_with_indices, matches_sensitive_value,
+};
 
 #[cfg(test)]
 mod tests {
