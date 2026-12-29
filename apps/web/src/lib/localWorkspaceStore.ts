@@ -326,7 +326,7 @@ async function dispatchLocalOfflineApiRequest(
           id: 'local-device',
           deviceName: 'Local Workstation',
           platform: 'desktop',
-          appVersion: '0.3.2',
+          appVersion: '0.3.3-SNAPSHOT',
           online: true,
         },
       ],
