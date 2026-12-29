@@ -629,7 +629,14 @@ function WorkspaceRoot() {
         }}
       />
     ) : section === 'inbox' ? (
-      <InboxWorkspaceView onOpenInWorkspace={(sid) => navigateSection('chat', sid)} />
+      <InboxWorkspaceView
+        onOpenInWorkspace={(sid, prefillPrompt) => {
+          if (prefillPrompt && prefillPrompt.trim()) {
+            setPrefillDraft({ text: prefillPrompt.trim(), nonce: Date.now() });
+          }
+          navigateSection('chat', sid);
+        }}
+      />
     ) : undefined;
 
   return (

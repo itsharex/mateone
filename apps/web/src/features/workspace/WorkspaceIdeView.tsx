@@ -377,8 +377,10 @@ export function WorkspaceIdeView({
     setShowCliOptions(false);
   }, [initialSessionId, resetToFreshChat]);
 
+  const lastHandledNewChatNonceRef = useRef<number>(newChatNonce);
   useEffect(() => {
-    if (newChatNonce > 0) {
+    if (newChatNonce > 0 && newChatNonce !== lastHandledNewChatNonceRef.current) {
+      lastHandledNewChatNonceRef.current = newChatNonce;
       resetToFreshChat();
     }
   }, [newChatNonce, resetToFreshChat]);

@@ -2,8 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  Check,
   CheckCheck,
   Clock,
+  Copy,
   ExternalLink,
   Inbox,
   Loader2,
@@ -18,12 +22,16 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, resolveApiUrl } from '../../lib/api';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import { probeLocalServices, type LocalCliHarnessInfo } from '../../lib/localRuntime';
 import { shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
 import { buildReadyHarnessOptions, pickDefaultReadyHarness } from '../models/cliReadiness';
 import { readLocalCliPrefs } from '../models/modelPrefs';
+import {
+  SESSION_OUTCOME_SNIPPETS_EVENT,
+  readSessionOutcomeSnippets,
+} from '../workspace/deliverableArtifacts';
 import { useI18n } from '../../i18n';
-import { RichAnswerCard } from '../../components/RichAnswerCard';
 import { SetupConciergeCard } from '../../components/SetupConciergeCard';
 import { SidebarUnreadTag } from '../../components/SidebarUnreadBadge';
 import {
@@ -51,6 +59,7 @@ import {
   pickNextSessionId,
   type SnoozePresetId,
 } from './inboxHelpers';
+import { InboxMessageBubble } from './InboxMessageBubble';
 
 interface AgentSession {
   id: string;
@@ -110,7 +119,7 @@ interface SessionShare {
 export function InboxWorkspaceView({
   onOpenInWorkspace,
 }: {
-  onOpenInWorkspace?: (sessionId: string) => void;
+  onOpenInWorkspace?: (sessionId: string, prefillPrompt?: string) => void;
 }) {
   const { t, locale } = useI18n();
 
@@ -161,11 +170,52 @@ export function InboxWorkspaceView({
   const [unreadMap, setUnreadMap] = useState<Record<string, SessionUnreadMeta>>(() =>
     readUnreadSessionMap(),
   );
+  const [outcomeSnippets, setOutcomeSnippets] = useState<Record<string, string>>(() =>
+    readSessionOutcomeSnippets(),
+  );
+  const [copiedId, setCopiedId] = useState(false);
+
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const sync = () => setUnreadMap(readUnreadSessionMap());
     return subscribeUnreadChanges(sync);
   }, []);
+
+  useEffect(() => {
+    const syncSnippets = () => setOutcomeSnippets(readSessionOutcomeSnippets());
+    window.addEventListener(SESSION_OUTCOME_SNIPPETS_EVENT, syncSnippets);
+    window.addEventListener('storage', syncSnippets);
+    return () => {
+      window.removeEventListener(SESSION_OUTCOME_SNIPPETS_EVENT, syncSnippets);
+      window.removeEventListener('storage', syncSnippets);
+    };
+  }, []);
+
+  const notifySidebarSessionsUpdated = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('mateone:sessions-updated'));
+  }, []);
+
+  const scrollToLatestMessage = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    if (behavior === 'smooth' && typeof messagesEndRef.current?.scrollIntoView === 'function') {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+
+  const scrollToTopMessage = useCallback(() => {
+    messagesContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    if (!detail?.session.session.id || detail.messages.length === 0) return;
+    const raf = window.requestAnimationFrame(() => scrollToLatestMessage('auto'));
+    return () => window.cancelAnimationFrame(raf);
+  }, [detail?.session.session.id, detail?.messages.length, scrollToLatestMessage]);
 
   const selectInboxSession = (id: string) => {
     setSelectedId(id);
@@ -265,6 +315,7 @@ export function InboxWorkspaceView({
       setCreateOpen(false);
       setActiveTab('inbox');
       setSelectedId(created.session.id);
+      notifySidebarSessionsUpdated();
       await loadInbox('inbox');
       await loadDetail(created.session.id);
     } catch (err) {
@@ -276,9 +327,14 @@ export function InboxWorkspaceView({
 
   const handleSendMessage = async () => {
     if (!selectedId || !draft.trim()) return;
+    const content = draft.trim();
+    if (shouldUseLocalWorkspaceStore() && onOpenInWorkspace) {
+      setDraft('');
+      onOpenInWorkspace(selectedId, content);
+      return;
+    }
     setBusy(true);
     setActionError(null);
-    const content = draft.trim();
     try {
       if (shouldUseLocalWorkspaceStore()) {
         await apiRequest(`/api/v1/sessions/${encodeURIComponent(selectedId)}/messages`, {
@@ -348,6 +404,7 @@ export function InboxWorkspaceView({
         }),
       });
       advanceSelectionAfterMove(sid);
+      notifySidebarSessionsUpdated();
       await loadInbox();
       setNotice(t('inbox.noticeTaskDone'));
     } catch (err) {
@@ -370,6 +427,7 @@ export function InboxWorkspaceView({
         body: JSON.stringify(payload),
       });
       advanceSelectionAfterMove(sid);
+      notifySidebarSessionsUpdated();
       await loadInbox();
       const preset = SNOOZE_PRESETS.find((p) => p.id === presetId);
       setNotice(
@@ -400,6 +458,7 @@ export function InboxWorkspaceView({
         body: JSON.stringify({ archived: !isArchived }),
       });
       advanceSelectionAfterMove(sid);
+      notifySidebarSessionsUpdated();
       await loadInbox();
       setNotice(!isArchived ? t('inbox.noticeArchived') : t('inbox.noticeRestored'));
     } catch (err) {
@@ -423,6 +482,7 @@ export function InboxWorkspaceView({
         ),
       );
       setSelectedId(null);
+      notifySidebarSessionsUpdated();
       await loadInbox();
       setNotice(t('inbox.noticeClearedAll'));
     } catch (err) {
@@ -468,6 +528,62 @@ export function InboxWorkspaceView({
 
   const detailSession = detail?.session.session;
   const isDetailArchived = detailSession?.status === 'archived';
+  const latestAssistantSummary = useMemo(() => {
+    const msgs = detail?.messages ?? [];
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (msgs[i].role === 'assistant' && msgs[i].contentText?.trim()) {
+        const clean = msgs[i].contentText!
+          .replace(/[#>*_`[\]()]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return clean.length > 92 ? `${clean.slice(0, 92)}…` : clean;
+      }
+    }
+    return null;
+  }, [detail?.messages]);
+
+  // Keyboard triage shortcuts (J/K switch, E done, H snooze 2h, O open in workspace)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target?.isContentEditable ||
+        document.querySelector('[role="dialog"]')
+      ) {
+        return;
+      }
+      if (currentList.length === 0) return;
+      const key = e.key.toLowerCase();
+      if (key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const idx = currentList.findIndex((it) => it.session.id === selectedId);
+        const nextIdx = idx < 0 ? 0 : Math.min(currentList.length - 1, idx + 1);
+        selectInboxSession(currentList[nextIdx].session.id);
+      } else if (key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const idx = currentList.findIndex((it) => it.session.id === selectedId);
+        const prevIdx = idx < 0 ? 0 : Math.max(0, idx - 1);
+        selectInboxSession(currentList[prevIdx].session.id);
+      } else if (key === 'e' && selectedId && activeTab !== 'archived' && !busy) {
+        e.preventDefault();
+        void handleMarkHandled(selectedId);
+      } else if (key === 'h' && selectedId && activeTab !== 'archived' && !busy) {
+        e.preventDefault();
+        void handleSnooze('2h', selectedId);
+      } else if (key === 'o' && selectedId && onOpenInWorkspace) {
+        e.preventDefault();
+        onOpenInWorkspace(selectedId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentList, selectedId, activeTab, busy, onOpenInWorkspace]);
 
   return (
     <div className="mx-auto flex h-full max-w-6xl flex-col gap-3.5">
@@ -667,6 +783,7 @@ export function InboxWorkspaceView({
                 const s = item.session;
                 const active = s.id === selectedId;
                 const unreadMeta = unreadMap[s.id];
+                const outcomeSnippet = outcomeSnippets[s.id];
                 const snoozeHint =
                   item.inboxSection === 'snoozed' ? formatSnoozeLabel(s.snoozedUntil, t, locale) : null;
 
@@ -724,10 +841,19 @@ export function InboxWorkspaceView({
                       </div>
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                    {outcomeSnippet && (
+                      <div
+                        className="mt-1 truncate text-[11px] leading-snug"
+                        style={{ color: 'var(--mo-fg-secondary)' }}
+                      >
+                        {outcomeSnippet}
+                      </div>
+                    )}
+
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
                       <span className="truncate">
                         {snoozeHint ??
-                          `${s.waitingForInput ? t('inbox.statusNeedsInput') : s.running ? t('inbox.statusRunning') : t(`inbox.tab.${activeTab}`)} · ${formatRelativeTime(s.updatedAt || s.lastActivityAt, t, locale)}`}
+                          `${s.waitingForInput ? t('inbox.statusNeedsInput') : s.running ? t('inbox.statusRunning') : formatRelativeTime(s.updatedAt || s.lastActivityAt, t, locale)}${item.messageCount ? ` · ${item.messageCount} 条` : ''}`}
                       </span>
 
                       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -866,13 +992,28 @@ export function InboxWorkspaceView({
                     </div>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                    <span className="truncate font-mono">{detailSession.id}</span>
-                    <span>·</span>
                     <span className="whitespace-nowrap">
                       {t('inbox.updatedAt', {
                         time: formatRelativeTime(detailSession.updatedAt || detailSession.lastActivityAt, t, locale),
                       })}
                     </span>
+                    <span>·</span>
+                    <span className="whitespace-nowrap">{detail.messages.length} 条消息</span>
+                    <span>·</span>
+                    <span className="font-mono text-[10.5px]">{detailSession.harnessKind}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void copyTextToClipboard(detailSession.id);
+                        setCopiedId(true);
+                        window.setTimeout(() => setCopiedId(false), 1200);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] opacity-70 hover:bg-[var(--mo-bg-hover)] hover:opacity-100"
+                      title={`复制任务 ID：${detailSession.id}`}
+                    >
+                      {copiedId ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
+                      <span>{copiedId ? '已复制' : 'ID'}</span>
+                    </button>
                     {tags.map((tg) => (
                       <span
                         key={tg.id}
@@ -999,54 +1140,89 @@ export function InboxWorkspaceView({
                 </div>
               )}
 
-              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto py-1.5 pr-0.5">
+              {latestAssistantSummary && detail.messages.length >= 2 && (
+                <div
+                  className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px]"
+                  style={{
+                    borderColor: 'var(--mo-border-default)',
+                    backgroundColor: 'var(--mo-bg-surface)',
+                    color: 'var(--mo-fg-secondary)',
+                  }}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+                    <span className="shrink-0 font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
+                      最新结论：
+                    </span>
+                    <span className="truncate">{latestAssistantSummary}</span>
+                  </div>
+                  {detail.messages.length > 3 && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={scrollToTopMessage}
+                        className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] hover:bg-[var(--mo-bg-hover)]"
+                        style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-muted)' }}
+                        title="跳到开头"
+                      >
+                        <ArrowUp className="h-2.5 w-2.5" /> 顶部
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollToLatestMessage('smooth')}
+                        className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] hover:bg-[var(--mo-bg-hover)]"
+                        style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-primary)' }}
+                        title="跳到最新回复"
+                      >
+                        <ArrowDown className="h-2.5 w-2.5" /> 最新
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div
+                ref={messagesContainerRef}
+                className="min-h-0 flex-1 space-y-2.5 overflow-y-auto py-1.5 pr-0.5"
+              >
                 {detail.messages.length === 0 ? (
                   <div className="py-12 text-center text-xs" style={{ color: 'var(--mo-fg-muted)' }}>
                     {t('inbox.emptyMessages')}
                   </div>
                 ) : (
                   detail.messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border p-3 text-xs"
-                      style={{
-                        backgroundColor: m.role === 'user' ? 'var(--mo-bg-elevated)' : 'var(--mo-bg-surface)',
-                        borderColor: 'var(--mo-border-default)',
-                      }}
-                    >
-                      <div className="mb-1 flex items-center justify-between text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
-                        <span className="font-semibold uppercase">{m.role}</span>
-                        <span>
-                          {m.harnessKind ?? 'default'} · #{m.seq} · {formatRelativeTime(m.createdAt, t, locale)}
-                        </span>
-                      </div>
-                      {m.role === 'assistant' ? (
-                        <RichAnswerCard content={m.contentText ?? ''} />
-                      ) : (
-                        <div className="whitespace-pre-wrap">{m.contentText}</div>
-                      )}
-                    </div>
+                    <InboxMessageBubble key={m.id} message={m} t={t} locale={locale} />
                   ))
                 )}
+                <div ref={messagesEndRef} />
               </div>
 
-              <div className="mt-3 flex gap-2 border-t pt-3" style={{ borderColor: 'var(--mo-border-default)' }}>
-                <UiInput
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void handleSendMessage()}
-                  placeholder={t('inbox.replyPlaceholder', { harness: detailSession.harnessKind })}
-                  className="flex-1"
-                />
-                <UiButton
-                  variant="primary"
-                  size="md"
-                  disabled={busy || !draft.trim()}
-                  onClick={() => void handleSendMessage()}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>{t('common.send')}</span>
-                </UiButton>
+              <div className="mt-3 space-y-1.5 border-t pt-3" style={{ borderColor: 'var(--mo-border-default)' }}>
+                <div className="flex gap-2">
+                  <UiInput
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void handleSendMessage()}
+                    placeholder={
+                      shouldUseLocalWorkspaceStore()
+                        ? `输入追问并自动在工作区用 ${detailSession.harnessKind} 继续...`
+                        : t('inbox.replyPlaceholder', { harness: detailSession.harnessKind })
+                    }
+                    className="flex-1"
+                  />
+                  <UiButton
+                    variant="primary"
+                    size="md"
+                    disabled={busy || !draft.trim()}
+                    onClick={() => void handleSendMessage()}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{shouldUseLocalWorkspaceStore() ? '续聊' : t('common.send')}</span>
+                  </UiButton>
+                </div>
+                <div className="flex items-center justify-end gap-2 text-[10px]" style={{ color: 'var(--mo-fg-muted)' }}>
+                  <span>快捷键：J/K 切换 · E 完成 · H 延后 · O 工作区打开</span>
+                </div>
               </div>
             </>
           )}
