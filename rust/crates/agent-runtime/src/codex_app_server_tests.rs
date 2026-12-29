@@ -138,3 +138,67 @@
         assert_eq!(decline["result"]["action"], "decline");
         assert!(decline["result"]["content"].is_null());
     }
+
+    #[test]
+    fn ignores_null_aggregated_output_on_completed_command() {
+        let mut st = CodexTurnTrackState::default();
+        let ok_evs = translate_codex_app_server_notification(
+            "item/completed",
+            &json!({
+                "item": {
+                    "id": "cmd_null_ok",
+                    "type": "commandExecution",
+                    "command": "cat > /tmp/build.mjs",
+                    "status": "completed",
+                    "exitCode": 0,
+                    "aggregatedOutput": null
+                }
+            }),
+            &mut st,
+        );
+        assert!(matches!(
+            ok_evs.first(),
+            Some(CliStreamEvent::ToolResult { is_error: false, output_preview, .. })
+            if output_preview.is_empty()
+        ));
+
+        let err_evs = translate_codex_app_server_notification(
+            "item/completed",
+            &json!({
+                "item": {
+                    "id": "cmd_null_err",
+                    "type": "commandExecution",
+                    "command": "sed -i '' foo",
+                    "status": "failed",
+                    "exitCode": 1,
+                    "aggregatedOutput": null
+                }
+            }),
+            &mut st,
+        );
+        assert!(matches!(
+            err_evs.first(),
+            Some(CliStreamEvent::ToolResult { is_error: true, output_preview, .. })
+            if output_preview == "exit code 1"
+        ));
+    }
+
+    #[test]
+    fn builds_sandbox_policy_for_permission_modes() {
+        assert_eq!(
+            sandbox_policy_for_permission("bypassPermissions", "/tmp/work"),
+            json!({ "type": "dangerFullAccess" })
+        );
+        assert_eq!(
+            sandbox_policy_for_permission("plan", "/tmp/work"),
+            json!({ "type": "readOnly" })
+        );
+        assert_eq!(
+            sandbox_policy_for_permission("default", "/tmp/work"),
+            json!({
+                "type": "workspaceWrite",
+                "writableRoots": ["/tmp/work"],
+                "networkAccess": true
+            })
+        );
+    }

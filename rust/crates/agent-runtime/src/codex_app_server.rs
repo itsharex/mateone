@@ -561,6 +561,34 @@ fn map_tool_item_name(item: &Value, item_type: &str) -> String {
         .to_string()
 }
 
+fn extract_non_empty_tool_output(item: &Value) -> String {
+    for key in ["aggregatedOutput", "aggregated_output", "result", "error"] {
+        if let Some(val) = item.get(key) {
+            if val.is_null() {
+                continue;
+            }
+            let rendered = preview_json(val, TOOL_OUTPUT_PREVIEW_MAX_CHARS);
+            let trimmed = rendered.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("null") {
+                return rendered;
+            }
+        }
+    }
+    String::new()
+}
+
+pub fn sandbox_policy_for_permission(perm: &str, cwd: &str) -> Value {
+    match perm {
+        "bypassPermissions" => json!({ "type": "dangerFullAccess" }),
+        "plan" => json!({ "type": "readOnly" }),
+        _ => json!({
+            "type": "workspaceWrite",
+            "writableRoots": [cwd],
+            "networkAccess": true
+        }),
+    }
+}
+
 fn is_tool_item_type(item_type: &str) -> bool {
     matches!(
         item_type,
@@ -677,15 +705,17 @@ pub fn translate_codex_app_server_notification(
                     }
                 } else if is_tool_item_type(itype) {
                     let status = item.get("status").and_then(Value::as_str).unwrap_or("");
-                    let exit_code = item.get("exitCode").or_else(|| item.get("exit_code")).and_then(Value::as_i64);
+                    let exit_code = item
+                        .get("exitCode")
+                        .or_else(|| item.get("exit_code"))
+                        .and_then(Value::as_i64);
                     let is_error = status == "failed" || exit_code.is_some_and(|c| c != 0);
-                    let output_preview = item
-                        .get("aggregatedOutput")
-                        .or_else(|| item.get("aggregated_output"))
-                        .or_else(|| item.get("result"))
-                        .or_else(|| item.get("error"))
-                        .map(|v| preview_json(v, TOOL_OUTPUT_PREVIEW_MAX_CHARS))
-                        .unwrap_or_else(|| status.to_string());
+                    let mut output_preview = extract_non_empty_tool_output(item);
+                    if is_error && output_preview.is_empty() {
+                        if let Some(code) = exit_code.filter(|&c| c != 0) {
+                            output_preview = format!("exit code {code}");
+                        }
+                    }
                     out.push(CliStreamEvent::ToolResult {
                         tool_call_id: iid,
                         tool_name: map_tool_item_name(item, itype),
@@ -979,6 +1009,7 @@ pub async fn run_codex_app_server_turn(
         "input": turn_inputs,
         "cwd": cwd_str,
         "approvalPolicy": approval_policy,
+        "sandboxPolicy": sandbox_policy_for_permission(perm, &cwd_str),
         "summary": "auto"
     });
     if let Some(m) = model {

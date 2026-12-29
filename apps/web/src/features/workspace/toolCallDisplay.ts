@@ -192,6 +192,15 @@ export interface FormattedToolCallDisplay {
   errorDetail: string;
 }
 
+const EMPTY_PLACEHOLDER_OUTPUTS = new Set(['null', 'undefined', 'completed', 'ok']);
+
+function cleanRawToolOutput(raw?: string | null): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (EMPTY_PLACEHOLDER_OUTPUTS.has(trimmed.toLowerCase())) return '';
+  return trimmed;
+}
+
 export function formatToolCallDisplay(params: {
   name: string;
   input?: string | null;
@@ -199,7 +208,7 @@ export function formatToolCallDisplay(params: {
 }): FormattedToolCallDisplay {
   const rawName = (params.name ?? '').trim() || 'tool';
   const rawInput = (params.input ?? '').trim();
-  const rawOutput = (params.output ?? '').trim();
+  const rawOutput = cleanRawToolOutput(params.output);
   const target = extractCleanToolTarget(rawInput);
   const nameIsShell = isShellWrapperText(rawName);
   const category = nameIsShell ? 'command' : classifyToolCategory(rawName);

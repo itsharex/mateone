@@ -530,6 +530,41 @@ function shouldPreferLocal(): boolean {
   return getConnectionConfig().mode !== 'backend';
 }
 
+export function shouldAllowBackendWorkspaceFallback(
+  cfg: { mode: string },
+  desktop: boolean = isTauriDesktop(),
+): boolean {
+  if (cfg.mode === 'local') return false;
+  if (cfg.mode === 'backend') return true;
+  // In Desktop hybrid mode, local filesystem paths must NEVER fall back to the
+  // cloud backend (which rejects local workspace access with a scary red banner).
+  return !desktop;
+}
+
+function isTransientLocalError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('econnrefused') ||
+    msg.includes('abort')
+  );
+}
+
+async function retryLocalOnce<T>(fn: () => Promise<T>, delayMs = 450): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isTransientLocalError(err)) throw err;
+    await new Promise<void>((resolve) => {
+      globalThis.setTimeout(resolve, delayMs);
+    });
+    return fn();
+  }
+}
+
 export interface WorkspaceFuzzyMatch {
   relativePath: string;
   score: number;
@@ -563,15 +598,17 @@ export async function fetchWorkspaceTree(
   const cfg = getConnectionConfig();
   if (shouldPreferLocal()) {
     try {
-      const raw = await fetchJsonWithTimeout<
-        Array<{ relative_path: string; name: string; is_dir: boolean; size_bytes: number }>
-      >(
-        `${cfg.localRuntimeUrl}/v1/files/tree`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ root, max_depth: maxDepth, max_entries: maxEntries }),
-        },
-        6000,
+      const raw = await retryLocalOnce(() =>
+        fetchJsonWithTimeout<
+          Array<{ relative_path: string; name: string; is_dir: boolean; size_bytes: number }>
+        >(
+          `${cfg.localRuntimeUrl}/v1/files/tree`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ root, max_depth: maxDepth, max_entries: maxEntries }),
+          },
+          6000,
+        ),
       );
       return {
         plane: 'local',
@@ -583,7 +620,7 @@ export async function fetchWorkspaceTree(
         })),
       };
     } catch (err) {
-      if (cfg.mode === 'local') throw err;
+      if (!shouldAllowBackendWorkspaceFallback(cfg)) throw err;
     }
   }
 
@@ -602,18 +639,20 @@ export async function readWorkspaceFile(
   const cfg = getConnectionConfig();
   if (shouldPreferLocal()) {
     try {
-      const raw = await fetchJsonWithTimeout<{
-        relative_path: string;
-        content: string;
-        size_bytes: number;
-        truncated: boolean;
-      }>(
-        `${cfg.localRuntimeUrl}/v1/files/read`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ root, path, max_bytes: maxBytes }),
-        },
-        6000,
+      const raw = await retryLocalOnce(() =>
+        fetchJsonWithTimeout<{
+          relative_path: string;
+          content: string;
+          size_bytes: number;
+          truncated: boolean;
+        }>(
+          `${cfg.localRuntimeUrl}/v1/files/read`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ root, path, max_bytes: maxBytes }),
+          },
+          6000,
+        ),
       );
       return {
         plane: 'local',
@@ -625,7 +664,7 @@ export async function readWorkspaceFile(
         },
       };
     } catch (err) {
-      if (cfg.mode === 'local') throw err;
+      if (!shouldAllowBackendWorkspaceFallback(cfg)) throw err;
     }
   }
 
@@ -672,19 +711,21 @@ export async function fetchGitContext(
   const cfg = getConnectionConfig();
   if (shouldPreferLocal()) {
     try {
-      const raw = await fetchJsonWithTimeout<{
-        repo_root: string;
-        branch: string;
-        head_commit: string;
-        dirty: boolean;
-        changed_files: string[];
-      }>(
-        `${cfg.localRuntimeUrl}/v1/git/context`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ repo_dir: repoDir }),
-        },
-        3000,
+      const raw = await retryLocalOnce(() =>
+        fetchJsonWithTimeout<{
+          repo_root: string;
+          branch: string;
+          head_commit: string;
+          dirty: boolean;
+          changed_files: string[];
+        }>(
+          `${cfg.localRuntimeUrl}/v1/git/context`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ repo_dir: repoDir }),
+          },
+          3000,
+        ),
       );
       return {
         plane: 'local',
@@ -697,7 +738,7 @@ export async function fetchGitContext(
         },
       };
     } catch (err) {
-      if (cfg.mode === 'local') throw err;
+      if (!shouldAllowBackendWorkspaceFallback(cfg)) throw err;
     }
   }
 
@@ -715,13 +756,15 @@ export async function fetchGitDiff(
   const cfg = getConnectionConfig();
   if (shouldPreferLocal()) {
     try {
-      const raw = await fetchJsonWithTimeout<{ diff: string }>(
-        `${cfg.localRuntimeUrl}/v1/git/diff`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ repo_dir: repoDir, staged }),
-        },
-        6000,
+      const raw = await retryLocalOnce(() =>
+        fetchJsonWithTimeout<{ diff: string }>(
+          `${cfg.localRuntimeUrl}/v1/git/diff`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ repo_dir: repoDir, staged }),
+          },
+          6000,
+        ),
       );
       return {
         plane: 'local',
@@ -732,7 +775,7 @@ export async function fetchGitDiff(
         },
       };
     } catch (err) {
-      if (cfg.mode === 'local') throw err;
+      if (!shouldAllowBackendWorkspaceFallback(cfg)) throw err;
     }
   }
 
@@ -751,13 +794,15 @@ export async function execWorkspaceCommand(
   const cfg = getConnectionConfig();
   if (shouldPreferLocal()) {
     try {
-      const raw = await fetchJsonWithTimeout<WorkspaceShellExecResult>(
-        `${cfg.localRuntimeUrl}/v1/workspace/exec`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ root, command, timeoutSecs }),
-        },
-        (timeoutSecs + 2) * 1000,
+      const raw = await retryLocalOnce(() =>
+        fetchJsonWithTimeout<WorkspaceShellExecResult>(
+          `${cfg.localRuntimeUrl}/v1/workspace/exec`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ root, command, timeoutSecs }),
+          },
+          (timeoutSecs + 2) * 1000,
+        ),
       );
       return {
         plane: 'local',
@@ -767,7 +812,7 @@ export async function execWorkspaceCommand(
         },
       };
     } catch (err) {
-      if (cfg.mode === 'local') throw err;
+      if (!shouldAllowBackendWorkspaceFallback(cfg)) throw err;
     }
   }
 

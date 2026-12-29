@@ -48,6 +48,9 @@ pub(crate) const TOOL_INPUT_PREVIEW_MAX_CHARS: usize = 2048;
 pub(crate) const TOOL_OUTPUT_PREVIEW_MAX_CHARS: usize = 8192;
 
 pub(crate) fn preview_json(val: &Value, max_len: usize) -> String {
+    if val.is_null() {
+        return String::new();
+    }
     let raw = match val {
         Value::String(s) => s.clone(),
         other => other.to_string(),
@@ -354,6 +357,7 @@ pub fn parse_cli_output_line(
                                 .is_some_and(|c| c != 0);
                             let out = item
                                 .get("aggregated_output")
+                                .filter(|v| !v.is_null())
                                 .map(|v| preview_json(v, TOOL_OUTPUT_PREVIEW_MAX_CHARS))
                                 .unwrap_or_default();
                             events.push(CliStreamEvent::ToolResult {

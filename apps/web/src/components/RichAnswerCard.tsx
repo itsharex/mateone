@@ -29,6 +29,7 @@ import {
 import { splitThinkingSegments } from '../features/workspace/workspaceTypes';
 import {
   normalizeBareLatexMath,
+  normalizeCodexFileCitations,
   normalizeInlineMarkdownHeadings,
   protectCurrencyAndShellDollars,
   repairStreamingMarkdown,
@@ -562,7 +563,9 @@ const MarkdownChunkView = memo(function MarkdownChunkView({
   const effective = useMemo(() => {
     const base = isTailStreaming ? repairStreamingMarkdown(chunk) : chunk;
     return normalizeBareLatexMath(
-      protectCurrencyAndShellDollars(normalizeInlineMarkdownHeadings(base)),
+      protectCurrencyAndShellDollars(
+        normalizeInlineMarkdownHeadings(normalizeCodexFileCitations(base)),
+      ),
     );
   }, [chunk, isTailStreaming]);
   const hasMath = useMemo(() => /\$|\\\(|\\\[/.test(effective), [effective]);

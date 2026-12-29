@@ -658,3 +658,75 @@ export function normalizeBareLatexMath(markdown: string): string {
 
   return outLines.join('\n');
 }
+
+function encodeFilePathToUrl(absPath: string, line?: string): string {
+  const normalized = absPath.replace(/\\/g, '/');
+  const hasLeadingSlash = normalized.startsWith('/');
+  const encodedPath = normalized
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29');
+  const base = hasLeadingSlash ? `file://${encodedPath}` : `file:///${encodedPath}`;
+  return line ? `${base}#L${line}` : base;
+}
+
+function parseDirectiveAttrs(rawAttrs: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRe = /([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s}]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRe.exec(rawAttrs)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[key] = val;
+  }
+  return attrs;
+}
+
+/**
+ * Converts `:codex-file-citation{path="..." purpose="output"}` directives
+ * emitted by Codex into standard Markdown links (`[basename](file:///...)`)
+ * so RichAnswerCard renders them as clickable file chips outside code spans.
+ */
+export function normalizeCodexFileCitations(raw: string): string {
+  if (!raw || !raw.includes(':codex-file-citation{')) return raw;
+
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let fence: FenceState | null = null;
+  const outLines: string[] = [];
+
+  for (const line of lines) {
+    const nextFence = updateFenceState(line, fence);
+    if (fence || nextFence) {
+      fence = nextFence;
+      outLines.push(line);
+      continue;
+    }
+
+    // Split line by inline backtick spans so code examples stay untouched.
+    const parts = line.split(/(`+[^`]*`+)/g);
+    const rewritten = parts
+      .map((part, idx) => {
+        if (idx % 2 === 1) return part;
+        return part.replace(/:codex-file-citation\{([^}\n]+)\}/g, (full, rawAttrs: string) => {
+          const attrs = parseDirectiveAttrs(rawAttrs);
+          const filePath = (attrs.path ?? '').trim();
+          if (!filePath) return full;
+          const lineNum = attrs.line ?? attrs.startline;
+          const validLine = lineNum && /^\d+$/.test(lineNum) ? lineNum : undefined;
+          const baseName = filePath.replace(/\\/g, '/').split('/').pop() || filePath;
+          const rawLabel = (attrs.label ?? '').trim() || baseName;
+          const displayLabel = validLine && !rawLabel.endsWith(`:${validLine}`)
+            ? `${rawLabel}:L${validLine}`
+            : rawLabel;
+          const safeLabel = displayLabel.replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+          return `[${safeLabel}](${encodeFilePathToUrl(filePath, validLine)})`;
+        });
+      })
+      .join('');
+    outLines.push(rewritten);
+  }
+
+  return outLines.join('\n');
+}

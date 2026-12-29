@@ -177,9 +177,15 @@ export function LiveToolTimeline({
             : t('tools.stepsSummary', { done: doneCount, total: tools.length })}
         </span>
         {errorCount > 0 && (
-          <span className="shrink-0 text-[11px] font-medium" style={{ color: 'var(--mo-status-error)' }}>
-            · {t('tools.failedCount', { count: errorCount })}
-          </span>
+          runningCount > 0 ? (
+            <span className="shrink-0 text-[11px] font-medium text-amber-600/85 dark:text-amber-400/85">
+              · {t('tools.retriesCount', { count: errorCount })}
+            </span>
+          ) : (
+            <span className="shrink-0 text-[11px] font-medium" style={{ color: 'var(--mo-status-error)' }}>
+              · {t('tools.failedCount', { count: errorCount })}
+            </span>
+          )
         )}
         {!compact && tools.length >= 2 && workSummary.breakdown.length > 1 && (
           <span className="hidden items-center gap-1 text-[11px] opacity-75 sm:inline-flex">
@@ -251,7 +257,11 @@ export function LiveToolTimeline({
                 {isRunning ? (
                   <Loader2 className="h-3 w-3 shrink-0 animate-spin" style={{ color: 'var(--mo-fg-primary)' }} />
                 ) : isError ? (
-                  <AlertCircle className="h-3 w-3 shrink-0" style={{ color: 'var(--mo-status-error)' }} />
+                  runningCount > 0 ? (
+                    <AlertCircle className="h-3 w-3 shrink-0 text-amber-500/80" />
+                  ) : (
+                    <AlertCircle className="h-3 w-3 shrink-0" style={{ color: 'var(--mo-status-error)' }} />
+                  )
                 ) : (
                   <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500/85" />
                 )}
@@ -261,11 +271,12 @@ export function LiveToolTimeline({
                 <span
                   className="min-w-0 flex-1 truncate font-mono text-[11.5px]"
                   style={{
-                    color: isError
-                      ? 'var(--mo-status-error)'
-                      : isRunning
-                        ? 'var(--mo-fg-primary)'
-                        : 'var(--mo-fg-secondary)',
+                    color:
+                      isError && runningCount === 0
+                        ? 'var(--mo-status-error)'
+                        : isRunning
+                          ? 'var(--mo-fg-primary)'
+                          : 'var(--mo-fg-secondary)',
                   }}
                 >
                   {display.primary}

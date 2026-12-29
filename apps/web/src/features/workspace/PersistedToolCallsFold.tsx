@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -33,7 +34,11 @@ export function PersistedToolCallsFold({
   const safeNotes = processNotes ?? [];
   const failedCount = tools.filter((item) => item.status === 'error').length;
   const hasErrors = failedCount > 0;
-  const [expanded, setExpanded] = useState(hasErrors);
+  // When the agent delivered a reply (!quietTurn), intermediate non-zero exits are
+  // recovered retries — keep them collapsed and visually calm instead of a wall of red.
+  const hasUnresolvedErrors = hasErrors && quietTurn;
+  const hasRecoveredRetries = hasErrors && !quietTurn;
+  const [expanded, setExpanded] = useState(hasUnresolvedErrors);
   const [inspecting, setInspecting] = useState<ToolPayloadPreview | null>(null);
 
   const formattedTools = useMemo(
@@ -64,7 +69,7 @@ export function PersistedToolCallsFold({
 
   if (tools.length === 0 && safeNotes.length === 0) return null;
 
-  const summaryLabel = hasErrors
+  const summaryLabel = hasUnresolvedErrors
     ? t('stream.toolsFoldFailedSummary', { count: tools.length, failed: failedCount })
     : quietTurn
       ? t('stream.quietToolTurnSummary', { count: tools.length })
@@ -81,9 +86,9 @@ export function PersistedToolCallsFold({
         className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-2 text-left transition-colors hover:opacity-100"
         aria-expanded={expanded}
         title={expanded ? t('stream.toolsFoldCollapse') : t('stream.toolsFoldExpand')}
-        style={{ color: hasErrors ? 'var(--mo-status-error)' : 'var(--mo-fg-muted)' }}
+        style={{ color: hasUnresolvedErrors ? 'var(--mo-status-error)' : 'var(--mo-fg-muted)' }}
       >
-        {hasErrors ? (
+        {hasUnresolvedErrors ? (
           <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
         ) : hasAllCommands ? (
           <Terminal className="h-3.5 w-3.5 shrink-0 opacity-70" />
@@ -93,6 +98,14 @@ export function PersistedToolCallsFold({
         <span className="truncate font-medium group-hover:text-[var(--mo-fg-secondary)]">
           {summaryLabel}
         </span>
+        {hasRecoveredRetries && (
+          <span
+            data-testid="persisted-tools-retries-badge"
+            className="hidden shrink-0 items-center gap-1 text-[11px] text-amber-600/85 dark:text-amber-400/85 sm:inline-flex"
+          >
+            · {t('stream.toolsFoldRetriesBadge', { failed: failedCount })}
+          </span>
+        )}
         {summary.breakdown.length > 0 && !hasAllCommands && (
           <span className="hidden items-center gap-1 text-[11px] opacity-75 sm:inline-flex">
             {summary.breakdown.map((b) => (
@@ -136,6 +149,7 @@ export function PersistedToolCallsFold({
 
           {formattedTools.map(({ item, display }) => {
             const isError = item.status === 'error';
+            const isRecoveredRetry = isError && !hasUnresolvedErrors;
             return (
               <button
                 key={item.toolCallId}
@@ -153,7 +167,9 @@ export function PersistedToolCallsFold({
                 className="mo-hover group block w-full cursor-pointer rounded-md px-1.5 py-1 text-left transition-colors"
               >
                 <div className="flex min-w-0 items-center gap-1.5">
-                  {isError ? (
+                  {isRecoveredRetry ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500/80" />
+                  ) : isError ? (
                     <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
                   ) : (
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500/85" />
@@ -164,7 +180,10 @@ export function PersistedToolCallsFold({
                   <span
                     className="min-w-0 flex-1 truncate font-mono text-[11.5px]"
                     style={{
-                      color: isError ? 'var(--mo-status-error)' : 'var(--mo-fg-secondary)',
+                      color:
+                        isError && !isRecoveredRetry
+                          ? 'var(--mo-status-error)'
+                          : 'var(--mo-fg-secondary)',
                     }}
                   >
                     {display.primary}
@@ -172,7 +191,12 @@ export function PersistedToolCallsFold({
                   <Maximize2 className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
                 </div>
                 {isError && display.errorDetail ? (
-                  <div className="mt-1 line-clamp-4 pl-5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-rose-500/90">
+                  <div
+                    className={`mt-1 pl-5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words ${
+                      isRecoveredRetry ? 'line-clamp-2 opacity-70' : 'line-clamp-4 text-rose-500/90'
+                    }`}
+                    style={isRecoveredRetry ? { color: 'var(--mo-fg-muted)' } : undefined}
+                  >
                     {display.errorDetail}
                   </div>
                 ) : display.outputSummary ? (
