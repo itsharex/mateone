@@ -2,6 +2,17 @@
 
 Track formal MateOne releases, highlights, and upgrade notes. For complete commit-level history and downloadable installers, visit [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases), or the repository [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md).
 
+## v0.3.2 — 2026-12-29
+
+Full notes: [docs/releases/en/0.3.2.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.2.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.2.md)
+
+- **Pure-Rust Code & Git Studio**: Virtualized Commit & Split/Unified Diff (right-click delete/`.gitignore`), SVG Git Log, multi-tab Code Reader (on-demand Blame, 8-tab LRU cap, right-click batch close), unified PR workbench, automatic refresh, and 14 OS right-click **Open With** file associations.
+- **Pure-Rust Multi-Database & 3-Layer Security Audit**: Zero-OpenSSL PostgreSQL, MySQL, SQLite, ClickHouse, Redis, MSSQL, and MongoDB with auto-discovery, multi-tab SQL, virtualized grid, SVG ER diagram, health inspection, AST SQL guard, masking, TOCTOU approval tokens, SHA-256 hash-chained audit ledger, and 7 `db_*` MCP tools.
+- **API & QA Studio, Containers/K8s & Unified Logs**: HTTP runner (`{{var}}`, assertions, cURL/OpenAPI import), HAR diff, PRD acceptance checklist, Docker/K8s overview, and unified logs center with TraceID search and AI attribution.
+- **⌘K Offline DevToolkit**: Six zero-sidebar local tools (JWT, Cron, JSON Diff, Regex, Codec/Timestamp, Local Ports) with dock-pill minimize and embedded right-workbench fullscreen.
+- **Artifacts 3D Studio & Status & Devices**: Sandboxed pure-Rust runtime, Three.js PBR 3D comment pins, and 11 `artifact_*` MCP tools (**86** total local MCP tools), plus SSE live device sync, QR pairing, WOL, and isolated terminals.
+- **`/goal` Loop, UX & Performance**: Streamlined legacy standalone pages into Companions/Groups + `/goal` and embedded `/workflow`; added 4 permission modes, inbox triage fixes, force-quit auto-resume, Codex prewarm & live status, Office/PPTX preview/download, percent-decoded paths, Eye-Care Green theme, native PDF printing, and CJK-aware Markdown tables.
+
 ## v0.3.1 — 2026-12-27
 
 Full notes: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)

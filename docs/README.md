@@ -35,7 +35,7 @@ npm --prefix docs run dev -- --host 127.0.0.1 --port 5174
 
 - 快速入门 · [首页](content/zh-CN/start/home.md) · [产品介绍](content/zh-CN/start/product.md) · [初次使用](content/zh-CN/start/intro.md) · [工具选型](content/zh-CN/start/compare.md) · [安装启动](content/zh-CN/start/install.md) · [桌面应用](content/zh-CN/start/desktop.md) · [连接设置](content/zh-CN/start/settings.md)
 - 模型配置 · [模型接入](content/zh-CN/models/models.md) · [接口配置](content/zh-CN/models/provider.md) · [本机工具](content/zh-CN/models/local.md) · [模型管理](content/zh-CN/models/manage.md) · [账号管理](content/zh-CN/models/accounts.md)
-- 日常使用 · [对话技巧](content/zh-CN/workspace/chat.md) · [模型对比](content/zh-CN/workspace/arena.md) · [代码审查](content/zh-CN/workspace/review.md) · [团队分工](content/zh-CN/workspace/orca.md) · [定时任务](content/zh-CN/workspace/agents.md) · [流程审批](content/zh-CN/workspace/workflow.md) · [Blender 3D](content/zh-CN/workspace/blender-mcp.md)
+- 日常使用 · [对话技巧](content/zh-CN/workspace/chat.md) · [模型对比](content/zh-CN/workspace/arena.md) · [代码审查](content/zh-CN/workspace/review.md) · [团队分工](content/zh-CN/workspace/orca.md) · [定时任务](content/zh-CN/workspace/agents.md) · [流程审批](content/zh-CN/workspace/workflow.md) · [Blender 3D](content/zh-CN/workspace/blender-mcp.md) · [代码与 Git](content/zh-CN/workspace/git-studio.md) · [多数据库工作台](content/zh-CN/workspace/database.md) · [接口与工具箱](content/zh-CN/workspace/dev-workbench.md) · [产物与设备](content/zh-CN/workspace/artifacts-and-devices.md)
 - 编程攻略（13 篇实战教程） · [四段式提示词](content/zh-CN/playbooks/prompt-engineering.md) · [先规划再编码](content/zh-CN/playbooks/plan-before-code.md) · [上下文与记忆](content/zh-CN/playbooks/context-and-memory.md) · [并行 Worktree](content/zh-CN/playbooks/parallel-worktrees.md) · [盲测方案评审](content/zh-CN/playbooks/arena-design-review.md) · [对抗式 Review](content/zh-CN/playbooks/adversarial-review.md) · [证据排障与 TDD](content/zh-CN/playbooks/tdd-bug-hunting.md) · [多角色分工交接](content/zh-CN/playbooks/multi-agent-handoff.md) · [技能复利沉淀](content/zh-CN/playbooks/skill-compounding.md) · [存量安全重构](content/zh-CN/playbooks/legacy-refactoring.md) · [SSH 运维审查](content/zh-CN/playbooks/ssh-adversarial-ops.md) · [浏览器与桌面操控](content/zh-CN/playbooks/browser-computer-automation.md) · [自动化工程巡检](content/zh-CN/playbooks/scheduled-engineering-audits.md)
 - 工程指南 · [桌面打包](content/zh-CN/engineering/packaging.md) · [技术架构](content/zh-CN/engineering/architecture.md) · [本地数据](content/zh-CN/engineering/storage.md)
 - 使用帮助 · [常见问题](content/zh-CN/support/help.md)
@@ -43,7 +43,7 @@ npm --prefix docs run dev -- --host 127.0.0.1 --port 5174
 ## 参考资料
 
 - [工作台入口与实测场景](USER_GUIDE.md) · [本机 CLI 与本地桥接](CLI_AND_BRIDGE.md) · [更新日志](../CHANGELOG.md)
-- [v0.3.1 发布说明（中文）](releases/zh-CN/0.3.1.md) · [v0.3.1 Release Notes (EN)](releases/en/0.3.1.md) · [v0.3.0](releases/zh-CN/0.3.0.md) · [v0.2.1](releases/zh-CN/0.2.1.md) · [v0.2.0](releases/zh-CN/0.2.0.md) · [v0.1.0](releases/zh-CN/0.1.0.md)
+- [v0.3.2 发布说明（中文）](releases/zh-CN/0.3.2.md) · [v0.3.2 Release Notes (EN)](releases/en/0.3.2.md) · [v0.3.1](releases/zh-CN/0.3.1.md) · [v0.3.0](releases/zh-CN/0.3.0.md) · [v0.2.1](releases/zh-CN/0.2.1.md) · [v0.2.0](releases/zh-CN/0.2.0.md) · [v0.1.0](releases/zh-CN/0.1.0.md)
 - [部署与本地开发指南](DEPLOYMENT.md) · [接口参考](API.md) · [系统架构](../ARCHITECTURE.md) · [SSH 与运维工作台架构](architecture/ssh-ops-workbench.md) · [界面规范](UI_DESIGN_SPEC.md) · [远程连接压测报告](performance/REMOTE_ACCESS_STRESS_TEST.md) · [Git 工作台与前端性能优化报告](performance/GIT_STUDIO_AND_WEB_PERF.md)
 
 ## 维护与构建

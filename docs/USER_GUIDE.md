@@ -12,15 +12,18 @@
 | --- | --- | --- |
 | 直接用场景应用 | `/apps` | 选一个应用点「一键使用」，或输入 `/app` 对话新建。 |
 | 按项目管目录 | `/projects`（默认在「更多」内） | 给独立事项建专属目录，后台自动做本地 Git 快照和回滚。 |
-| 审阅代码与提交 Git | `/git`（兼容 `/code`，默认在「更多」内） | 免 IDE 完成待提交管理、拓扑图、多标签代码阅读与 PR 评审。 |
+| 审阅代码与提交 Git | `/git`（兼容 `/code`，默认在「更多」内） | 免 IDE 完成待提交管理、拓扑图、多标签代码阅读与 PR 评审，支持桌面右键打开。 |
+| 连接与巡检多数据库 | `/database`（默认在「更多」内） | 零 OpenSSL 接入 7 类数据库，多 Tab SQL、ER 图与三层安全审计（7 个 `db_*` MCP 工具）。 |
+| 调试接口与验收测试 | `/api-studio`（默认在「更多」内） | HTTP 断言、cURL/OpenAPI 导入、HAR 对比、PRD 验收清单（AC）拆解。 |
+| 极客离线工具箱 | `⌘K` → 极客离线工具箱 | JWT、Cron、JSON Diff、正则、编解码/时间戳与本机端口，支持右工作台内嵌全屏。 |
 | 管理与预览产物 | `/artifacts`（默认在「更多」内） | 集中发布 HTML / 3D PBR 产物、对比版本并添加空间评论锚点。 |
 | 向模型提问 | `/chat` | 选一个模型，输入问题；想对比两家回答，先打开「对比 PK」。 |
 | 找回之前的任务 | `/inbox` | 按「待你确认 / 处理中 / 全部」筛选会话，查看未读结果。 |
 | 设置常用角色 | `/bots` | 新建伙伴，写清职责分工和默认使用的模型或本机 CLI。 |
-| [让多个智能体分工](content/zh-CN/workspace/orca.md) | `/teams`（兼容 `/orca`） | 进入「智能体团队」，明确每位成员的目标和可改文件范围。 |
-| 让任务按依赖执行 | `/workflows` | 从模板起步，在需要人工把关的位置加上审批节点。 |
+| [让多个智能体分工](content/zh-CN/workspace/orca.md) | 伙伴与群聊 / `/teams`（兼容 `/orca`） | 优先通过伙伴与群聊或对话内小队协同，独立旧团队页已收束精简。 |
+| 触发嵌入式确定性工作流 | `/workflow`（融入应用与插件） | 在应用、插件或对话中按需调用纯 Rust 确定性工作流。 |
 | 周期性自动跑任务 | `/scheduler` | 选好 Cron 周期并手动试跑一次，确认输出符合预期（个人模式后台也照常执行）。 |
-| 追踪长期目标 | `/goals` | 写下可验证的里程碑与完成标准。 |
+| 追踪会话目标与里程碑 | `/goal`（对话斜杠命令） | 在对话内绑定可验证里程碑，支持失败退避恢复、安全网与总结卡。 |
 | 跟踪合并请求 | `/prs` | 关联目标仓库，集中处理待审查事项。 |
 | 查找扩展能力 | `/skills` | 看清技能说明和需要的权限，再决定是否启用。 |
 | 添加模型或本机 CLI | `/models` | 扫一遍本机已有工具，或填写供应商地址和密钥测通连接。 |
@@ -39,7 +42,7 @@
 - **3 套组合**：产品上线一条龙、方案汇报套装、经营复盘分析。
 - **自定义应用**：在对话里输入 `/app`，说出需求即可生成带 3D 图标的应用卡（32 款图标、10 种配色），保存后复用。
 - **本地持久化不丢**：自定义应用、保存组合、配色及最近使用记录会自动落盘至 `~/.mateone/apps-state.json`（含删除墓碑与关页防丢），清缓存或切换 Web / 桌面端不会丢失，已删除项也不会复活。
-- **真实内置技能与 73 个本地 MCP 工具**：应用已绑定真实技能与本机 `:8084/mcp` 工具（含 `memory_*`、`project_*`、`doc_*`、`team_*`、`plugin_*`、`ssh_*`、`browser_*`、`computer_*`、`android_*`），在应用详情里展开即可看到工具状态。
+- **真实内置技能与 86 个本地 MCP 工具**：应用已绑定真实技能与本机 `:8084/mcp` 工具（含 `memory_*`、`project_*`、`doc_*`、`team_*`、`plugin_*`、`ssh_*`、`browser_*`、`computer_*`、`android_*`、`artifact_*`、`db_*`），在应用详情里展开即可看到工具状态。
 
 没绑目录（`纯对话`）时，CLI 自动在空目录 `~/.mateone/pure-chat-sandbox` 里跑，不扫仓库、不乱写盘，结果直接贴在对话里。绑定 `/projects` 目录后，才启用文件读写、Diff 和版本回滚。
 
@@ -122,7 +125,21 @@
 
 - **Artifacts 与 3D 工作室（`/artifacts`）**：基于纯 Rust `mateone-artifact-engine` 与隔离运行域 `/a/{ref}/`，支持版本 Diff/回滚、HTML/ZIP 导出、11 个 `artifact_*` MCP 工具，以及 Three.js PBR 3D Blender 场景与空间评论锚点（桌面端支持原生 `open_external_url` 打开）。
 - **护眼绿主题与阅读字号**：顶栏外观浮层新增「护眼绿」主题配色，支持在浅色 / 护眼绿 / 深色间一键切换；对话字号（`90%–125%`）现已直接作用于 Markdown 正文、标题、表格与代码块。
-- **完整 HTML 导出与原生打印 / PDF**：导出 HTML 完整支持 GFM Markdown（`h1`–`h6`、相对路径文件链接芯片、行内代码保护、删除线、嵌套/任务列表、对齐表格与长路径自动折行防溢出）；桌面端打印 / PDF 改用顶层 `#mo-print-sheet` 打印视图 + Tauri 原生 `desktop_print_webview`，解决 macOS WKWebView 无法弹窗打印的问题。
+- **CJK 感知智能表格与全屏查看**：对话和代码阅读器中的 Markdown 表格基于中英文宽字符及行内芯片动态计算列宽，避免右侧长文挤扁左侧标题列；宽表提供左右滚动渐隐提示、全屏弹窗阅读与自动复位 TSV 复制。
+- **完整 HTML 导出、原生打印与二进制交付物**：导出 HTML 完整支持 GFM Markdown（`h1`–`h6`、相对路径文件链接芯片、行内代码保护、删除线、嵌套/任务列表、对齐表格与长路径自动折行防溢出）；桌面端打印 / PDF 改用顶层 `#mo-print-sheet` 打印视图 + Tauri 原生 `desktop_print_webview`；检查器支持直接预览/下载 Office/PPTX 等二进制交付物并自动解码百分号编码的中文文件路径。
+
+## v0.3.2 新增核心工作台速览
+
+- **多数据库工作台与三层安全审计（`/database`）**：零 OpenSSL 支持 PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL 与 MongoDB；支持连接串自动识别、多 Tab SQL 编辑器、虚拟化结果网格、交互式 SVG ER 图、数据源巡检以及 AST 守卫 / 防绕过脱敏 / TOCTOU 审批 / SHA-256 哈希链审计。图文教程见 [多数据库工作台](content/zh-CN/workspace/database.md)。
+- **接口与测试（`/api-studio`）、容器/K8s 与统一日志（`/ssh`）**：内置纯 Rust HTTP 发送器（`{{var}}`、4 类断言、cURL/OpenAPI 导入）、HAR 抓包对比与 PRD 验收清单（AC）；SSH 运维新增「容器与 K8s」和「统一日志」（TraceID 检索、AI 归因报错）。图文教程见 [接口与工具箱](content/zh-CN/workspace/dev-workbench.md)。
+- **⌘K 极客离线工具箱**：零侧边栏占位，集成 JWT 解析、Cron 预览、JSON Diff、正则测试、编解码/时间戳与本机监听端口；支持拖拽、最小化悬浮胶囊以及右侧工作台内嵌全屏。
+- **操作系统右键直达、强退自动续跑与 Codex 预热**：桌面端注册 14 组源码、Markdown 与文件夹关联，支持右键「打开方式 → MateOne」直达代码阅读器；应用强制结束重启后自动续跑未完成任务；Codex CLI 新增 `600s` TTL `app-server` 预热池、实时状态条与滚动命令输出尾部。图文教程见 [代码与 Git](content/zh-CN/workspace/git-studio.md) 与 [产物与设备](content/zh-CN/workspace/artifacts-and-devices.md)。
+
+![MateOne 代码与 Git 工作台](public/tutorials/v032/mateone-v032-git-studio.png)
+
+![MateOne 数据库工作台](public/tutorials/v032/mateone-v032-database.png)
+
+![MateOne 接口与测试工作台](public/tutorials/v032/mateone-v032-api-studio.png)
 
 ## 写代码和日常协作时常用的几件事
 

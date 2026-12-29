@@ -2,6 +2,17 @@
 
 Consulta las novedades y notas de actualización de cada versión oficial de MateOne. Para el historial completo e instaladores, visita [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases) o el archivo [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md) del repositorio.
 
+## v0.3.2 — 2026-12-29
+
+Notas completas: [docs/releases/en/0.3.2.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.2.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.2.md)
+
+- **Estudio de Código y Git en Rust puro**: Commit y Diff dual virtualizado (clic derecho eliminar/`.gitignore`), grafo SVG, lector multipestaña (Blame, caché LRU de 8 pestañas, cierre masivo), panel PR unificado, refresco automático y 14 asociaciones «Abrir con».
+- **Multibases de datos y auditoría en 3 capas**: Soporte sin OpenSSL para PostgreSQL, MySQL, SQLite, ClickHouse, Redis, MSSQL y MongoDB con autodetección, SQL multipestaña, rejilla virtualizada, diagrama ER, inspección, guardia AST, enmascarado, tokens TOCTOU, libro SHA-256 y 7 herramientas MCP `db_*`.
+- **Estudio API y QA, contenedores y registros**: Cliente HTTP, comparación HAR, criterios PRD, vista Docker/K8s y registros unificados con TraceID y atribución IA.
+- **Caja de herramientas offline ⌘K**: Seis utilidades locales (JWT, Cron, JSON Diff, Regex, códec/timestamp, puertos) con minimización en píldora y pantalla completa integrada.
+- **Artifacts 3D y estado de dispositivos**: Entorno aislado, pines 3D Three.js PBR, 11 herramientas MCP `artifact_*` (**86** en total), sincronización SSE, emparejamiento QR y WOL.
+- **Bucle `/goal`, UX y rendimiento**: Simplifica páginas heredadas en `/goal` y `/workflow` integrado; añade 4 modos de permiso, mejoras de bandeja, reanudación tras cierre forzoso, precalentamiento Codex, vista previa Office/PPTX, tema verde descanso, impresión PDF nativa y tablas CJK.
+
 ## v0.3.1 — 2026-12-27
 
 Notas completas: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)

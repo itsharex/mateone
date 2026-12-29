@@ -2,6 +2,17 @@
 
 MateOne の正式リリース内容とアップグレード案内をまとめています。詳細な変更記録やインストーラーは [GitHub Releases](https://github.com/mateaix/mateone/releases)、[Gitee Releases](https://gitee.com/mateos/mateone/releases)、またはリポジトリの [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md) をご覧ください。
 
+## v0.3.2 — 2026-12-29
+
+詳細：[docs/releases/en/0.3.2.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.2.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.2.md)
+
+- **純 Rust コード & Git ワークベンチ**：仮想化コミット・2 カラム Diff（右クリック削除・`.gitignore`）、SVG トポロジー図、マルチタブリーダー（Blame・8 タブ LRU・右クリック一括閉じ）、統合 PR、自動再読込、14 グループの OS 右クリック連携。
+- **純 Rust マルチ DB と 3 層セキュリティ監査**：OpenSSL 不要で PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL、MongoDB に対応し、自動検出、複数タブ SQL、仮想化グリッド、ER 図、診断、AST SQL ガード、マスク、TOCTOU 承認、SHA-256 監査台帳、7 つの `db_*` MCP ツールを追加。
+- **API・QA スタジオ、コンテナ/K8s、統合ログ**：HTTP ランナー、HAR 比較、PRD 受け入れリスト、Docker/K8s 監視、TraceID 対応の統合ログ検索を追加。
+- **⌘K オフラインツールキット**：JWT、Cron、JSON Diff、正規表現、変換、ローカルポートの 6 ツールを収録し、ピル最小化と右側ワークベンチ埋め込み全画面に対応。
+- **Artifacts 3D とデバイス状態**：隔離実行環境、Three.js PBR 3D コメントピン、11 個の `artifact_*` MCP ツール（合計 **86 個**）、SSE デバイス同期、QR ペアリング、WOL を追加。
+- **`/goal` ループ・体験・性能**：旧独立ページを仲間/グループ + `/goal` と埋め込み `/workflow` に整理し、4 権限モード、受信箱修正、強制終了後の自動再開、Codex プリウォーム、Office/PPTX プレビュー、アイケアグリーン、ネイティブ PDF 印刷、CJK 対応表を搭載。
+
 ## v0.3.1 — 2026-12-27
 
 詳細：[docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)

@@ -2,6 +2,17 @@
 
 这里汇总 MateOne 正式版本的重点更新与升级说明。如需查看完整变更记录或下载安装包，请访问 [GitHub Releases](https://github.com/mateaix/mateone/releases)、[Gitee Releases](https://gitee.com/mateos/mateone/releases) 或仓库根目录的 [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md)。
 
+## v0.3.2 — 2026-12-29
+
+完整记录：[docs/releases/zh-CN/0.3.2.md](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.2.md) · [English](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.2.md)
+
+- **纯 Rust 代码与 Git 工作台**：集成待提交（虚拟化列表、双栏 Diff、右键删除/忽略）、SVG 提交拓扑图、多标签代码阅读器（按需 Blame、8 标签 LRU 缓存、右键批量关闭）、统一 PR 工作台、自动刷新以及 14 组桌面端右键「打开方式」文件关联。
+- **纯 Rust 多数据库与三层安全审计**：零 OpenSSL 支持 PostgreSQL、MySQL、SQLite、ClickHouse、Redis、MSSQL 与 MongoDB，含自动识别、多 Tab SQL、虚拟化网格、交互式 ER 图、数据源巡检、AST SQL 守卫、防绕过脱敏、TOCTOU 审批令牌、SHA-256 哈希链审计账本及 7 个 `db_*` MCP 工具。
+- **接口与测试、容器/K8s 与统一日志**：新增 HTTP 发送器（`{{var}}`、断言、cURL/OpenAPI 导入）、HAR 对比、PRD 验收清单、Docker/K8s 只读总览及统一日志检索（支持 TraceID 与 AI 报错归因）。
+- **⌘K 极客离线工具箱**：零侧边栏占位的 6 项离线工具（JWT、Cron、JSON Diff、正则、编解码/时间戳、本机端口），支持悬浮胶囊最小化与右侧工作台内嵌全屏。
+- **Artifacts 3D 工作室与状态与设备**：新增纯 Rust 隔离运行域、Three.js PBR 3D 空间评论锚点、11 个 `artifact_*` MCP 工具（本地 MCP 总计 **86 个**）；升级 SSE 实时设备状态、二维码配对、WOL 与独立终端。
+- **`/goal` 自治循环、体验与性能**：精简旧版独立页为伙伴群聊 + `/goal` 与嵌入式 `/workflow`；新增 4 档权限模式、收件箱分诊修复、强退任务自动续跑、Codex 预热池与实时状态、Office/PPTX 预览下载、中文路径解码、护眼绿主题、原生 PDF 打印与 CJK 感知智能表格。
+
 ## v0.3.1 — 2026-12-27
 
 完整记录：[docs/releases/zh-CN/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md) · [English](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md)

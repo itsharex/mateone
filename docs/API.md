@@ -81,7 +81,7 @@ All enterprise endpoints enforce workspace membership and RBAC via `EnterpriseTe
   - `GET /v1/toolchains/status`: Inspect availability, resolved path, source (`system` / `managed`), and version for `node`, `python3`, `uv`, `git`, and `blender`.
   - `POST /v1/toolchains/install`: Install an allowlisted runtime (`node`, `python3`, `uv`, `git`, `blender`) via `brew` (macOS) or `winget` (Windows). Rejects unknown IDs with HTTP `400`.
 - **Local Media & Native Open**
-  - `GET /v1/files/raw`: Stream local images and `.glb`/`.gltf`/`.obj` 3D assets directly with strict path-traversal protection (`403` on escape).
+  - `GET /v1/files/raw`: Stream local images, Office/PPTX/binary deliverables, and `.glb`/`.gltf`/`.obj` 3D assets directly with strict path-traversal protection (`403` on escape), expanded MIME types, and `download=true` (Axum boolean query) returning RFC 5987 UTF-8 `Content-Disposition: attachment`.
   - `POST /v1/files/open-native`: Open a project file (such as `.blend`) in the OS default application or reveal it in Finder/Explorer.
 - **SSH & Automated Ops Workbench**
   - `/v1/ssh/profile`, `/v1/ssh/tools`, `/v1/ssh/events`: Runtime capability profile, tool descriptors, and SSE event stream.
@@ -114,5 +114,17 @@ All enterprise endpoints enforce workspace membership and RBAC via `EnterpriseTe
   - `POST /v1/artifacts/{id}/{duplicate,rollback,audit,clear,db}`, `GET /v1/artifacts/{id}/{diff,source,files/*,export/html,export/zip}`: Versioning, diff/rollback, audit, export, and per-artifact database admin.
   - `GET /a/{ref}`, `GET /a/{ref}/`, `GET /a/{ref}/{*path}`, `POST /a/{ref}/_api/db`: Sandboxed live artifact serving (paired with 11 `artifact_*` MCP tools on `:8084/mcp`).
 - **Permission Modes & Tauri v2 Desktop Commands**
-  - `POST /v1/cli/turns/stream` supports `permissionMode`: `default` | `auto` | `bypassPermissions` | `plan` (auto mode delegates to the Rust `auto_reviewer` classifier using the loopback-guarded `:8081` bridge).
-  - Desktop Tauri commands (`apps/desktop/src-tauri`): `desktop_print_webview` (requires `core:webview:allow-print`) for native macOS/Windows/Linux PDF printing and `open_external_url` for safe `http(s)://` opening.
+  - `POST /v1/cli/turns/stream` supports `permissionMode`: `default` | `auto` | `bypassPermissions` | `plan` (auto mode delegates to the Rust `auto_reviewer` classifier using the loopback-guarded `:8081` bridge). Also emits `status` (`spawning`, `warm_hit`, `resuming_thread`, `starting_thread`, `starting_turn`, `waiting_model`, `mcp_starting`, `compacting`, `rerouted`, `auth_recovery`, `planning`, `retrying`, `fallback_exec`) and `tool_output_delta` streaming events.
+  - `POST /v1/cli/codex/prewarm`: Background prewarm endpoint for the Codex `app-server` warm pool (`600s` TTL), returning `{ "status": "warming" | "already_warm" }`.
+  - Desktop Tauri commands (`apps/desktop/src-tauri`): `desktop_print_webview` (requires `core:webview:allow-print`) for native macOS/Windows/Linux PDF printing, `open_external_url` for safe `http(s)://` opening, and `subscribe_open_code_files` (`Channel` + `~/.mateone/desktop-open.lock` single-instance forwarder) for OS right-click **Open With** file associations.
+- **Pure-Rust Multi-Database Connector & Security Audit (`/v1/db/**`)**
+  - Zero-OpenSSL drivers for PostgreSQL, MySQL, SQLite, ClickHouse, Redis, MSSQL, and MongoDB with Singleflight pooling and payload budget protection.
+  - Connection management, auto-discovery (`.env` / `docker-compose` / URL / JDBC), schema inspection, read-only & guarded execution, `EXPLAIN`, health inspection (3 workflows), 3-layer anti-bypass masking, TOCTOU approval tokens, SQLite path guard, and SHA-256 hash-chained audit ledger.
+  - Exposes **7 `db_*` MCP tools** on `:8084/mcp`: `db_connections_list`, `db_discover`, `db_schema_inspect`, `db_query_readonly`, `db_execute_guarded`, `db_explain`, `db_health_inspect`.
+- **Developer Workbench Backend (`server_workbench.rs`, `/v1/workbench/**`)**
+  - API Runner: HTTP execution with `{{var}}` interpolation, 2 MiB response cap, 4 assertion types (`status_equals`, `max_latency_ms`, `body_contains`, `json_path_equals`), sensitive header redaction, `0600` persistence, and multiline cURL parser.
+  - Docker & Kubernetes read-only overview/safe actions (strict regex validation on ID/Namespace/Pod, zero `sh -c`, graceful degradation when unavailable).
+  - Unified Logs Center: Docker, K8s, database security audit ledger, and safe local `.log`/`.jsonl` files (blocks sensitive paths; level/keyword/TraceID filtering & JSON parsing).
+  - Local listening port scan and guarded two-step release (protects PID ≤ 1, self, and core MateOne ports).
+- **MCP Gateway Tool Count (`:8084/mcp`)**
+  - Total built-in MCP tools in `v0.3.2`: **`86`** (including `browser_*`, `computer_*`, `android_*`, `ssh_*`, `artifact_*`, `db_*`, `memory_*`, `project_*`, `doc_*`, `team_*`, and `plugin_*`).

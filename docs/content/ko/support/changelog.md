@@ -2,6 +2,17 @@
 
 MateOne 정식 릴리스의 주요 변경 사항과 업그레이드 안내입니다. 전체 이력과 설치 파일은 [GitHub Releases](https://github.com/mateaix/mateone/releases), [Gitee Releases](https://gitee.com/mateos/mateone/releases) 또는 저장소의 [CHANGELOG.md](https://github.com/mateaix/mateone/blob/main/CHANGELOG.md)에서 확인할 수 있습니다.
 
+## v0.3.2 — 2026-12-29
+
+상세 기록: [docs/releases/en/0.3.2.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.2.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.2.md)
+
+- **순수 Rust 코드 및 Git 워크벤치**: 가상화 커밋·듀얼 Diff(우클릭 삭제/`.gitignore`), SVG 토폴로지, 멀티탭 리더(Blame·8탭 LRU·일괄 닫기), 통합 PR, 자동 갱신, 14개 OS 우클릭 연결 프로그램 연동.
+- **순수 Rust 멀티 DB와 3계층 보안 감사**: OpenSSL 없이 PostgreSQL, MySQL, SQLite, ClickHouse, Redis, MSSQL, MongoDB를 지원하며 자동 감지, 멀티탭 SQL, 가상화 그리드, ER 다이어그램, 점검, AST 가드, 마스킹, TOCTOU 토큰, SHA-256 감사 원장, 7개 `db_*` MCP 도구 포함.
+- **API·QA 스튜디오, 컨테이너/K8s 및 통합 로그**: HTTP 러너, HAR 비교, PRD 체크리스트, Docker/K8s 조회, TraceID 기반 통합 로그 검색 제공.
+- **⌘K 오프라인 툴킷**: JWT, Cron, JSON Diff, 정규식, 인코딩/타임스탬프, 로컬 포트 6종과 알약 최소화·워크벤치 내장 전체 화면 지원.
+- **Artifacts 3D 및 장치 상태**: 격리 런타임, Three.js PBR 3D 댓글 핀, 11개 `artifact_*` MCP 도구(총 **86개**), SSE 실시간 동기화, QR 페어링, WOL 추가.
+- **`/goal` 루프·UX·성능**: 기존 독립 페이지를 `/goal` 및 내장 `/workflow`로 통합하고, 4단계 권한 모드, 받은 편지함 수정, 강제 종료 자동 재개, Codex 예열, Office/PPTX 미리보기, 아이케어 그린, 네이티브 PDF 인쇄, CJK 표 최적화 적용.
+
 ## v0.3.1 — 2026-12-27
 
 상세 기록: [docs/releases/en/0.3.1.md](https://github.com/mateaix/mateone/blob/main/docs/releases/en/0.3.1.md) · [中文](https://github.com/mateaix/mateone/blob/main/docs/releases/zh-CN/0.3.1.md)
