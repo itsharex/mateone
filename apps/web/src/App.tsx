@@ -38,6 +38,10 @@ import { hydrateAppsStateFromRuntime } from './features/apps/appsStore';
 import { LAUNCH_APPS_IN_CHAT_EVENT } from './features/apps/AppDraftChatCard';
 import { LAUNCH_WORKFLOW_CHAT_EVENT } from './features/workflow/workflowApi';
 import { writeDraftStorage } from './features/workspace/workspaceTypes';
+import {
+  getLatestResumableTurn,
+  scheduleIdleTask,
+} from './features/workspace/inFlightTurnJournal';
 
 const AdminConsoleView = lazy(() =>
   import('./features/admin/AdminConsoleView').then((m) => ({ default: m.AdminConsoleView })),
@@ -136,9 +140,14 @@ function WorkspaceRoot() {
       new URLSearchParams(window.location.search).get('mode') === 'local',
   );
   const [section, setSection] = useState<NavSection>(() => parseSectionFromPath(window.location.pathname));
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
-    parseSessionIdFromSearch(window.location.search),
-  );
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => {
+    const fromUrl = parseSessionIdFromSearch(window.location.search);
+    if (fromUrl) return fromUrl;
+    if (parseSectionFromPath(window.location.pathname) === 'chat') {
+      return getLatestResumableTurn()?.sessionId ?? null;
+    }
+    return null;
+  });
   const [lastMainSection, setLastMainSection] = useState<NavSection>(() => {
     const initial = parseSectionFromPath(window.location.pathname);
     return isSettingsSection(initial) ? 'chat' : initial;
@@ -323,9 +332,11 @@ function WorkspaceRoot() {
         setProfile(p);
         const primaryDeviceId = p.devices?.[0]?.id ?? null;
         setActiveDeviceId(primaryDeviceId);
-        void syncEnterpriseGovernanceIfNeeded();
-        void syncAllControlPlaneState({ deviceId: primaryDeviceId });
-        void reportLocalFinOpsTelemetryIfNeeded();
+        scheduleIdleTask(() => {
+          void syncEnterpriseGovernanceIfNeeded();
+          void syncAllControlPlaneState({ deviceId: primaryDeviceId });
+          void reportLocalFinOpsTelemetryIfNeeded();
+        }, 1200);
       })
       .catch(() => {
         if (cfg.mode === 'local') {
@@ -339,8 +350,10 @@ function WorkspaceRoot() {
 
   useEffect(() => {
     if (!profile) return;
-    void hydrateDiscoveredProjects();
-    void hydrateAppsStateFromRuntime();
+    return scheduleIdleTask(() => {
+      void hydrateDiscoveredProjects();
+      void hydrateAppsStateFromRuntime();
+    }, 1600);
   }, [profile]);
 
   useEffect(() => {

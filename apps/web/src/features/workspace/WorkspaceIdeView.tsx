@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspacePermissionMode } from './permissionModes';
 import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/enterpriseEventStream';
 import { apiRequest } from '../../lib/api';
@@ -21,16 +21,22 @@ import { useSkillMcpPalette } from './useSkillMcpPalette';
 import { handleContextResetCommand, sliceMessagesAfterReset } from '../bots/companionUxStore';
 import { buildCompanionRouteLabelsMap, resolveActiveCompanions, resolveCompanionExecution, stripCompanionXmlTags } from './companionExecution';
 import { WorkspaceCollabOverlays, useWorkspaceCollabPanels } from './WorkspaceCollabOverlays';
-import { SessionHandoffModal } from './SessionHandoffModal';
+const SessionHandoffModal = lazy(() =>
+  import('./SessionHandoffModal').then((m) => ({ default: m.SessionHandoffModal })),
+);
 import { WorkspaceTrustModal } from './WorkspaceTrustModal';
 import { useWorkspaceNotifications } from './useWorkspaceNotifications';
 import { useWorkspaceTrustGate } from './useWorkspaceTrustGate';
 import { CompanionChatBanner } from './CompanionChatBanner';
-import { RewindConfirmModal } from './RewindConfirmModal';
+const RewindConfirmModal = lazy(() =>
+  import('./RewindConfirmModal').then((m) => ({ default: m.RewindConfirmModal })),
+);
 import { WorkspaceComposer } from './WorkspaceComposer';
 import { WorkspaceErrorBanner } from './WorkspaceErrorBanner';
 import { WorkspaceHeaderBar, WorkspaceWelcomeHero } from './WorkspaceHeaderBar';
-import { WorkspaceInspectorDrawer } from './WorkspaceInspectorDrawer';
+const WorkspaceInspectorDrawer = lazy(() =>
+  import('./WorkspaceInspectorDrawer').then((m) => ({ default: m.WorkspaceInspectorDrawer })),
+);
 import { LiveToolTimeline } from './WorkspaceMessageComponents';
 import { WorkspaceMessageStream } from './WorkspaceMessageStream';
 import { computeSessionTelemetry } from './sessionTelemetry';
@@ -58,12 +64,27 @@ import { useWorkspaceArena } from './useWorkspaceArena';
 import { useWorkspacePaletteActions } from './useWorkspacePaletteActions';
 import { useWorkspaceShortcuts } from './useWorkspaceShortcuts';
 import { resolveFailoverRetryTarget } from './quotaFailover';
-import { GoalDialog } from './GoalDialog';
+const GoalDialog = lazy(() =>
+  import('./GoalDialog').then((m) => ({ default: m.GoalDialog })),
+);
 import { GoalIndicator } from './GoalIndicator';
-import { WorkflowRunnerModal } from '../workflow/WorkflowRunnerModal';
+const WorkflowRunnerModal = lazy(() =>
+  import('../workflow/WorkflowRunnerModal').then((m) => ({ default: m.WorkflowRunnerModal })),
+);
 import { parseWorkflowSlashCommand } from '../workflow/workflowApi';
-import { DatabaseConnectorDrawer } from '../database/DatabaseConnectorDrawer';
+const DatabaseConnectorDrawer = lazy(() =>
+  import('../database/DatabaseConnectorDrawer').then((m) => ({
+    default: m.DatabaseConnectorDrawer,
+  })),
+);
 import { OPEN_DB_DRAWER_EVENT, parseDbSlashCommand } from '../database/dbApi';
+import {
+  CLI_HARNESSES_CACHE_KEY,
+  claimTurnForAutoResume,
+  clearInFlightTurn,
+  recordInFlightTurn,
+  scheduleIdleTask,
+} from './inFlightTurnJournal';
 import {
   buildGoalInactiveNote,
   parseGoalSlashCommand,
@@ -160,7 +181,22 @@ export function WorkspaceIdeView({
   const [localModels, setLocalModels] = useState<DiscoveredLocalModel[]>([]);
   const [cloudModels, setCloudModels] = useState<ManagedCloudModelView[]>([]);
   const [wallet, setWallet] = useState<AccountWalletView | null>(null);
-  const [cliHarnesses, setCliHarnesses] = useState<LocalCliHarnessInfo[]>([]);
+  const [cliHarnesses, setCliHarnesses] = useState<LocalCliHarnessInfo[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(CLI_HARNESSES_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) return parsed as LocalCliHarnessInfo[];
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    return [];
+  });
+  const [modelsBootReady, setModelsBootReady] = useState(false);
+  const [autoResumeNotice, setAutoResumeNotice] = useState<string | null>(null);
+  const tier2LoadedRef = useRef(false);
+  const workspaceTreeLoadedForRef = useRef<string | null>(null);
   const [hiddenModelMap, setHiddenModelMap] = useState<Record<string, boolean>>(() =>
     readJsonMap<Record<string, boolean>>(PREF_HIDDEN_KEY, {}),
   );
@@ -422,40 +458,87 @@ export function WorkspaceIdeView({
     writeDraftStorage(selectedId, draft);
   }, [selectedId, draft]);
 
-  const loadModelsAndPalettes = useCallback(async () => {
-    const cat = await apiRequest<CatalogSummary>('/api/v1/models/catalog');
-    const extraEps = readCustomLocalEndpoints(cat.customProviders ?? []);
-    const [disc, mcm, w, localProbe, skillList, botList, memList] = await Promise.all([
+  const loadTier2Deferred = useCallback(async () => {
+    if (tier2LoadedRef.current) return;
+    tier2LoadedRef.current = true;
+    const cat = await apiRequest<CatalogSummary>('/api/v1/models/catalog').catch(() => null);
+    const extraEps = readCustomLocalEndpoints(cat?.customProviders ?? []);
+    const [disc, w, localProbe, skillList, botList, memList] = await Promise.all([
       discoverLocalModelsDualPlane(undefined, extraEps.length > 0 ? extraEps : undefined)
         .then((r) => r.report)
         .catch(() => ({ models: [] })),
-      apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models?onlyConfigured=true').catch(() => []),
       apiRequest<AccountWalletView>('/api/v1/billing/wallet').catch(() => null),
       probeLocalServices().catch(() => ({ services: [], harnesses: [], desktop: null })),
       apiRequest<SkillSummary[]>('/api/v1/skills').catch(() => []),
       apiRequest<BotSummary[]>('/api/v1/bots').catch(() => []),
       memoryApi.list().catch(() => []),
     ]);
-    setProviders((cat.customProviders ?? []).filter((p) => p.enabled));
     setLocalModels(disc.models ?? []);
-    setCloudModels(mcm.filter((m) => m.enabled && m.configured));
     setWallet(w);
-    setCliHarnesses((prev) =>
-      localProbe.harnesses && localProbe.harnesses.length > 0 ? localProbe.harnesses : prev,
-    );
+    if (localProbe.harnesses && localProbe.harnesses.length > 0) {
+      setCliHarnesses(localProbe.harnesses);
+      try {
+        window.localStorage.setItem(CLI_HARNESSES_CACHE_KEY, JSON.stringify(localProbe.harnesses));
+      } catch {
+        // ignore quota errors
+      }
+    }
     setSkills(skillList); setBots(botList); setMemories(memList);
     void skillMcp.loadMcpCatalog();
   }, [skillMcp.loadMcpCatalog]);
 
+  const loadModelsAndPalettes = useCallback(async () => {
+    try {
+      const [cat, mcm] = await Promise.all([
+        apiRequest<CatalogSummary>('/api/v1/models/catalog').catch(() => null),
+        apiRequest<ManagedCloudModelView[]>('/api/v1/billing/managed-models?onlyConfigured=true').catch(() => []),
+      ]);
+      if (cat?.customProviders) {
+        setProviders(cat.customProviders.filter((p) => p.enabled));
+      }
+      setCloudModels(mcm.filter((m) => m.enabled && m.configured));
+    } finally {
+      setModelsBootReady(true);
+    }
+    tier2LoadedRef.current = false;
+    scheduleIdleTask(() => {
+      void loadTier2Deferred();
+    }, 1800);
+  }, [loadTier2Deferred]);
+
+  // Fail-open boot readiness timer so offline/local mode auto-resumes promptly
   useEffect(() => {
-    if (!workspaceRoot.trim() || workspaceRoot.trim() === '.') { setPaletteFiles([]); return; }
-    fetchWorkspaceTree(workspaceRoot, 4, 250)
-      .then(({ entries, plane }) => {
-        setExecPlane(plane);
-        setPaletteFiles(entries.filter((e) => !e.isDir));
-      })
-      .catch(() => setPaletteFiles([]));
-  }, [workspaceRoot]);
+    if (modelsBootReady) return;
+    const tmr = window.setTimeout(() => setModelsBootReady(true), 400);
+    return () => window.clearTimeout(tmr);
+  }, [modelsBootReady]);
+
+  // Trigger Tier 2 immediately on demand when user interacts with @ mentions or CLI selectors
+  useEffect(() => {
+    if (draft.includes('@') || draft.startsWith('/') || showCliOptions) {
+      void loadTier2Deferred();
+    }
+  }, [draft, showCliOptions, loadTier2Deferred]);
+
+  useEffect(() => {
+    const trimmed = workspaceRoot.trim();
+    if (!trimmed || trimmed === '.') { setPaletteFiles([]); return; }
+    const loadTree = () => {
+      if (workspaceTreeLoadedForRef.current === trimmed) return;
+      workspaceTreeLoadedForRef.current = trimmed;
+      fetchWorkspaceTree(trimmed, 4, 250)
+        .then(({ entries, plane }) => {
+          setExecPlane(plane);
+          setPaletteFiles(entries.filter((e) => !e.isDir));
+        })
+        .catch(() => setPaletteFiles([]));
+    };
+    if (draft.includes('@') || inspectorOpen) {
+      loadTree();
+      return;
+    }
+    return scheduleIdleTask(loadTree, 2200);
+  }, [workspaceRoot, draft, inspectorOpen]);
 
   const fetchSessionDetail = useCallback(async (id: string) => {
     return apiRequest<SessionDetailView>(`/api/v1/sessions/${id}`);
@@ -509,34 +592,49 @@ export function WorkspaceIdeView({
 
   useEffect(() => {
     let cancelled = false;
-    const retryProbe = () => {
+    const onConnChanged = () => {
+      tier2LoadedRef.current = false;
       void probeLocalServices()
         .then((report) => {
           if (!cancelled && report.harnesses && report.harnesses.length > 0) {
             setCliHarnesses(report.harnesses);
+            try {
+              window.localStorage.setItem(CLI_HARNESSES_CACHE_KEY, JSON.stringify(report.harnesses));
+            } catch {
+              // ignore
+            }
           }
         })
         .catch(() => {
           // ignore transient probe error
         });
     };
-
-    const timer =
-      cliHarnesses.length === 0 ? window.setTimeout(retryProbe, 2500) : null;
-    const onRefreshIfEmpty = () => {
-      if (cliHarnesses.length === 0) {
-        retryProbe();
-      }
-    };
-    window.addEventListener('focus', onRefreshIfEmpty);
-    window.addEventListener(CONNECTION_CHANGED_EVENT, onRefreshIfEmpty);
+    window.addEventListener(CONNECTION_CHANGED_EVENT, onConnChanged);
     return () => {
       cancelled = true;
-      if (timer != null) window.clearTimeout(timer);
-      window.removeEventListener('focus', onRefreshIfEmpty);
-      window.removeEventListener(CONNECTION_CHANGED_EVENT, onRefreshIfEmpty);
+      window.removeEventListener(CONNECTION_CHANGED_EVENT, onConnChanged);
     };
-  }, [cliHarnesses.length]);
+  }, []);
+
+  // Crash-evidenced automatic resume: only fires when a task was force-killed / interrupted mid-flight
+  useEffect(() => {
+    if (!selectedId || !detail || detail.session.session.id !== selectedId || streaming || !modelsBootReady) {
+      return;
+    }
+    const claimed = claimTurnForAutoResume(selectedId, detail.messages);
+    if (!claimed) return;
+    const prior = detail.messages.slice(0, -1);
+    setAutoResumeNotice(`检测到上次异常中断，已自动续接任务执行（第 ${claimed.attempt} 次恢复）`);
+    const clearTmr = window.setTimeout(() => setAutoResumeNotice(null), 6000);
+    void sendStreamRef.current?.(claimed.prompt, [], {
+      skipUserPersistence: true,
+      priorMessagesOverride: prior,
+      selectionOverride: claimed.modelSelection || undefined,
+      sessionIdOverride: selectedId,
+      trustBypass: true,
+    });
+    return () => window.clearTimeout(clearTmr);
+  }, [selectedId, detail, streaming, modelsBootReady]);
 
   useEffect(() => {
     if (sessionsRefreshKey > 0 && selectedId && !streaming) {
@@ -1049,6 +1147,15 @@ export function WorkspaceIdeView({
         const savedUpfront = await persistUserTurnUpfront({ targetSessionId, harnessKind: overrides.cliHarnessKind ?? activeHarness, composedPrompt, setDetail, setOptimisticUserText: () => handle.clearOptimisticUserText(), onSessionsMutated });
         if (savedUpfront) effectiveSkipUserPersistence = true;
       }
+      if (targetSessionId) {
+        recordInFlightTurn({
+          sessionId: targetSessionId,
+          prompt: composedPrompt || rawUserText,
+          modelSelection: activeSelection,
+          harnessKind: overrides.cliHarnessKind ?? activeHarness,
+          workspaceRoot: effectiveCwd,
+        });
+      }
       const guardActiveView = <T,>(fn: (ev: T) => void) => (ev: T) => { if (selectedIdRef.current === targetSessionId) fn(ev); };
 
       const effectivePermissionMode =
@@ -1199,6 +1306,8 @@ export function WorkspaceIdeView({
       }
     } finally {
       if (didAutoFailover) return;
+      clearInFlightTurn(activeTargetSessionId);
+      setAutoResumeNotice(null);
       if (turnCompleted && !turnFailed && options?.failoverAttempted) setSessionError(activeTargetSessionId, null);
       handle.finish();
       if (activeTargetSessionId && shouldMarkSessionUnreadOnFinish(activeTargetSessionId, selectedIdRef.current)) {
@@ -1623,7 +1732,27 @@ export function WorkspaceIdeView({
         )}
       </section>
 
-      <RewindConfirmModal open={Boolean(rewindTarget)} removedCount={rewindTarget ? persistedMessages.filter((m) => m.seq >= rewindTarget.seq).length : 0} targetMessage={rewindTarget} removedMessages={rewindTarget ? persistedMessages.filter((m) => m.seq >= rewindTarget.seq) : []} isZh={isZh} onClose={() => setRewindTarget(null)} onConfirm={() => void handleConfirmRewind()} />
+      {autoResumeNotice && (
+        <div
+          data-testid="auto-resume-notice"
+          className="mx-auto mt-2 flex w-full max-w-3xl items-center justify-between gap-2 rounded-xl border border-blue-500/35 bg-blue-500/10 px-3.5 py-2 text-xs text-blue-600 dark:text-blue-300"
+        >
+          <span>{autoResumeNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAutoResumeNotice(null)}
+            className="cursor-pointer opacity-75 hover:opacity-100"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+
+      {rewindTarget && (
+        <Suspense fallback={null}>
+          <RewindConfirmModal open={Boolean(rewindTarget)} removedCount={rewindTarget ? persistedMessages.filter((m) => m.seq >= rewindTarget.seq).length : 0} targetMessage={rewindTarget} removedMessages={rewindTarget ? persistedMessages.filter((m) => m.seq >= rewindTarget.seq) : []} isZh={isZh} onClose={() => setRewindTarget(null)} onConfirm={() => void handleConfirmRewind()} />
+        </Suspense>
+      )}
 
       <WorkspaceCollabOverlays
         isZh={isZh}
@@ -1641,6 +1770,7 @@ export function WorkspaceIdeView({
       />
 
       {inspectorOpen && (
+        <Suspense fallback={null}>
         <WorkspaceInspectorDrawer
           t={t}
           isZh={isZh} inspectorTab={inspectorTab} onTabChange={setInspectorTab}
@@ -1680,51 +1810,68 @@ export function WorkspaceIdeView({
             else setDraft((cur) => (cur.trim() ? `${cur}\n\n${prompt}` : prompt));
           }}
         />
+        </Suspense>
       )}
       <WorkspaceTrustModal {...trustGate.modalProps} />
-      <GoalDialog
-        open={sessionGoal.dialogOpen}
-        mode={sessionGoal.dialogMode}
-        initialObjective={sessionGoal.dialogInitialObjective}
-        editingGoal={sessionGoal.goal}
-        onClose={() => sessionGoal.setDialogOpen(false)}
-        onSubmit={async (obj, limits) => {
-          if (sessionGoal.dialogMode === 'edit') {
-            await sessionGoal.updateGoal(obj, limits);
-          } else {
-            await sessionGoal.startGoal(obj, limits);
-          }
-        }}
-      />
-      <WorkflowRunnerModal
-        open={workflowRunnerOpen}
-        onClose={() => setWorkflowRunnerOpen(false)}
-        workspaceRoot={workspaceRoot}
-        initialQuery={workflowRunnerQuery}
-        onHandoffToChat={(prompt) => {
-          setDraft(prompt);
-          writeDraftStorage(selectedIdRef.current, prompt);
-          focusComposerAtEnd(prompt);
-        }}
-      />
-      <DatabaseConnectorDrawer
-        open={dbDrawerOpen}
-        initialTab={dbDrawerTab}
-        initialConnectionId={dbDrawerConnId}
-        workspaceRoot={workspaceRoot}
-        onClose={() => setDbDrawerOpen(false)}
-        onAttachToChat={(prompt) => {
-          setDraft(prompt);
-          writeDraftStorage(selectedIdRef.current, prompt);
-          focusComposerAtEnd(prompt);
-        }}
-      />
-      <SessionHandoffModal
-        open={handoffModalOpen} sessionId={selectedId} sessionTitle={sessionTitle} currentHarness={activeHarness} workingDir={workspaceRoot} messages={persistedMessages} cliHarnesses={cliHarnesses} cliPrefsMap={cliPrefsMap}
-        onClose={() => setHandoffModalOpen(false)}
-        onSwitchInPlace={(next) => { void handleHandoff(next); setHandoffModalOpen(false); }}
-        onCreateContinuedSession={(created, seedPrompt) => { onSessionsMutated?.(); selectSession(created.session.id); setDraft(seedPrompt); writeDraftStorage(created.session.id, seedPrompt); }}
-      />
+      {sessionGoal.dialogOpen && (
+        <Suspense fallback={null}>
+          <GoalDialog
+            open={sessionGoal.dialogOpen}
+            mode={sessionGoal.dialogMode}
+            initialObjective={sessionGoal.dialogInitialObjective}
+            editingGoal={sessionGoal.goal}
+            onClose={() => sessionGoal.setDialogOpen(false)}
+            onSubmit={async (obj, limits) => {
+              if (sessionGoal.dialogMode === 'edit') {
+                await sessionGoal.updateGoal(obj, limits);
+              } else {
+                await sessionGoal.startGoal(obj, limits);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+      {workflowRunnerOpen && (
+        <Suspense fallback={null}>
+          <WorkflowRunnerModal
+            open={workflowRunnerOpen}
+            onClose={() => setWorkflowRunnerOpen(false)}
+            workspaceRoot={workspaceRoot}
+            initialQuery={workflowRunnerQuery}
+            onHandoffToChat={(prompt) => {
+              setDraft(prompt);
+              writeDraftStorage(selectedIdRef.current, prompt);
+              focusComposerAtEnd(prompt);
+            }}
+          />
+        </Suspense>
+      )}
+      {dbDrawerOpen && (
+        <Suspense fallback={null}>
+          <DatabaseConnectorDrawer
+            open={dbDrawerOpen}
+            initialTab={dbDrawerTab}
+            initialConnectionId={dbDrawerConnId}
+            workspaceRoot={workspaceRoot}
+            onClose={() => setDbDrawerOpen(false)}
+            onAttachToChat={(prompt) => {
+              setDraft(prompt);
+              writeDraftStorage(selectedIdRef.current, prompt);
+              focusComposerAtEnd(prompt);
+            }}
+          />
+        </Suspense>
+      )}
+      {handoffModalOpen && (
+        <Suspense fallback={null}>
+          <SessionHandoffModal
+            open={handoffModalOpen} sessionId={selectedId} sessionTitle={sessionTitle} currentHarness={activeHarness} workingDir={workspaceRoot} messages={persistedMessages} cliHarnesses={cliHarnesses} cliPrefsMap={cliPrefsMap}
+            onClose={() => setHandoffModalOpen(false)}
+            onSwitchInPlace={(next) => { void handleHandoff(next); setHandoffModalOpen(false); }}
+            onCreateContinuedSession={(created, seedPrompt) => { onSessionsMutated?.(); selectSession(created.session.id); setDraft(seedPrompt); writeDraftStorage(created.session.id, seedPrompt); }}
+          />
+        </Suspense>
+      )}
       </div>
     </div>
   );

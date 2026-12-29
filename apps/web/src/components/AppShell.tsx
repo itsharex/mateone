@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import {
   Bot,
   Brain,
@@ -26,14 +26,18 @@ import { useI18n } from '../i18n';
 import { apiRequest, type AccountProfile } from '../lib/api';
 import { getMainHeaderLeftPaddingClass, useDesktopChrome } from '../lib/desktopChrome';
 import type { NavSection } from '../lib/router';
-import { CommandPaletteModal } from './CommandPaletteModal';
+const CommandPaletteModal = lazy(() =>
+  import('./CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal })),
+);
 import { DesktopWindowControls } from './DesktopWindowControls';
-import { ShortcutCheatSheetModal } from './ShortcutCheatSheetModal';
+const ShortcutCheatSheetModal = lazy(() =>
+  import('./ShortcutCheatSheetModal').then((m) => ({ default: m.ShortcutCheatSheetModal })),
+);
 import { DeviceStatusModal } from '../features/devices/status/DeviceStatusModal';
-import {
-  DevToolkitModal,
-  OPEN_DEV_TOOLKIT_EVENT,
-} from '../features/workbench/DevToolkitModal';
+const DevToolkitModal = lazy(() =>
+  import('../features/workbench/DevToolkitModal').then((m) => ({ default: m.DevToolkitModal })),
+);
+const OPEN_DEV_TOOLKIT_EVENT = 'mateone:open-dev-toolkit';
 import { DeviceStatusHeaderPill } from '../features/devices/status/DeviceStatusHeaderPill';
 import { NewDeviceArrivalToast } from '../features/devices/status/NewDeviceArrivalToast';
 import { ControlledBanner } from '../features/devices/status/ControlledBanner';
@@ -152,12 +156,13 @@ export function AppShell({
   }, [onNewChat, onSelectSection]);
 
   useEffect(() => {
+    if (children) return;
     apiRequest<HealthSummary>('/api/v1/health')
       .then(setHealth)
       .catch(() => {
         // tolerate backend offline during standalone frontend preview
       });
-  }, []);
+  }, [children]);
 
   const navItems: { id: NavSection; label: string; icon: typeof Inbox }[] = [
     { id: 'chat', label: t('nav.newTask'), icon: MessageSquare },
@@ -392,22 +397,34 @@ export function AppShell({
           )}
         </main>
       </div>
-      <CommandPaletteModal
-        open={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        navItems={navItems}
-        onSelectSection={onSelectSection}
-        onNewChat={onNewChat}
-        onStartCompanionChat={onStartCompanionChat}
-      />
-      <ShortcutCheatSheetModal
-        open={shortcutsOpen}
-        onClose={() => setShortcutsOpen(false)}
-      />
-      <DevToolkitModal
-        open={toolkitOpen}
-        onClose={() => setToolkitOpen(false)}
-      />
+      {cmdOpen && (
+        <Suspense fallback={null}>
+          <CommandPaletteModal
+            open={cmdOpen}
+            onClose={() => setCmdOpen(false)}
+            navItems={navItems}
+            onSelectSection={onSelectSection}
+            onNewChat={onNewChat}
+            onStartCompanionChat={onStartCompanionChat}
+          />
+        </Suspense>
+      )}
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutCheatSheetModal
+            open={shortcutsOpen}
+            onClose={() => setShortcutsOpen(false)}
+          />
+        </Suspense>
+      )}
+      {toolkitOpen && (
+        <Suspense fallback={null}>
+          <DevToolkitModal
+            open={toolkitOpen}
+            onClose={() => setToolkitOpen(false)}
+          />
+        </Suspense>
+      )}
       <DeviceStatusModal onNavigateSection={(sec) => onSelectSection(sec)} />
       <NewDeviceArrivalToast />
       <ControlledBanner />
