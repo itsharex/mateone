@@ -88,6 +88,8 @@ export function GitStudioView({
   const [focusFilePath, setFocusFilePath] = useState<string | null>(() => initialTarget?.preferredFilePath ?? null);
   const [logPathFilter, setLogPathFilter] = useState<string | null>(null);
   const [readerFilePath, setReaderFilePath] = useState<string | null>(() => initialTarget?.path ?? null);
+  const [readerExtraPaths, setReaderExtraPaths] = useState<string[]>(() => initialTarget?.paths ?? []);
+  const [readerOpenNonce, setReaderOpenNonce] = useState<number>(() => initialTarget?.openNonce ?? 0);
   const [readerLine, setReaderLine] = useState<number | null>(() => initialTarget?.line ?? null);
   const [readerSnippet, setReaderSnippet] = useState<CodeSnippetPayload | null>(
     () => initialTarget?.snippet ?? null,
@@ -207,12 +209,16 @@ export function GitStudioView({
   useEffect(() => {
     if (!initialTarget) return;
     if (initialTarget.rootPath && initialTarget.rootPath.trim() && initialTarget.rootPath.trim() !== '.') {
-      setRootPath(initialTarget.rootPath.trim());
+      const nextRoot = initialTarget.rootPath.trim();
+      setRootPath(nextRoot);
+      addRecentWorkspaceRoot(nextRoot);
     }
     if (initialTarget.tab) switchTab(initialTarget.tab);
     if (initialTarget.commitOid) setFocusCommitOid(initialTarget.commitOid);
     if (initialTarget.preferredFilePath) setFocusFilePath(initialTarget.preferredFilePath);
     if (initialTarget.path !== undefined) setReaderFilePath(initialTarget.path ?? null);
+    setReaderExtraPaths(initialTarget.paths ?? []);
+    if (initialTarget.openNonce !== undefined) setReaderOpenNonce(initialTarget.openNonce);
     if (initialTarget.line !== undefined) setReaderLine(initialTarget.line ?? null);
     if (initialTarget.snippet !== undefined) setReaderSnippet(initialTarget.snippet ?? null);
     if (initialTarget.prNumber !== undefined) setPrNumber(initialTarget.prNumber ?? null);
@@ -583,6 +589,8 @@ export function GitStudioView({
                   isActive={tab === 'reader'}
                   onRepoMutated={forceRefreshAll}
                   initialFilePath={readerFilePath}
+                  initialExtraPaths={readerExtraPaths}
+                  initialOpenNonce={readerOpenNonce}
                   initialLine={readerLine}
                   initialSnippet={readerSnippet}
                   onOpenFileHistory={(path) => {

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   ArrowLeftToLine,
   ArrowRight,
@@ -80,6 +82,8 @@ export interface GitCodeReaderPanelProps {
   isActive?: boolean;
   onRepoMutated?: () => Promise<void> | void;
   initialFilePath?: string | null;
+  initialExtraPaths?: string[];
+  initialOpenNonce?: number;
   initialLine?: number | null;
   initialSnippet?: CodeSnippetPayload | null;
   onOpenFileHistory: (path: string) => void;
@@ -90,6 +94,18 @@ export interface GitCodeReaderPanelProps {
 
 const CODE_ROW_HEIGHT = 20;
 const READER_TREE_WIDTH_KEY = 'mateone.gitStudio.readerTreeWidth';
+
+function isMarkdownPath(path?: string | null): boolean {
+  if (!path) return false;
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith('.md') ||
+    lower.endsWith('.markdown') ||
+    lower.endsWith('.mdx') ||
+    lower.endsWith('.mdown') ||
+    lower.endsWith('.mkd')
+  );
+}
 
 function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
@@ -177,6 +193,8 @@ export function GitCodeReaderPanel({
   isActive = true,
   onRepoMutated,
   initialFilePath,
+  initialExtraPaths,
+  initialOpenNonce,
   initialLine,
   initialSnippet,
   onOpenFileHistory,
@@ -230,6 +248,7 @@ export function GitCodeReaderPanel({
   // Default OFF for instant clean code opening (zero unexplained username column).
   const [showBlame, setShowBlame] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [markdownPreview, setMarkdownPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [highlightLine, setHighlightLine] = useState<number | null>(null);
   const [selStart, setSelStart] = useState<number | null>(null);
@@ -511,20 +530,84 @@ export function GitCodeReaderPanel({
     [rootPath, showBlame, loadBlameForTab, openVirtualSnippet],
   );
 
+  const dirCacheRef = useRef(dirCache);
+  dirCacheRef.current = dirCache;
+
+  const expandAncestorsForFile = useCallback(
+    (relPath: string) => {
+      const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      const parts = normalized.split('/').filter(Boolean);
+      if (parts.length <= 1) return;
+      const ancestors: string[] = [];
+      for (let i = 1; i < parts.length; i += 1) {
+        ancestors.push(parts.slice(0, i).join('/'));
+      }
+      setExpandedDirs((prev) => {
+        const next = new Set(prev);
+        for (const dir of ancestors) next.add(dir);
+        return next;
+      });
+      for (const dir of ancestors) {
+        if (!dirCacheRef.current.has(dir)) {
+          void loadDirectory(dir);
+        }
+      }
+    },
+    [loadDirectory],
+  );
+
   useEffect(() => {
-    if (initialFilePath && rootPath && rootPath !== '.') {
-      void openFile(initialFilePath, initialLine ?? undefined, initialSnippet);
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const extras = initialExtraPaths ?? [];
+    for (const p of [...extras, ...(initialFilePath ? [initialFilePath] : [])]) {
+      const trimmed = p?.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        ordered.push(trimmed);
+      }
+    }
+
+    if (ordered.length > 0) {
+      const primary = initialFilePath?.trim() || ordered[0];
+      for (const p of ordered) {
+        if (p !== primary) {
+          void openFile(p);
+        }
+      }
+      expandAncestorsForFile(primary);
+      if (rootPath && rootPath !== '.') {
+        void openFile(primary, initialLine ?? undefined, initialSnippet);
+      } else if (initialSnippet) {
+        openVirtualSnippet(initialSnippet, initialLine);
+      } else {
+        void openFile(primary, initialLine ?? undefined);
+      }
     } else if (initialSnippet) {
       openVirtualSnippet(initialSnippet, initialLine);
-    } else if (initialFilePath) {
-      void openFile(initialFilePath, initialLine ?? undefined);
     }
-  }, [initialFilePath, initialLine, initialSnippet, rootPath, openFile, openVirtualSnippet]);
+  }, [
+    initialFilePath,
+    initialExtraPaths,
+    initialOpenNonce,
+    initialLine,
+    initialSnippet,
+    rootPath,
+    openFile,
+    openVirtualSnippet,
+    expandAncestorsForFile,
+  ]);
 
   const activeTab = useMemo(
     () => tabs.find((tb) => tb.path === activePath) ?? null,
     [tabs, activePath],
   );
+
+  useEffect(() => {
+    if (!isMarkdownPath(activeTab?.path) || editing) {
+      setMarkdownPreview(false);
+    }
+  }, [activeTab?.path, editing]);
 
   const toggleBlame = () => {
     const next = !showBlame;
@@ -1497,6 +1580,26 @@ export function GitCodeReaderPanel({
                   <span>{t('gitStudio.reader.sendToChat')}</span>
                 </button>
               )}
+              {activeTab.data && !activeTab.data.binary && isMarkdownPath(activeTab.path) && !editing && (
+                <button
+                  type="button"
+                  data-testid="reader-markdown-preview-toggle"
+                  onClick={() => setMarkdownPreview((v) => !v)}
+                  className="mo-hover inline-flex h-6 cursor-pointer items-center gap-1 rounded border px-2 font-medium"
+                  style={{
+                    borderColor: markdownPreview ? 'rgba(16, 185, 129, 0.45)' : 'var(--mo-border-default)',
+                    backgroundColor: markdownPreview ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
+                    color: markdownPreview ? '#059669' : 'var(--mo-fg-secondary)',
+                  }}
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>
+                    {markdownPreview
+                      ? t('gitStudio.reader.markdownSource')
+                      : t('gitStudio.reader.markdownPreview')}
+                  </span>
+                </button>
+              )}
               {activeTab.data && !activeTab.data.readonly && (
                 <>
                   <button
@@ -1716,6 +1819,96 @@ export function GitCodeReaderPanel({
               style={{ color: 'var(--mo-fg-primary)' }}
               spellCheck={false}
             />
+          ) : markdownPreview && !editing && activeTab.data && !activeTab.data.binary && isMarkdownPath(activeTab.path) ? (
+            <div
+              data-testid="reader-markdown-preview"
+              className="mx-auto max-w-4xl px-6 py-5 font-sans text-[13.5px] leading-[1.7]"
+              style={{ color: 'var(--mo-fg-primary)' }}
+            >
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  h1: ({ children }) => (
+                    <h1
+                      className="mb-3 border-b pb-1.5 text-xl font-bold"
+                      style={{ borderColor: 'var(--mo-border-default)' }}
+                    >
+                      {children}
+                    </h1>
+                  ),
+                  h2: ({ children }) => (
+                    <h2
+                      className="mb-2 mt-5 border-b pb-1 text-lg font-semibold"
+                      style={{ borderColor: 'var(--mo-border-default)' }}
+                    >
+                      {children}
+                    </h2>
+                  ),
+                  h3: ({ children }) => <h3 className="mb-1.5 mt-4 text-base font-semibold">{children}</h3>,
+                  p: ({ children }) => <p className="my-2">{children}</p>,
+                  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>,
+                  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-6">{children}</ol>,
+                  blockquote: ({ children }) => (
+                    <blockquote
+                      className="my-3 border-l-2 pl-3 italic"
+                      style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
+                    >
+                      {children}
+                    </blockquote>
+                  ),
+                  pre: ({ children }) => (
+                    <pre
+                      className="my-3 overflow-x-auto rounded-lg border p-3 font-mono text-[12px] leading-[1.55]"
+                      style={{
+                        borderColor: 'var(--mo-border-default)',
+                        backgroundColor: 'var(--mo-bg-surface)',
+                      }}
+                    >
+                      {children}
+                    </pre>
+                  ),
+                  code: ({ className, children }) =>
+                    className ? (
+                      <code className={className}>{children}</code>
+                    ) : (
+                      <code
+                        className="rounded px-1 py-0.5 font-mono text-[12px]"
+                        style={{ backgroundColor: 'var(--mo-bg-surface)' }}
+                      >
+                        {children}
+                      </code>
+                    ),
+                  table: ({ children }) => (
+                    <div className="my-3 overflow-x-auto">
+                      <table
+                        className="w-full border-collapse text-xs"
+                        style={{ borderColor: 'var(--mo-border-default)' }}
+                      >
+                        {children}
+                      </table>
+                    </div>
+                  ),
+                  th: ({ children }) => (
+                    <th
+                      className="border px-2.5 py-1.5 text-left font-semibold"
+                      style={{
+                        borderColor: 'var(--mo-border-default)',
+                        backgroundColor: 'var(--mo-bg-surface)',
+                      }}
+                    >
+                      {children}
+                    </th>
+                  ),
+                  td: ({ children }) => (
+                    <td className="border px-2.5 py-1.5" style={{ borderColor: 'var(--mo-border-default)' }}>
+                      {children}
+                    </td>
+                  ),
+                }}
+              >
+                {activeTab.dirty ? activeTab.draft : activeTab.data.content}
+              </ReactMarkdown>
+            </div>
           ) : (
             <div className="min-w-fit">
               {activeTab.data?.truncated && (

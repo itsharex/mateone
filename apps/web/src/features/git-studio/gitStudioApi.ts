@@ -15,6 +15,8 @@ export interface OpenGitStudioDetail {
   rootPath: string;
   tab?: GitStudioTab;
   path?: string;
+  paths?: string[];
+  openNonce?: number;
   line?: number;
   commitOid?: string;
   preferredFilePath?: string;

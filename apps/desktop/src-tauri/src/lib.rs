@@ -1,3 +1,4 @@
+mod open_files;
 mod ssh_bridge;
 
 use serde::Serialize;
@@ -774,13 +775,21 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let cli_paths = open_files::extract_cli_open_paths(std::env::args().skip(1));
+    if !cli_paths.is_empty() && open_files::try_forward_paths_to_running_instance(&cli_paths) {
+        return;
+    }
+    let initial_open_targets = open_files::resolve_open_code_targets(&cli_paths);
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DaemonSupervisorState::default())
+        .manage(open_files::OpenFilesState::with_initial_targets(initial_open_targets))
         .manage(ssh_bridge::SshDesktopState::open_default())
         .setup(|app| {
             let state = app.state::<DaemonSupervisorState>();
             spawn_local_daemon(&state);
+            open_files::start_single_instance_listener(app.handle().clone());
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if use_custom_titlebar() {
                 if let Some(window) = app.get_webview_window("main") {
@@ -805,6 +814,7 @@ pub fn run() {
             desktop_window_close,
             desktop_window_start_dragging,
             desktop_print_webview,
+            open_files::subscribe_open_code_files,
             ssh_bridge::ssh_platform_profile,
             ssh_bridge::ssh_list_hosts,
             ssh_bridge::ssh_upsert_host,
@@ -846,11 +856,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building MateOne desktop application");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        RunEvent::Opened { urls } => {
+            let raws: Vec<String> = urls.into_iter().map(|u| u.to_string()).collect();
+            let targets = open_files::resolve_open_code_targets(&raws);
+            if !targets.is_empty() {
+                app_handle.state::<open_files::OpenFilesState>().push_targets(targets);
+            }
+            open_files::focus_main_window(app_handle);
+        }
+        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            open_files::cleanup_single_instance_lock();
             let state = app_handle.state::<DaemonSupervisorState>();
             stop_local_daemon(&state);
         }
+        _ => {}
     });
 }
 

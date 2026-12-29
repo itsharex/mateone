@@ -56,6 +56,129 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
+    "fileAssociations": [
+      {
+        "name": "Markdown Document",
+        "description": "Markdown Document",
+        "ext": ["md", "markdown", "mdx", "mdown", "mkd"],
+        "mimeType": "text/markdown",
+        "contentTypes": ["net.daringfireball.markdown", "public.plain-text"],
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Rust Source",
+        "description": "Rust Source File",
+        "ext": ["rs"],
+        "mimeType": "text/x-rust",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "TypeScript & JavaScript",
+        "description": "TypeScript or JavaScript Source File",
+        "ext": ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
+        "mimeType": "text/typescript",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Python Source",
+        "description": "Python Source File",
+        "ext": ["py", "pyi", "pyw"],
+        "mimeType": "text/x-python",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Go Source",
+        "description": "Go Source File",
+        "ext": ["go", "mod", "sum"],
+        "mimeType": "text/x-go",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Java, Kotlin & JVM",
+        "description": "JVM Source File",
+        "ext": ["java", "kt", "kts", "scala", "groovy", "gradle"],
+        "mimeType": "text/x-java-source",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "C, C++ & Objective-C",
+        "description": "C, C++, or Objective-C Source File",
+        "ext": ["c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "m", "mm"],
+        "mimeType": "text/x-c++src",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "C#, Swift, Zig & Dart",
+        "description": "Source Code File",
+        "ext": ["cs", "swift", "zig", "dart"],
+        "mimeType": "text/plain",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Ruby, PHP, Lua & Elixir",
+        "description": "Scripting Language Source File",
+        "ext": ["rb", "erb", "php", "lua", "ex", "exs", "erl", "hrl"],
+        "mimeType": "text/x-ruby",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Web & Stylesheets",
+        "description": "Web Markup or Stylesheet File",
+        "ext": ["html", "htm", "css", "scss", "sass", "less", "vue", "svelte", "astro", "svg"],
+        "mimeType": "text/html",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Shell & Scripts",
+        "description": "Shell Script File",
+        "ext": ["sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd"],
+        "mimeType": "text/x-shellscript",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "JSON, YAML, TOML & Config",
+        "description": "Structured Data or Configuration File",
+        "ext": ["json", "jsonc", "json5", "yaml", "yml", "toml", "xml", "ini", "cfg", "conf", "env", "properties", "plist"],
+        "mimeType": "application/json",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "SQL, Schema & DevOps",
+        "description": "Database, Schema, or DevOps File",
+        "ext": ["sql", "graphql", "gql", "proto", "prisma", "tf", "tfvars", "hcl", "dockerfile", "cmake", "mk"],
+        "mimeType": "application/sql",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Plain Text & Folders",
+        "description": "Plain Text, Code, or Folder",
+        "ext": ["txt", "log", "diff", "patch", "csv", "tsv", "gitignore", "editorconfig"],
+        "mimeType": "text/plain",
+        "contentTypes": [
+          "public.folder",
+          "public.source-code",
+          "public.script",
+          "public.plain-text",
+          "public.text",
+          "public.utf8-plain-text"
+        ],
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
     "macOS": {
       "hardenedRuntime": true,
       "entitlements": "Entitlements.plist",

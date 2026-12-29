@@ -24,6 +24,7 @@ import {
   installDesktopLinkInterceptor,
   type ParsedArtifactLink,
 } from './lib/externalLink';
+import { installDesktopOpenFilesListener } from './lib/desktopOpenFiles';
 import { OPEN_GIT_STUDIO_EVENT, type OpenGitStudioDetail } from './features/git-studio/gitStudioApi';
 import { AuthView, buildLocalOfflineProfile } from './components/AuthView';
 import { getConnectionConfig, saveConnectionConfig } from './lib/connection';
@@ -170,6 +171,7 @@ function WorkspaceRoot() {
   }, []);
 
   useEffect(() => installDesktopLinkInterceptor(), []);
+  useEffect(() => installDesktopOpenFilesListener(), []);
 
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   activeSessionIdRef.current = activeSessionId;

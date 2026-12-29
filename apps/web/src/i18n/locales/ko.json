@@ -4659,6 +4659,8 @@
   "gitStudio.reader.blameLoading": "Loading blame annotations (code remains readable)...",
   "gitStudio.reader.uncommitted": "Uncommitted change",
   "gitStudio.reader.viewFileDiffInLog": "View file diff in Log",
+  "gitStudio.reader.markdownPreview": "미리보기",
+  "gitStudio.reader.markdownSource": "소스",
   "appearance.colorScheme": "Color scheme",
   "appearance.schemeLight": "Light",
   "appearance.schemeEyecare": "Eye-Care",

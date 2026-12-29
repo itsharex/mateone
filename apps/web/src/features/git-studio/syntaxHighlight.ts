@@ -44,16 +44,16 @@ function ensureRegistered() {
   hljs.registerAliases(['ts', 'tsx', 'mts', 'cts'], { languageName: 'typescript' });
   hljs.registerAliases(['js', 'jsx', 'mjs', 'cjs'], { languageName: 'javascript' });
   hljs.registerAliases(['yml', 'toml'], { languageName: 'yaml' });
-  hljs.registerAliases(['md', 'mdx'], { languageName: 'markdown' });
-  hljs.registerAliases(['py'], { languageName: 'python' });
+  hljs.registerAliases(['md', 'markdown', 'mdx', 'mdown', 'mkd'], { languageName: 'markdown' });
+  hljs.registerAliases(['py', 'pyi', 'pyw'], { languageName: 'python' });
   hljs.registerAliases(['kt', 'kts'], { languageName: 'kotlin' });
-  hljs.registerAliases(['h'], { languageName: 'c' });
-  hljs.registerAliases(['cc', 'cxx', 'hpp'], { languageName: 'cpp' });
-  hljs.registerAliases(['scss'], { languageName: 'css' });
+  hljs.registerAliases(['h', 'm', 'mm'], { languageName: 'c' });
+  hljs.registerAliases(['cc', 'cxx', 'hh', 'hpp', 'hxx'], { languageName: 'cpp' });
+  hljs.registerAliases(['scss', 'sass', 'less'], { languageName: 'css' });
   hljs.registerAliases(['patch'], { languageName: 'diff' });
-  hljs.registerAliases(['html', 'htm', 'svg'], { languageName: 'xml' });
-  hljs.registerAliases(['sh', 'zsh', 'shell', 'console'], { languageName: 'bash' });
-  hljs.registerAliases(['jsonc'], { languageName: 'json' });
+  hljs.registerAliases(['html', 'htm', 'svg', 'vue', 'svelte', 'astro', 'plist'], { languageName: 'xml' });
+  hljs.registerAliases(['sh', 'zsh', 'fish', 'shell', 'console'], { languageName: 'bash' });
+  hljs.registerAliases(['jsonc', 'json5'], { languageName: 'json' });
 }
 
 export function inferLanguageFromPath(path?: string | null): string | undefined {
@@ -61,6 +61,7 @@ export function inferLanguageFromPath(path?: string | null): string | undefined 
   const lower = path.toLowerCase();
   const name = lower.split('/').pop() ?? lower;
   if (name === 'dockerfile') return 'bash';
+  if (name === 'makefile' || name.endsWith('.cmake') || name.endsWith('.mk')) return 'bash';
   if (name === 'cargo.toml' || name.endsWith('.toml')) return 'yaml';
   const ext = name.includes('.') ? name.split('.').pop() ?? '' : '';
   switch (ext) {
@@ -78,37 +79,60 @@ export function inferLanguageFromPath(path?: string | null): string | undefined 
       return 'javascript';
     case 'json':
     case 'jsonc':
+    case 'json5':
       return 'json';
     case 'yml':
     case 'yaml':
       return 'yaml';
     case 'md':
+    case 'markdown':
     case 'mdx':
+    case 'mdown':
+    case 'mkd':
       return 'markdown';
     case 'py':
+    case 'pyi':
+    case 'pyw':
       return 'python';
     case 'go':
       return 'go';
     case 'java':
       return 'java';
+    case 'kt':
+    case 'kts':
+      return 'kotlin';
+    case 'swift':
+      return 'swift';
     case 'c':
     case 'h':
+    case 'm':
+    case 'mm':
       return 'c';
     case 'cc':
     case 'cpp':
+    case 'cxx':
+    case 'hh':
     case 'hpp':
+    case 'hxx':
       return 'cpp';
     case 'css':
     case 'scss':
+    case 'sass':
+    case 'less':
       return 'css';
     case 'html':
     case 'htm':
     case 'svg':
     case 'xml':
+    case 'vue':
+    case 'svelte':
+    case 'astro':
+    case 'plist':
       return 'xml';
     case 'sh':
     case 'bash':
     case 'zsh':
+    case 'fish':
       return 'bash';
     case 'sql':
       return 'sql';

@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildOpenGitStudioDetails,
+  installDesktopOpenFilesListener,
+  type DesktopOpenCodeTarget,
+} from '../desktopOpenFiles';
+import { OPEN_GIT_STUDIO_EVENT, type OpenGitStudioDetail } from '../../features/git-studio/gitStudioApi';
+import tauriConfigRaw from '../../../../desktop/src-tauri/tauri.conf.json?raw';
+
+interface TauriFileAssociation {
+  name?: string;
+  description?: string;
+  ext: string[];
+  mimeType?: string;
+  contentTypes?: string[];
+  role?: string;
+  rank?: string;
+}
+
+describe('desktopOpenFiles', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('groups multiple opened files from the same repo into one OpenGitStudioDetail', () => {
+    const targets: DesktopOpenCodeTarget[] = [
+      { rootPath: '/repo/mateone', filePath: 'src/main.rs', tab: 'reader', isGitRepo: true },
+      { rootPath: '/repo/mateone', filePath: 'README.md', tab: 'reader', isGitRepo: true },
+      { rootPath: '/repo/mateone', filePath: 'apps/web/index.ts', tab: 'reader', isGitRepo: true },
+    ];
+    const details = buildOpenGitStudioDetails(targets, 100);
+    expect(details).toHaveLength(1);
+    expect(details[0]).toEqual({
+      rootPath: '/repo/mateone',
+      tab: 'reader',
+      path: 'src/main.rs',
+      paths: ['src/main.rs', 'README.md', 'apps/web/index.ts'],
+      openNonce: 100,
+    });
+  });
+
+  it('handles folders and standalone markdown files outside git repos', () => {
+    const targets: DesktopOpenCodeTarget[] = [
+      { rootPath: '/Users/dev/project', filePath: null, tab: 'reader', isGitRepo: true },
+      { rootPath: '/Users/dev/notes', filePath: 'draft.md', tab: 'reader', isGitRepo: false },
+    ];
+    const details = buildOpenGitStudioDetails(targets, 50);
+    expect(details).toEqual([
+      { rootPath: '/Users/dev/project', tab: 'reader', openNonce: 50 },
+      {
+        rootPath: '/Users/dev/notes',
+        tab: 'reader',
+        path: 'draft.md',
+        paths: ['draft.md'],
+        openNonce: 51,
+      },
+    ]);
+  });
+
+  it('handles both cold-start invoke return and warm-start channel callback', async () => {
+    const dispatched: OpenGitStudioDetail[] = [];
+    let registeredCb: ((msg: unknown) => void) | null = null;
+
+    const fakeStorage = new Map<string, string>();
+    const fakeWindow = {
+      location: { search: '' },
+      localStorage: {
+        getItem: (k: string) => fakeStorage.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          fakeStorage.set(k, v);
+        },
+        removeItem: (k: string) => {
+          fakeStorage.delete(k);
+        },
+      },
+      dispatchEvent: (ev: Event) => {
+        if (ev.type === OPEN_GIT_STUDIO_EVENT) {
+          dispatched.push((ev as CustomEvent<OpenGitStudioDetail>).detail);
+        }
+        return true;
+      },
+      __TAURI_INTERNALS__: {
+        transformCallback: (cb: (msg: unknown) => void) => {
+          registeredCb = cb;
+          return 42;
+        },
+        invoke: vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+          expect(cmd).toBe('subscribe_open_code_files');
+          expect(args?.onEvent).toBe('__CHANNEL__:42');
+          return [
+            { rootPath: '/repo/a', filePath: 'README.md', tab: 'reader', isGitRepo: true },
+          ] as DesktopOpenCodeTarget[];
+        }),
+      },
+    };
+
+    vi.stubGlobal('window', fakeWindow);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true } as Response)),
+    );
+
+    const dispose = installDesktopOpenFilesListener();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0].rootPath).toBe('/repo/a');
+    expect(dispatched[0].tab).toBe('reader');
+    expect(dispatched[0].path).toBe('README.md');
+
+    expect(registeredCb).not.toBeNull();
+    registeredCb!([
+      { rootPath: '/repo/b', filePath: 'src/lib.rs', tab: 'reader', isGitRepo: true },
+      { rootPath: '/repo/b', filePath: 'docs/guide.md', tab: 'reader', isGitRepo: true },
+    ]);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(dispatched).toHaveLength(2);
+    expect(dispatched[1].rootPath).toBe('/repo/b');
+    expect(dispatched[1].paths).toEqual(['src/lib.rs', 'docs/guide.md']);
+    expect(dispatched[1].openNonce).toBeGreaterThan(dispatched[0].openNonce!);
+
+    dispose();
+  });
+
+  it('declares comprehensive code, markdown, and folder fileAssociations in tauri.conf.json', () => {
+    const parsed = JSON.parse(tauriConfigRaw) as {
+      bundle?: { fileAssociations?: TauriFileAssociation[] };
+    };
+    const associations = parsed.bundle?.fileAssociations ?? [];
+    expect(associations.length).toBeGreaterThanOrEqual(10);
+
+    const allExts = new Set<string>();
+    const allContentTypes = new Set<string>();
+    for (const assoc of associations) {
+      expect(assoc.ext.length).toBeGreaterThan(0);
+      expect(assoc.role).toBe('Editor');
+      expect(assoc.rank).toBe('Alternate');
+      for (const ext of assoc.ext) allExts.add(ext);
+      for (const ct of assoc.contentTypes ?? []) allContentTypes.add(ct);
+    }
+
+    for (const ext of [
+      'md',
+      'markdown',
+      'mdx',
+      'rs',
+      'ts',
+      'tsx',
+      'py',
+      'go',
+      'java',
+      'c',
+      'cpp',
+      'json',
+      'yaml',
+      'toml',
+      'sql',
+      'sh',
+    ]) {
+      expect(allExts.has(ext)).toBe(true);
+    }
+
+    for (const uti of ['public.folder', 'public.source-code', 'net.daringfireball.markdown']) {
+      expect(allContentTypes.has(uti)).toBe(true);
+    }
+  });
+});
