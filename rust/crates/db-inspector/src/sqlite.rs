@@ -15,10 +15,16 @@ pub async fn run_sqlite_checks(
     file_path: Option<&str>,
     report: &mut InspectionReport,
 ) {
-    // 1. Storage & fragmentation metrics
-    let page_count = scalar_i64(driver, "PRAGMA page_count").await.unwrap_or(0);
-    let page_size = scalar_i64(driver, "PRAGMA page_size").await.unwrap_or(4096);
-    let freelist_count = scalar_i64(driver, "PRAGMA freelist_count").await.unwrap_or(0);
+    // 1. Storage & fragmentation metrics (run independent scalar pragmas concurrently)
+    let (page_count_opt, page_size_opt, freelist_opt, journal_opt) = tokio::join!(
+        scalar_i64(driver, "PRAGMA page_count"),
+        scalar_i64(driver, "PRAGMA page_size"),
+        scalar_i64(driver, "PRAGMA freelist_count"),
+        scalar_str(driver, "PRAGMA journal_mode"),
+    );
+    let page_count = page_count_opt.unwrap_or(0);
+    let page_size = page_size_opt.unwrap_or(4096);
+    let freelist_count = freelist_opt.unwrap_or(0);
     let total_bytes = page_count.saturating_mul(page_size);
     let free_bytes = freelist_count.saturating_mul(page_size);
     let frag_pct = if page_count > 0 {
@@ -30,9 +36,7 @@ pub async fn run_sqlite_checks(
     report.metrics.insert("reclaimableBytes".into(), json!(free_bytes));
     report.metrics.insert("fragmentationPct".into(), json!(format!("{frag_pct:.1}%")));
 
-    let journal_mode = scalar_str(driver, "PRAGMA journal_mode")
-        .await
-        .unwrap_or_else(|| "unknown".into());
+    let journal_mode = journal_opt.unwrap_or_else(|| "unknown".into());
     report.metrics.insert("journalMode".into(), json!(journal_mode));
 
     if !journal_mode.eq_ignore_ascii_case("wal") && total_bytes > 1024 * 1024 {
@@ -129,14 +133,33 @@ pub async fn run_sqlite_checks(
         }),
     }
 
-    // 4. Schema hygiene: tables without explicit primary key
+    // 4. Schema hygiene: tables without explicit primary key via fast single-pragma probe
     let tables = driver.list_tables(None, None).await.unwrap_or_default();
     report.metrics.insert("tableCount".into(), json!(tables.len()));
     let mut keyless = Vec::new();
-    for t in tables.iter().filter(|t| t.table_type == "TABLE").take(50) {
-        if let Ok(detail) = driver.describe_table(None, &t.name).await {
-            if detail.primary_key.is_empty() {
-                keyless.push(t.name.clone());
+    let table_names: Vec<String> = tables
+        .iter()
+        .filter(|t| t.table_type == "TABLE")
+        .take(100)
+        .map(|t| t.name.clone())
+        .collect();
+    // Single-pass SQLite pragma_table_info subquery avoids N+1 connection opens.
+    let batch_sql = "SELECT m.name FROM sqlite_master m \
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' \
+        AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) p WHERE p.pk > 0) \
+        ORDER BY m.name LIMIT 100";
+    if let Ok((_, rows)) = driver.probe_rows(batch_sql, 100, PROBE_TIMEOUT_SECS).await {
+        for r in rows {
+            if let Some(name) = r.first().map(val_as_str).filter(|s| !s.is_empty()) {
+                keyless.push(name);
+            }
+        }
+    } else {
+        for name in table_names.into_iter().take(50) {
+            if let Ok(detail) = driver.describe_table(None, &name).await {
+                if detail.primary_key.is_empty() {
+                    keyless.push(name);
+                }
             }
         }
     }

@@ -9,18 +9,38 @@ use crate::model::{
 const PROBE_TIMEOUT_SECS: u64 = 8;
 
 pub async fn run_clickhouse_checks(driver: &dyn DbDriver, report: &mut InspectionReport) {
-    // 1. Active parts / too-many-parts risk
-    match driver
-        .probe_rows(
+    // Run independent ClickHouse system-view probes concurrently to cut remote latency ~3x.
+    let (parts_res, disks_res, qlog_res, repl_res) = tokio::join!(
+        driver.probe_rows(
             "SELECT database, table, count() AS active_parts, sum(bytes_on_disk) AS bytes \
              FROM system.parts WHERE active = 1 \
              GROUP BY database, table HAVING active_parts >= 100 \
              ORDER BY active_parts DESC LIMIT 10",
             10,
             PROBE_TIMEOUT_SECS,
-        )
-        .await
-    {
+        ),
+        driver.probe_rows(
+            "SELECT name, free_space, total_space FROM system.disks LIMIT 10",
+            10,
+            PROBE_TIMEOUT_SECS,
+        ),
+        driver.probe_rows(
+            "SELECT query_duration_ms, left(query, 140) FROM system.query_log \
+             WHERE type = 'QueryFinish' AND event_time > now() - INTERVAL 1 DAY AND query_duration_ms >= 2000 \
+             ORDER BY query_duration_ms DESC LIMIT 5",
+            5,
+            PROBE_TIMEOUT_SECS,
+        ),
+        driver.probe_rows(
+            "SELECT database, table, queue_size, absolute_delay FROM system.replicas \
+             WHERE queue_size > 20 OR absolute_delay > 60 LIMIT 5",
+            5,
+            PROBE_TIMEOUT_SECS,
+        ),
+    );
+
+    // 1. Active parts / too-many-parts risk
+    match parts_res {
         Ok((_, rows)) => {
             report.metrics.insert("hotPartTables".into(), json!(rows.len()));
             report.checks.push(InspectionCheck {
@@ -48,14 +68,7 @@ pub async fn run_clickhouse_checks(driver: &dyn DbDriver, report: &mut Inspectio
     }
 
     // 2. Disk free space
-    match driver
-        .probe_rows(
-            "SELECT name, free_space, total_space FROM system.disks LIMIT 10",
-            10,
-            PROBE_TIMEOUT_SECS,
-        )
-        .await
-    {
+    match disks_res {
         Ok((_, rows)) => {
             for r in rows {
                 let name = val_as_str(&r[0]);
@@ -87,16 +100,7 @@ pub async fn run_clickhouse_checks(driver: &dyn DbDriver, report: &mut Inspectio
     }
 
     // 3. Recent slow queries (graceful skip when query_log disabled)
-    match driver
-        .probe_rows(
-            "SELECT query_duration_ms, left(query, 140) FROM system.query_log \
-             WHERE type = 'QueryFinish' AND event_time > now() - INTERVAL 1 DAY AND query_duration_ms >= 2000 \
-             ORDER BY query_duration_ms DESC LIMIT 5",
-            5,
-            PROBE_TIMEOUT_SECS,
-        )
-        .await
-    {
+    match qlog_res {
         Ok((_, rows)) => {
             report.metrics.insert("slowQueries24h".into(), json!(rows.len()));
             report.checks.push(InspectionCheck {
@@ -122,15 +126,7 @@ pub async fn run_clickhouse_checks(driver: &dyn DbDriver, report: &mut Inspectio
     }
 
     // 4. Replication queue lag
-    if let Ok((_, rows)) = driver
-        .probe_rows(
-            "SELECT database, table, queue_size, absolute_delay FROM system.replicas \
-             WHERE queue_size > 20 OR absolute_delay > 60 LIMIT 5",
-            5,
-            PROBE_TIMEOUT_SECS,
-        )
-        .await
-    {
+    if let Ok((_, rows)) = repl_res {
         if !rows.is_empty() {
             let sample = rows
                 .first()

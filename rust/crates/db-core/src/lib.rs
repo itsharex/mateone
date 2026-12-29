@@ -5,6 +5,7 @@ pub mod driver;
 pub mod drivers;
 pub mod error;
 pub mod model;
+pub mod payload_guard;
 pub mod pool;
 pub mod vault;
 
@@ -18,6 +19,10 @@ pub use model::{
     ColumnInfo, DbCapabilities, DbConnectionAsset, DbConnectionStatus, DbEngine, DbEnvironment,
     DbFingerprint, DbSslMode, DbWireFamily, DiscoveredDataSource, ExplainResult, ForeignKeyInfo,
     IndexInfo, QueryResult, SchemaOverview, TableDetail, TableSummary, UpsertDbConnectionRequest,
+};
+pub use payload_guard::{
+    enforce_payload_budget, estimate_value_bytes, truncate_cell_value, MAX_CELL_CHARS,
+    MAX_PAYLOAD_BYTES,
 };
 pub use pool::DbConnectionManager;
 pub use vault::DbConnectionStore;

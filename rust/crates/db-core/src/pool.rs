@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mateone_ssh_core::{EphemeralSshTunnel, SshConnectionPool};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex as AsyncMutex, RwLock};
 
 use crate::driver::DbDriver;
 use crate::drivers::clickhouse::ClickHouseDriver;
@@ -26,6 +26,7 @@ pub struct DbConnectionManager {
     store: Arc<DbConnectionStore>,
     ssh_pool: Arc<SshConnectionPool>,
     active: RwLock<HashMap<String, ActiveDriverEntry>>,
+    connecting: parking_lot::Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
 impl DbConnectionManager {
@@ -34,6 +35,7 @@ impl DbConnectionManager {
             store,
             ssh_pool,
             active: RwLock::new(HashMap::new()),
+            connecting: parking_lot::Mutex::new(HashMap::new()),
         }
     }
 
@@ -43,6 +45,7 @@ impl DbConnectionManager {
 
     pub async fn invalidate(&self, id: &str) {
         self.active.write().await.remove(id);
+        self.connecting.lock().remove(id);
     }
 
     pub async fn get_or_connect(&self, id_or_name: &str) -> Result<(DbConnectionAsset, Arc<dyn DbDriver>), DbError> {
@@ -51,9 +54,31 @@ impl DbConnectionManager {
             .get(id_or_name)
             .ok_or_else(|| DbError::NotFound(id_or_name.to_string()))?;
 
+        // Fast path: live cached handle with matching updated_at_ms
         if let Some(entry) = self.active.read().await.get(&asset.id) {
-            if entry.updated_at_ms == asset.updated_at_ms {
+            if entry.updated_at_ms == asset.updated_at_ms && entry.driver.is_alive() {
                 return Ok((asset, Arc::clone(&entry.driver)));
+            }
+        }
+
+        // Singleflight per-connection mutex prevents 50 concurrent cache-misses from dialing 50 tunnels/sockets.
+        let gate = {
+            let mut map = self.connecting.lock();
+            Arc::clone(
+                map.entry(asset.id.clone())
+                    .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
+            )
+        };
+        let _guard = gate.lock().await;
+
+        // Double-check after acquiring per-connection gate.
+        {
+            let mut active = self.active.write().await;
+            if let Some(entry) = active.get(&asset.id) {
+                if entry.updated_at_ms == asset.updated_at_ms && entry.driver.is_alive() {
+                    return Ok((asset, Arc::clone(&entry.driver)));
+                }
+                active.remove(&asset.id);
             }
         }
 

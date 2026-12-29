@@ -259,17 +259,20 @@ async fn parse_dsn_endpoint(Json(req): Json<ParseDsnReq>) -> impl IntoResponse {
 }
 
 async fn discover_endpoint(Json(req): Json<DiscoverReq>) -> impl IntoResponse {
-    let ws = req
+    let ws_owned = req
         .workspace_root
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(Path::new);
-    let mut items = discover_workspace_configs(ws);
-    if req.probe_local {
-        let local = probe_local_services().await;
-        items.extend(local);
-    }
+        .map(std::path::PathBuf::from);
+    let ws_task = tokio::task::spawn_blocking(move || discover_workspace_configs(ws_owned.as_deref()));
+    let (ws_res, local_items) = if req.probe_local {
+        tokio::join!(ws_task, probe_local_services())
+    } else {
+        (ws_task.await, Vec::new())
+    };
+    let mut items = ws_res.unwrap_or_default();
+    items.extend(local_items);
     ok_json(StatusCode::OK, json!({ "discovered": items, "count": items.len() }))
 }
 
@@ -439,6 +442,11 @@ async fn query_readonly(
             if should_mask {
                 mask_query_result(&mut result);
             }
+            let _ = mateone_db_core::enforce_payload_budget(
+                &mut result,
+                mateone_db_core::MAX_CELL_CHARS,
+                mateone_db_core::MAX_PAYLOAD_BYTES,
+            );
             if let Some(ref audit) = state.db_ops.audit {
                 audit.record(
                     &asset.id,

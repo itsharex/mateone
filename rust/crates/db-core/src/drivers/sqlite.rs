@@ -304,9 +304,12 @@ impl DbDriver for SqliteDriver {
         let sql_owned = sql.to_string();
         let limit = max_rows.clamp(1, 5000);
         let driver = Arc::new(Self { path, read_only: self.read_only });
+        let (ih_tx, ih_rx) = tokio::sync::oneshot::channel::<rusqlite::InterruptHandle>();
+        let timeout_dur = Duration::from_secs(timeout_secs.clamp(1, 120));
         let fut = spawn_blocking(move || {
             let start = Instant::now();
             let conn = driver.open_conn(force_ro)?;
+            let _ = ih_tx.send(conn.get_interrupt_handle());
             let _ = conn.busy_timeout(Duration::from_secs(timeout_secs.clamp(1, 120)));
             let mut stmt = conn
                 .prepare(&sql_owned)
@@ -316,6 +319,7 @@ impl DbDriver for SqliteDriver {
             let mut column_types = vec!["ANY".to_string(); col_count];
             let mut rows_out = Vec::new();
             let mut truncated = false;
+            let mut used_bytes = sql_owned.len() + 128;
             let mut rows = stmt
                 .query([])
                 .map_err(|e| DbError::QueryFailed(e.to_string()))?;
@@ -325,6 +329,7 @@ impl DbDriver for SqliteDriver {
                     break;
                 }
                 let mut vals = Vec::with_capacity(col_count);
+                let mut row_bytes = 2usize;
                 for i in 0..col_count {
                     let vref = row.get_ref(i).unwrap_or(ValueRef::Null);
                     if column_types[i] == "ANY" && !matches!(vref, ValueRef::Null) {
@@ -337,8 +342,23 @@ impl DbDriver for SqliteDriver {
                         }
                         .to_string();
                     }
-                    vals.push(sqlite_val_to_json(vref));
+                    let (clean, was_trunc) = crate::payload_guard::truncate_cell_value(
+                        sqlite_val_to_json(vref),
+                        crate::payload_guard::MAX_CELL_CHARS,
+                    );
+                    if was_trunc {
+                        truncated = true;
+                    }
+                    row_bytes += crate::payload_guard::estimate_value_bytes(&clean) + 1;
+                    vals.push(clean);
                 }
+                if !rows_out.is_empty()
+                    && used_bytes.saturating_add(row_bytes) > crate::payload_guard::MAX_PAYLOAD_BYTES
+                {
+                    truncated = true;
+                    break;
+                }
+                used_bytes = used_bytes.saturating_add(row_bytes);
                 rows_out.push(vals);
             }
             let row_count = rows_out.len();
@@ -356,10 +376,16 @@ impl DbDriver for SqliteDriver {
             })
         });
 
-        tokio::time::timeout(Duration::from_secs(timeout_secs.clamp(1, 120)), fut)
-            .await
-            .map_err(|_| DbError::Timeout(timeout_secs))?
-            .map_err(|e| DbError::QueryFailed(e.to_string()))?
+        match tokio::time::timeout(timeout_dur, fut).await {
+            Ok(joined) => joined.map_err(|e| DbError::QueryFailed(e.to_string()))?,
+            Err(_) => {
+                // Immediately interrupt SQLite C engine so runaway CTEs/joins release the worker thread.
+                if let Ok(ih) = ih_rx.await {
+                    ih.interrupt();
+                }
+                Err(DbError::Timeout(timeout_secs))
+            }
+        }
     }
 
     async fn execute_statement(

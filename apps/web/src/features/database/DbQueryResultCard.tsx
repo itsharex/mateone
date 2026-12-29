@@ -1,8 +1,43 @@
-import { useMemo, useState } from 'react';
-import { Copy, Download, Shield, Table2 } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Download, Search, Shield, Table2 } from 'lucide-react';
 import type { QueryResult } from './dbApi';
 
-function formatCell(value: unknown): string {
+export const RESULT_ROW_HEIGHT = 28;
+export const RESULT_VIEWPORT_HEIGHT = 288;
+export const RESULT_OVERSCAN = 12;
+
+export interface VirtualWindow {
+  start: number;
+  end: number;
+  topPad: number;
+  bottomPad: number;
+}
+
+export function computeVirtualWindow(
+  totalRows: number,
+  scrollTop: number,
+  viewportHeight = RESULT_VIEWPORT_HEIGHT,
+  rowHeight = RESULT_ROW_HEIGHT,
+  overscan = RESULT_OVERSCAN,
+): VirtualWindow {
+  if (totalRows <= 0) {
+    return { start: 0, end: 0, topPad: 0, bottomPad: 0 };
+  }
+  const safeRowH = Math.max(1, rowHeight);
+  const safeScroll = Math.max(0, scrollTop);
+  const firstVisible = Math.floor(safeScroll / safeRowH);
+  const visibleCount = Math.ceil(viewportHeight / safeRowH);
+  const start = Math.max(0, firstVisible - overscan);
+  const end = Math.min(totalRows, firstVisible + visibleCount + overscan);
+  return {
+    start,
+    end,
+    topPad: start * safeRowH,
+    bottomPad: Math.max(0, (totalRows - end) * safeRowH),
+  };
+}
+
+export function formatResultCell(value: unknown): string {
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
@@ -18,11 +53,39 @@ function escapeCsv(cell: string): string {
 export function DbQueryResultCard({ result }: { result: QueryResult }) {
   const [sortCol, setSortCol] = useState<number | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
+  const [filterText, setFilterText] = useState('');
+  const deferredFilter = useDeferredValue(filterText);
   const [copied, setCopied] = useState(false);
+  const [scrollTop, setScrollTop] = useState(0);
+  const rafRef = useRef<number | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+  }, [result]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const filteredRows = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase();
+    if (!q) return result.rows;
+    return result.rows.filter((row) =>
+      row.some((cell) => {
+        if (cell === null || cell === undefined) return false;
+        const text = typeof cell === 'string' ? cell : formatResultCell(cell);
+        return text.toLowerCase().includes(q);
+      }),
+    );
+  }, [result.rows, deferredFilter]);
 
   const sortedRows = useMemo(() => {
-    if (sortCol === null) return result.rows;
-    const copy = [...result.rows];
+    if (sortCol === null) return filteredRows;
+    const copy = [...filteredRows];
     copy.sort((a, b) => {
       const va = a[sortCol];
       const vb = b[sortCol];
@@ -32,12 +95,31 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
       if (typeof va === 'number' && typeof vb === 'number') {
         return sortAsc ? va - vb : vb - va;
       }
-      const sa = formatCell(va);
-      const sb = formatCell(vb);
+      const sa = formatResultCell(va);
+      const sb = formatResultCell(vb);
       return sortAsc ? sa.localeCompare(sb) : sb.localeCompare(sa);
     });
     return copy;
-  }, [result.rows, sortCol, sortAsc]);
+  }, [filteredRows, sortCol, sortAsc]);
+
+  const win = useMemo(
+    () => computeVirtualWindow(sortedRows.length, scrollTop),
+    [sortedRows.length, scrollTop],
+  );
+
+  const visibleSlice = useMemo(
+    () => sortedRows.slice(win.start, win.end),
+    [sortedRows, win.start, win.end],
+  );
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      setScrollTop(nextTop);
+    });
+  };
 
   const handleSort = (idx: number) => {
     if (sortCol === idx) {
@@ -51,7 +133,7 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
   const handleExportCsv = () => {
     const header = result.columns.map(escapeCsv).join(',');
     const body = sortedRows
-      .map((row) => row.map((c) => escapeCsv(formatCell(c))).join(','))
+      .map((row) => row.map((c) => escapeCsv(formatResultCell(c))).join(','))
       .join('\n');
     const blob = new Blob([`${header}\n${body}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -68,6 +150,8 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
     window.setTimeout(() => setCopied(false), 1200);
   };
 
+  const isFiltered = deferredFilter.trim().length > 0;
+
   return (
     <div
       className="overflow-hidden rounded-xl border text-xs"
@@ -83,7 +167,7 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
         <div className="flex flex-wrap items-center gap-2">
           <Table2 className="h-3.5 w-3.5" style={{ color: 'var(--mo-fg-muted)' }} />
           <span className="font-medium" style={{ color: 'var(--mo-fg-primary)' }}>
-            {result.rowCount} 行
+            {isFiltered ? `${sortedRows.length}/${result.rowCount}` : result.rowCount} 行
           </span>
           <span style={{ color: 'var(--mo-fg-muted)' }}>{result.elapsedMs} ms</span>
           {result.limitInjected && (
@@ -104,6 +188,22 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
           )}
         </div>
         <div className="flex items-center gap-1.5">
+          {result.rowCount > 20 && (
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2 h-3 w-3 opacity-50" />
+              <input
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="筛选结果..."
+                className="w-28 rounded-md border py-0.5 pr-1.5 pl-6 text-[11px] outline-none sm:w-36"
+                style={{
+                  borderColor: 'var(--mo-border-default)',
+                  backgroundColor: 'var(--mo-bg-surface)',
+                  color: 'var(--mo-fg-primary)',
+                }}
+              />
+            </div>
+          )}
           <button
             type="button"
             onClick={handleCopySql}
@@ -125,7 +225,12 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
         </div>
       </div>
 
-      <div className="max-h-72 overflow-auto">
+      <div
+        ref={scrollerRef}
+        onScroll={handleScroll}
+        className="overflow-auto"
+        style={{ maxHeight: RESULT_VIEWPORT_HEIGHT }}
+      >
         {result.columns.length === 0 ? (
           <div className="px-3 py-6 text-center" style={{ color: 'var(--mo-fg-muted)' }}>
             无返回列
@@ -154,30 +259,44 @@ export function DbQueryResultCard({ result }: { result: QueryResult }) {
               </tr>
             </thead>
             <tbody>
-              {sortedRows.map((row, rIdx) => (
-                <tr
-                  key={rIdx}
-                  className="border-b last:border-b-0 hover:bg-black/5 dark:hover:bg-white/5"
-                  style={{ borderColor: 'var(--mo-border-default)' }}
-                >
-                  {row.map((cell, cIdx) => {
-                    const isNull = cell === null || cell === undefined;
-                    return (
-                      <td
-                        key={cIdx}
-                        className="max-w-[260px] truncate px-2.5 py-1 whitespace-nowrap"
-                        style={{
-                          color: isNull ? 'var(--mo-fg-muted)' : 'var(--mo-fg-secondary)',
-                          fontStyle: isNull ? 'italic' : 'normal',
-                        }}
-                        title={formatCell(cell)}
-                      >
-                        {formatCell(cell)}
-                      </td>
-                    );
-                  })}
+              {win.topPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={result.columns.length} style={{ height: win.topPad, padding: 0 }} />
                 </tr>
-              ))}
+              )}
+              {visibleSlice.map((row, localIdx) => {
+                const absIdx = win.start + localIdx;
+                return (
+                  <tr
+                    key={absIdx}
+                    className="border-b last:border-b-0 hover:bg-black/5 dark:hover:bg-white/5"
+                    style={{ borderColor: 'var(--mo-border-default)', height: RESULT_ROW_HEIGHT }}
+                  >
+                    {row.map((cell, cIdx) => {
+                      const isNull = cell === null || cell === undefined;
+                      const formatted = isNull ? 'NULL' : formatResultCell(cell);
+                      return (
+                        <td
+                          key={cIdx}
+                          className="max-w-[260px] truncate px-2.5 py-1 whitespace-nowrap"
+                          style={{
+                            color: isNull ? 'var(--mo-fg-muted)' : 'var(--mo-fg-secondary)',
+                            fontStyle: isNull ? 'italic' : 'normal',
+                          }}
+                          title={formatted}
+                        >
+                          {formatted}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {win.bottomPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={result.columns.length} style={{ height: win.bottomPad, padding: 0 }} />
+                </tr>
+              )}
             </tbody>
           </table>
         )}

@@ -215,6 +215,13 @@ fn rows_to_query_result(rows: &[Row], max_rows: usize, elapsed_ms: u64, sql: Str
 
 #[async_trait]
 impl DbDriver for PostgresDriver {
+    fn is_alive(&self) -> bool {
+        self.client
+            .try_lock()
+            .map(|c| !c.is_closed())
+            .unwrap_or(true)
+    }
+
     async fn ping(&self) -> Result<u64, DbError> {
         let start = Instant::now();
         let client = self.client.lock().await;

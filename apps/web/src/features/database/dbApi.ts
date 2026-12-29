@@ -226,30 +226,60 @@ export interface DbInspectionReport {
   markdown?: string;
 }
 
-async function dbFetch<T>(path: string, init?: RequestInit): Promise<T> {
+const DEFAULT_DB_TIMEOUT_MS = 30_000;
+
+async function dbFetch<T>(
+  path: string,
+  init?: RequestInit & { timeoutMs?: number },
+): Promise<T> {
   const base = getConnectionConfig().localRuntimeUrl.replace(/\/+$/, '');
-  const resp = await fetch(`${base}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
-  const text = await resp.text();
-  let json: unknown = null;
+  const timeoutMs = init?.timeoutMs ?? DEFAULT_DB_TIMEOUT_MS;
+  const controller = new AbortController();
+  const externalSignal = init?.signal;
+
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timer = globalThis.setTimeout(
+    () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
+    timeoutMs,
+  );
+
   try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = { raw: text };
+    const resp = await fetch(`${base}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+    const text = await resp.text();
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = { raw: text };
+    }
+    if (!resp.ok) {
+      const errMsg =
+        json && typeof json === 'object' && 'error' in json
+          ? String((json as { error: unknown }).error)
+          : `HTTP ${resp.status}`;
+      throw new Error(errMsg);
+    }
+    return json as T;
+  } finally {
+    globalThis.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
-  if (!resp.ok) {
-    const errMsg =
-      json && typeof json === 'object' && 'error' in json
-        ? String((json as { error: unknown }).error)
-        : `HTTP ${resp.status}`;
-    throw new Error(errMsg);
-  }
-  return json as T;
 }
 
 export const listDbConnections = () => dbFetch<DbConnectionAsset[]>('/v1/db/connections');
@@ -268,10 +298,12 @@ export const deleteDbConnection = (id: string) =>
     method: 'DELETE',
   });
 
-export const testDbConnection = (id: string) =>
+export const testDbConnection = (id: string, signal?: AbortSignal) =>
   dbFetch<DbConnectionAsset>(`/v1/db/connections/${encodeURIComponent(id)}/test`, {
     method: 'POST',
     body: '{}',
+    signal,
+    timeoutMs: 15_000,
   });
 
 export const parseDbDsn = (dsn: string) =>
@@ -280,46 +312,73 @@ export const parseDbDsn = (dsn: string) =>
     body: JSON.stringify({ dsn }),
   });
 
-export const discoverDatabases = (workspaceRoot?: string, probeLocal = true) =>
+export const discoverDatabases = (
+  workspaceRoot?: string,
+  probeLocal = true,
+  signal?: AbortSignal,
+) =>
   dbFetch<{ discovered: DiscoveredDataSource[]; count: number }>('/v1/db/discover', {
     method: 'POST',
     body: JSON.stringify({ workspaceRoot, probeLocal }),
+    signal,
+    timeoutMs: 12_000,
   });
 
-export const listDbSchemas = (id: string) =>
+export const listDbSchemas = (id: string, signal?: AbortSignal) =>
   dbFetch<{ schemas: string[]; defaultSchema?: string }>(
     `/v1/db/connections/${encodeURIComponent(id)}/schemas`,
+    { signal },
   );
 
-export const listDbTables = (id: string, schema?: string, search?: string) => {
+export const listDbTables = (
+  id: string,
+  schema?: string,
+  search?: string,
+  signal?: AbortSignal,
+) => {
   const qs = new URLSearchParams();
   if (schema) qs.set('schema', schema);
   if (search) qs.set('search', search);
   const s = qs.toString();
   return dbFetch<TableSummary[]>(
     `/v1/db/connections/${encodeURIComponent(id)}/tables${s ? `?${s}` : ''}`,
+    { signal },
   );
 };
 
-export const describeDbTable = (id: string, table: string, schema?: string) => {
+export const describeDbTable = (
+  id: string,
+  table: string,
+  schema?: string,
+  signal?: AbortSignal,
+) => {
   const s = schema ? `?schema=${encodeURIComponent(schema)}` : '';
   return dbFetch<TableDetail>(
     `/v1/db/connections/${encodeURIComponent(id)}/tables/${encodeURIComponent(table)}${s}`,
+    { signal },
   );
 };
 
-export const runDbReadonlyQuery = (id: string, sql: string, maxRows?: number) =>
+export const runDbReadonlyQuery = (
+  id: string,
+  sql: string,
+  maxRows?: number,
+  signal?: AbortSignal,
+) =>
   dbFetch<QueryResult>(`/v1/db/connections/${encodeURIComponent(id)}/query`, {
     method: 'POST',
     body: JSON.stringify({ sql, maxRows }),
+    signal,
+    timeoutMs: 45_000,
   });
 
-export const explainDbSql = (id: string, sql: string) =>
+export const explainDbSql = (id: string, sql: string, signal?: AbortSignal) =>
   dbFetch<{ sql: string; planText: string; elapsedMs: number }>(
     `/v1/db/connections/${encodeURIComponent(id)}/explain`,
     {
       method: 'POST',
       body: JSON.stringify({ sql }),
+      signal,
     },
   );
 
@@ -338,10 +397,12 @@ export const executeGuardedDbSql = (connectionId: string, sql: string, approvalT
     body: JSON.stringify({ sql, approvalToken }),
   });
 
-export const inspectDatabase = (id: string) =>
+export const inspectDatabase = (id: string, signal?: AbortSignal) =>
   dbFetch<DbInspectionReport>(`/v1/db/connections/${encodeURIComponent(id)}/inspect`, {
     method: 'POST',
     body: '{}',
+    signal,
+    timeoutMs: 45_000,
   });
 
 export const listDbAudit = (connectionId?: string, limit = 100) => {

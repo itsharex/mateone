@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -69,7 +69,8 @@ export function DatabaseConnectorDrawer({
   const [dsnInput, setDsnInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingIds, setTestingIds] = useState<Set<string>>(() => new Set());
+  const [showAllTables, setShowAllTables] = useState(false);
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -91,8 +92,15 @@ export function DatabaseConnectorDrawer({
 
   // Console & inspection quick states
   const [activeId, setActiveId] = useState<string>(initialConnectionId ?? '');
+  const activeIdRef = useRef<string>(activeId);
+  activeIdRef.current = activeId;
+  const queryAbortRef = useRef<AbortController | null>(null);
+  const inspectAbortRef = useRef<AbortController | null>(null);
+  const discoverAbortRef = useRef<AbortController | null>(null);
+
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [tableSearch, setTableSearch] = useState('');
+  const deferredTableSearch = useDeferredValue(tableSearch);
   const [tableDetail, setTableDetail] = useState<TableDetail | null>(null);
   const [sqlText, setSqlText] = useState('SELECT 1 AS ok');
   const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
@@ -102,6 +110,33 @@ export function DatabaseConnectorDrawer({
   const [inspectBusy, setInspectBusy] = useState(false);
   const [auditEntries, setAuditEntries] = useState<DbAuditEntry[]>([]);
   const [auditBusy, setAuditBusy] = useState(false);
+
+  const abortAllInFlight = useCallback(() => {
+    queryAbortRef.current?.abort();
+    queryAbortRef.current = null;
+    inspectAbortRef.current?.abort();
+    inspectAbortRef.current = null;
+    discoverAbortRef.current?.abort();
+    discoverAbortRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!open) abortAllInFlight();
+    return () => abortAllInFlight();
+  }, [open, abortAllInFlight]);
+
+  const isAbortErr = (e: unknown): boolean =>
+    e instanceof DOMException
+      ? e.name === 'AbortError'
+      : e instanceof Error && (e.name === 'AbortError' || e.message.toLowerCase().includes('aborted'));
+
+  const filteredTables = useMemo(() => {
+    const q = deferredTableSearch.trim().toLowerCase();
+    if (!q) return tables;
+    return tables.filter((tb) => tb.name.toLowerCase().includes(q));
+  }, [tables, deferredTableSearch]);
+
+  const visibleTables = showAllTables ? filteredTables : filteredTables.slice(0, 60);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -113,7 +148,7 @@ export function DatabaseConnectorDrawer({
       ]);
       setConnections(conns);
       setSshHosts(hosts);
-      if (!activeId && conns.length > 0) {
+      if (!activeIdRef.current && conns.length > 0) {
         setActiveId(initialConnectionId || conns[0].id);
       }
     } catch (e) {
@@ -121,7 +156,7 @@ export function DatabaseConnectorDrawer({
     } finally {
       setLoading(false);
     }
-  }, [activeId, initialConnectionId]);
+  }, [initialConnectionId]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,15 +196,19 @@ export function DatabaseConnectorDrawer({
   };
 
   const handleDiscover = async () => {
+    discoverAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    discoverAbortRef.current = ctrl;
     setDiscovering(true);
     setError(null);
     try {
-      const res = await discoverDatabases(workspaceRoot, true);
+      const res = await discoverDatabases(workspaceRoot, true, ctrl.signal);
       setDiscovered(res.discovered);
       setNotice(`已探测到 ${res.count} 个候选数据源（密码已自动脱敏）`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!isAbortErr(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      if (discoverAbortRef.current === ctrl) discoverAbortRef.current = null;
       setDiscovering(false);
     }
   };
@@ -208,7 +247,11 @@ export function DatabaseConnectorDrawer({
   };
 
   const handleTest = async (id: string) => {
-    setTestingId(id);
+    setTestingIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
     setError(null);
     try {
       const updated = await testDbConnection(id);
@@ -218,7 +261,11 @@ export function DatabaseConnectorDrawer({
       setError(e instanceof Error ? e.message : String(e));
       await reload();
     } finally {
-      setTestingId(null);
+      setTestingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -246,30 +293,42 @@ export function DatabaseConnectorDrawer({
 
   const handleRunSql = async () => {
     if (!activeId || !sqlText.trim()) return;
+    queryAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    queryAbortRef.current = ctrl;
     setQueryBusy(true);
     setError(null);
     setExplainText(null);
     try {
-      const res = await runDbReadonlyQuery(activeId, sqlText);
+      const res = await runDbReadonlyQuery(activeId, sqlText, undefined, ctrl.signal);
       setQueryResult(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!isAbortErr(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setQueryBusy(false);
+      if (queryAbortRef.current === ctrl) {
+        queryAbortRef.current = null;
+        setQueryBusy(false);
+      }
     }
   };
 
   const handleExplain = async () => {
     if (!activeId || !sqlText.trim()) return;
+    queryAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    queryAbortRef.current = ctrl;
     setQueryBusy(true);
     setError(null);
     try {
-      const res = await explainDbSql(activeId, sqlText);
+      const res = await explainDbSql(activeId, sqlText, ctrl.signal);
       setExplainText(res.planText || '无执行计划文本返回');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!isAbortErr(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setQueryBusy(false);
+      if (queryAbortRef.current === ctrl) {
+        queryAbortRef.current = null;
+        setQueryBusy(false);
+      }
     }
   };
 
@@ -305,15 +364,21 @@ export function DatabaseConnectorDrawer({
 
   const handleInspect = async () => {
     if (!activeId) return;
+    inspectAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    inspectAbortRef.current = ctrl;
     setInspectBusy(true);
     setError(null);
     try {
-      const rep = await inspectDatabase(activeId);
+      const rep = await inspectDatabase(activeId, ctrl.signal);
       setReport(rep);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!isAbortErr(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setInspectBusy(false);
+      if (inspectAbortRef.current === ctrl) {
+        inspectAbortRef.current = null;
+        setInspectBusy(false);
+      }
     }
   };
 
@@ -752,11 +817,11 @@ export function DatabaseConnectorDrawer({
                         <button
                           type="button"
                           onClick={() => handleTest(c.id)}
-                          disabled={testingId === c.id}
+                          disabled={testingIds.has(c.id)}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] hover:opacity-85 disabled:opacity-50"
                           style={{ borderColor: 'var(--mo-border-default)', color: 'var(--mo-fg-secondary)' }}
                         >
-                          {testingId === c.id ? (
+                          {testingIds.has(c.id) ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
                             <CheckCircle2 className="h-3 w-3" />
@@ -828,9 +893,9 @@ export function DatabaseConnectorDrawer({
                 </div>
               </div>
 
-              {tables.length > 0 && (
+              {filteredTables.length > 0 && (
                 <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2" style={{ borderColor: 'var(--mo-border-default)' }}>
-                  {tables.map((tb) => (
+                  {visibleTables.map((tb) => (
                     <button
                       key={`${tb.schema}.${tb.name}`}
                       type="button"
@@ -841,6 +906,16 @@ export function DatabaseConnectorDrawer({
                       {tb.name}
                     </button>
                   ))}
+                  {filteredTables.length > 60 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTables((v) => !v)}
+                      className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium"
+                      style={{ color: 'var(--mo-accent-primary)' }}
+                    >
+                      {showAllTables ? '收起' : `展开全部 ${filteredTables.length} 张表`}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -880,11 +955,26 @@ export function DatabaseConnectorDrawer({
                 rows={4}
                 value={sqlText}
                 onChange={(e) => setSqlText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleRunSql();
+                  }
+                }}
                 className="w-full rounded-xl border p-3 font-mono text-xs outline-none"
                 style={{ borderColor: 'var(--mo-border-default)', backgroundColor: 'var(--mo-bg-surface)', color: 'var(--mo-fg-primary)' }}
-                placeholder="输入只读 SQL（自动 AST 校验 + LIMIT 保护 + 敏感列脱敏）"
+                placeholder="输入只读 SQL（Cmd/Ctrl + Enter 执行 · 自动 AST 校验 + LIMIT 保护 + 敏感列脱敏）"
               />
               <div className="flex justify-end gap-2">
+                {queryBusy && (
+                  <button
+                    type="button"
+                    onClick={() => queryAbortRef.current?.abort()}
+                    className="cursor-pointer rounded-lg border border-red-500/40 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-500/10"
+                  >
+                    取消
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleExplain}
@@ -935,13 +1025,13 @@ export function DatabaseConnectorDrawer({
                 </select>
                 <button
                   type="button"
-                  onClick={handleInspect}
-                  disabled={inspectBusy || !activeId}
+                  onClick={inspectBusy ? () => inspectAbortRef.current?.abort() : handleInspect}
+                  disabled={!activeId}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--mo-accent-primary)' }}
+                  style={{ backgroundColor: inspectBusy ? '#dc2626' : 'var(--mo-accent-primary)' }}
                 >
                   {inspectBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
-                  运行巡检
+                  {inspectBusy ? '取消巡检' : '运行巡检'}
                 </button>
               </div>
               {report ? (

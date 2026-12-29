@@ -8,6 +8,11 @@ use crate::model::{
 
 #[async_trait]
 pub trait DbDriver: Send + Sync {
+    /// Non-blocking liveness hint used by the connection manager to evict dead handles.
+    fn is_alive(&self) -> bool {
+        true
+    }
+
     async fn ping(&self) -> Result<u64, DbError>;
 
     async fn fingerprint(&self) -> Result<DbFingerprint, DbError>;
