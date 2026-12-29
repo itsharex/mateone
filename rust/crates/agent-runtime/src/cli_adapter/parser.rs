@@ -754,8 +754,10 @@ pub fn parse_cli_output_line(
 pub(crate) fn to_sse_event(ev: &CliStreamEvent) -> Result<Event, Infallible> {
     let name = match ev {
         CliStreamEvent::Start { .. } => "start",
+        CliStreamEvent::Status { .. } => "status",
         CliStreamEvent::Thinking { .. } => "thinking",
         CliStreamEvent::ToolCall { .. } => "tool_call",
+        CliStreamEvent::ToolOutputDelta { .. } => "tool_output_delta",
         CliStreamEvent::ToolResult { .. } => "tool_result",
         CliStreamEvent::PermissionRequest { .. } => "permission_request",
         CliStreamEvent::PermissionResolved { .. } => "permission_resolved",

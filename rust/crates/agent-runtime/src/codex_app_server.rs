@@ -32,7 +32,7 @@ use crate::turn_guard::{
 };
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-const WARM_POOL_TTL: Duration = Duration::from_secs(180);
+const WARM_POOL_TTL: Duration = Duration::from_secs(600);
 const MAX_WARM_PER_KEY: usize = 2;
 const MAX_TRACKED_INSTRUCTIONS: usize = 256;
 
@@ -52,7 +52,7 @@ pub struct CodexPoolKey {
 }
 
 impl CodexPoolKey {
-    fn from_req(cwd: &Path, binary: &str, req: &CliTurnStreamRequest) -> Self {
+    pub fn from_req(cwd: &Path, binary: &str, req: &CliTurnStreamRequest) -> Self {
         let mode_tag = match req.credential_mode {
             CliCredentialMode::Native => "native",
             CliCredentialMode::Bridge => "bridge",
@@ -354,6 +354,7 @@ struct PooledCodex {
 #[derive(Default)]
 pub struct CodexAppServerPool {
     idle: Mutex<FxHashMap<CodexPoolKey, Vec<PooledCodex>>>,
+    in_flight_prewarms: Mutex<HashSet<CodexPoolKey>>,
     delivered_instructions: Mutex<FxHashMap<String, u64>>,
     evicted_total: AtomicU64,
 }
@@ -361,6 +362,52 @@ pub struct CodexAppServerPool {
 impl CodexAppServerPool {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn has_warm(&self, key: &CodexPoolKey) -> bool {
+        let mut map = self.idle.lock();
+        if let Some(list) = map.get_mut(key) {
+            list.retain(|entry| entry.returned_at.elapsed() <= WARM_POOL_TTL);
+            let present = !list.is_empty();
+            if !present {
+                map.remove(key);
+            }
+            return present;
+        }
+        false
+    }
+
+    pub async fn prewarm_process(
+        &self,
+        key: CodexPoolKey,
+        canonical_cwd: &Path,
+        child_env: BTreeMap<String, String>,
+        extra_args: Vec<String>,
+    ) -> &'static str {
+        if self.has_warm(&key) {
+            return "already_warm";
+        }
+        {
+            let mut inflight = self.in_flight_prewarms.lock();
+            if !inflight.insert(key.clone()) {
+                return "already_warming";
+            }
+        }
+        let spawned = CodexAppServerProcess::spawn(
+            &key.binary,
+            canonical_cwd,
+            &child_env,
+            &extra_args,
+        )
+        .await;
+        self.in_flight_prewarms.lock().remove(&key);
+        match spawned {
+            Ok(proc) => {
+                self.return_warm(key, proc);
+                "warmed"
+            }
+            Err(_) => "failed",
+        }
     }
 
     pub fn should_send_instructions(&self, thread_id: &str, instructions: &str) -> bool {
@@ -766,18 +813,133 @@ pub fn translate_codex_app_server_notification(
                 }
             }
         }
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+            if let (Some(item_id), Some(delta)) = (
+                params.get("itemId").and_then(Value::as_str),
+                params.get("delta").and_then(Value::as_str),
+            ) {
+                if !item_id.is_empty() && !delta.is_empty() {
+                    out.push(CliStreamEvent::ToolOutputDelta {
+                        tool_call_id: item_id.to_string(),
+                        delta: delta.to_string(),
+                    });
+                }
+            }
+        }
+        "item/mcpToolCall/progress" => {
+            if let (Some(item_id), Some(msg)) = (
+                params.get("itemId").and_then(Value::as_str),
+                params.get("message").and_then(Value::as_str),
+            ) {
+                let trimmed = msg.trim();
+                if !item_id.is_empty() && !trimmed.is_empty() {
+                    out.push(CliStreamEvent::ToolOutputDelta {
+                        tool_call_id: item_id.to_string(),
+                        delta: format!("{trimmed}\n"),
+                    });
+                }
+            }
+        }
+        "mcpServer/startupStatus/updated" => {
+            let name = params
+                .get("name")
+                .or_else(|| params.get("server"))
+                .and_then(Value::as_str)
+                .unwrap_or("MCP");
+            let status = params
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(status.as_str(), "starting" | "pending" | "failed" | "error") {
+                let msg = if matches!(status.as_str(), "failed" | "error") {
+                    format!("MCP 服务 {name} 连接异常，继续执行…")
+                } else {
+                    format!("正在连接 MCP 服务：{name}…")
+                };
+                out.push(CliStreamEvent::Status {
+                    stage: "mcp_starting".to_string(),
+                    message: msg,
+                    detail: Some(status),
+                });
+            }
+        }
+        "thread/compacted" => {
+            out.push(CliStreamEvent::Status {
+                stage: "compacting".to_string(),
+                message: "上下文较长，Codex 已自动压缩历史".to_string(),
+                detail: None,
+            });
+        }
+        "model/rerouted" => {
+            let to_model = params
+                .get("toModel")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(target) = to_model {
+                state.resolved_model = Some(target.to_string());
+                let reason = params
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
+                out.push(CliStreamEvent::Status {
+                    stage: "rerouted".to_string(),
+                    message: format!("模型已自动路由至 {target}"),
+                    detail: reason,
+                });
+            }
+        }
+        "modelProvider/authRecoveryStarted" => {
+            out.push(CliStreamEvent::Status {
+                stage: "auth_recovery".to_string(),
+                message: "正在刷新 Codex 鉴权凭证…".to_string(),
+                detail: None,
+            });
+        }
+        "turn/plan/updated" => {
+            if let Some(steps) = params.get("plan").and_then(Value::as_array) {
+                let active_step = steps.iter().find_map(|s| {
+                    let st = s.get("status").and_then(Value::as_str).unwrap_or("");
+                    if st == "inProgress" || st == "in_progress" {
+                        s.get("step").and_then(Value::as_str)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(step) = active_step {
+                    let detail = params
+                        .get("explanation")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string);
+                    out.push(CliStreamEvent::Status {
+                        stage: "planning".to_string(),
+                        message: format!("计划步骤：{step}"),
+                        detail,
+                    });
+                }
+            }
+        }
         "error" => {
             let will_retry = params
                 .get("willRetry")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            if !will_retry {
-                let msg = params
-                    .get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Codex transport error")
-                    .to_string();
+            let msg = params
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("Codex transport error")
+                .to_string();
+            if will_retry {
+                out.push(CliStreamEvent::Status {
+                    stage: "retrying".to_string(),
+                    message: "上游服务波动，Codex 正在自动重试…".to_string(),
+                    detail: Some(msg),
+                });
+            } else {
                 state.turn_error = Some(msg);
             }
         }
@@ -824,28 +986,46 @@ pub async fn run_codex_app_server_turn(
         &base_env,
     );
     let pool_key = CodexPoolKey::from_req(canonical_cwd, &resolved_bin, req);
-    let mut extra_args =
-        codex_custom_provider_config_args(req.credential_mode, req.base_url.as_deref());
-    if let Some(target) = crate::cli_adapter::mcp_inject::probe_local_mcp_gateway().await {
-        extra_args.extend(crate::cli_adapter::mcp_inject::codex_mcp_config_args(
-            &target,
-            &mut child_env,
-        ));
-    }
 
     let mut proc = match active_turns.codex_pool.take_warm(&pool_key) {
-        Some(p) => p,
-        None => match CodexAppServerProcess::spawn(
-            &resolved_bin,
-            canonical_cwd,
-            &child_env,
-            &extra_args,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(reason) => return CodexRunOutcome::FallbackToExec(reason),
-        },
+        Some(p) => {
+            let _ = tx
+                .send(to_sse_event(&CliStreamEvent::Status {
+                    stage: "warm_hit".to_string(),
+                    message: "已复用 Codex 预热进程".to_string(),
+                    detail: None,
+                }))
+                .await;
+            p
+        }
+        None => {
+            let _ = tx
+                .send(to_sse_event(&CliStreamEvent::Status {
+                    stage: "spawning".to_string(),
+                    message: "正在启动 Codex 引擎…".to_string(),
+                    detail: None,
+                }))
+                .await;
+            let mut extra_args =
+                codex_custom_provider_config_args(req.credential_mode, req.base_url.as_deref());
+            if let Some(target) = crate::cli_adapter::mcp_inject::probe_local_mcp_gateway().await {
+                extra_args.extend(crate::cli_adapter::mcp_inject::codex_mcp_config_args(
+                    &target,
+                    &mut child_env,
+                ));
+            }
+            match CodexAppServerProcess::spawn(
+                &resolved_bin,
+                canonical_cwd,
+                &child_env,
+                &extra_args,
+            )
+            .await
+            {
+                Ok(p) => p,
+                Err(reason) => return CodexRunOutcome::FallbackToExec(reason),
+            }
+        }
     };
 
     let perm = req
@@ -877,6 +1057,13 @@ pub async fn run_codex_app_server_turn(
 
     let mut sent_instructions = false;
     let thread_res = if let Some(tid) = resume {
+        let _ = tx
+            .send(to_sse_event(&CliStreamEvent::Status {
+                stage: "resuming_thread".to_string(),
+                message: "正在恢复 Codex 会话上下文…".to_string(),
+                detail: None,
+            }))
+            .await;
         let mut params = json!({
             "threadId": tid,
             "cwd": cwd_str,
@@ -926,6 +1113,13 @@ pub async fn run_codex_app_server_turn(
             }
         }
     } else {
+        let _ = tx
+            .send(to_sse_event(&CliStreamEvent::Status {
+                stage: "starting_thread".to_string(),
+                message: "正在初始化 Codex 会话…".to_string(),
+                detail: None,
+            }))
+            .await;
         let mut start_params = json!({
             "cwd": cwd_str,
             "approvalPolicy": "never",
@@ -1022,6 +1216,14 @@ pub async fn run_codex_app_server_turn(
         }
     }
 
+    let _ = tx
+        .send(to_sse_event(&CliStreamEvent::Status {
+            stage: "starting_turn".to_string(),
+            message: "正在向 Codex 提交任务…".to_string(),
+            detail: None,
+        }))
+        .await;
+
     let turn_res = match proc
         .send_rpc_and_wait(
             "turn/start",
@@ -1078,6 +1280,14 @@ pub async fn run_codex_app_server_turn(
         active_turns.remove(turn_id);
         return CodexRunOutcome::Finished;
     }
+
+    let _ = tx
+        .send(to_sse_event(&CliStreamEvent::Status {
+            stage: "waiting_model".to_string(),
+            message: "已提交给模型，等待首字响应…".to_string(),
+            detail: None,
+        }))
+        .await;
 
     let mut accumulated_text = String::new();
     let mut cancelled = false;

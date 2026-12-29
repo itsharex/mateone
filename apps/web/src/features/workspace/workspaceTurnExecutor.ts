@@ -24,7 +24,11 @@ import {
   resolveMagpieExecutionTarget,
   shouldFallbackMagpieCliToBridge,
 } from '../models/magpieSource';
-import type { LocalCliHarnessInfo } from '../../lib/localRuntime';
+import type {
+  LocalCliHarnessInfo,
+  LocalCliStatusEvent,
+  LocalCliToolOutputDeltaEvent,
+} from '../../lib/localRuntime';
 import type { AccountWalletView, DiscoveredLocalModel } from '../models/types';
 import { stripCompanionXmlTags } from './companionExecution';
 import {
@@ -738,7 +742,9 @@ export async function executeCliTurnAndPersist(params: {
   activeCliTurnIdRef: React.MutableRefObject<string | null>;
   cliThinkingRef: React.MutableRefObject<string>;
   onThinking: (delta: string) => void;
+  onStatus?: (ev: LocalCliStatusEvent) => void;
   onToolCall: (ev: CliToolCallEvent) => void;
+  onToolOutputDelta?: (ev: LocalCliToolOutputDeltaEvent) => void;
   onToolResult: (ev: CliToolResultEvent) => void;
   onPermissionRequest?: (ev: PendingPermissionItem) => void;
   onPermissionResolved?: (ev: { requestId: string; decision: string; optionId?: string | null }) => void;
@@ -773,7 +779,9 @@ export async function executeCliTurnAndPersist(params: {
     activeCliTurnIdRef,
     cliThinkingRef,
     onThinking,
+    onStatus,
     onToolCall,
+    onToolOutputDelta,
     onToolResult,
     onPermissionRequest,
     onPermissionResolved,
@@ -852,6 +860,7 @@ export async function executeCliTurnAndPersist(params: {
         onStart: (meta) => {
           activeCliTurnIdRef.current = meta.turnId;
         },
+        onStatus,
         onThinking,
         onToolCall: (ev) => {
           const entry: PersistedToolCallItem = {
@@ -872,6 +881,7 @@ export async function executeCliTurnAndPersist(params: {
           narrationTracker.markToolCall();
           onToolCall(ev);
         },
+        onToolOutputDelta,
         onToolResult: (ev) => {
           const idx = capturedTools.findIndex((t) => t.toolCallId === ev.toolCallId);
           if (idx >= 0) {

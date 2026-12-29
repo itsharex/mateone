@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { LocalCliStatusEvent, LocalCliToolOutputDeltaEvent } from '../../lib/localRuntime';
 import type { CliToolCallEvent, CliToolResultEvent } from './workspaceTurnExecutor';
 import {
+  appendToolOutputDelta,
   completeToolCall,
   upsertToolCall,
   type LiveToolItem,
@@ -77,9 +79,11 @@ interface SessionStreamSlot {
   cliThinking: string;
   cliTools: LiveToolItem[];
   cliProcessNotes: string[];
+  streamStatus: LocalCliStatusEvent | null;
   startedAt: number | null;
   pendingDelta: string;
   pendingThinking: string;
+  pendingToolOutputs: Map<string, string>;
   rafId: number | null;
   error: string | null;
   abortController: AbortController;
@@ -95,6 +99,7 @@ export interface SessionStreamView {
   cliThinking: string;
   cliTools: LiveToolItem[];
   cliProcessNotes: string[];
+  streamStatus: LocalCliStatusEvent | null;
   startedAt: number | null;
   error: string | null;
 }
@@ -120,6 +125,7 @@ const EMPTY_STREAM_VIEW: SessionStreamView = {
   cliThinking: '',
   cliTools: [],
   cliProcessNotes: [],
+  streamStatus: null,
   startedAt: null,
   error: null,
 };
@@ -133,6 +139,7 @@ function snapshotSlot(slot: SessionStreamSlot): SessionStreamView {
     cliThinking: slot.cliThinking,
     cliTools: slot.cliTools,
     cliProcessNotes: slot.cliProcessNotes,
+    streamStatus: slot.streamStatus,
     startedAt: slot.startedAt,
     error: slot.error,
   };
@@ -142,9 +149,11 @@ export interface SessionStreamHandle {
   getKey: () => string;
   rebindSession: (realSessionId: string) => void;
   setCompanionName: (name: string | null) => void;
+  setStatus: (ev: LocalCliStatusEvent | null) => void;
   clearOptimisticUserText: () => void;
   appendDelta: (delta: string) => void;
   appendThinking: (delta: string) => void;
+  appendToolOutput: (ev: LocalCliToolOutputDeltaEvent) => void;
   upsertTool: (ev: CliToolCallEvent) => void;
   completeTool: (ev: CliToolResultEvent) => void;
   clearOutputForFallback: () => void;
@@ -181,6 +190,9 @@ export function useStreamBuffer(viewSessionId: string | null) {
       if (slot.pendingDelta) {
         slot.streamBuffer += slot.pendingDelta;
         slot.pendingDelta = '';
+        if (slot.streamStatus && slot.streamStatus.stage !== 'retrying') {
+          slot.streamStatus = null;
+        }
         mutated = true;
       }
       if (slot.pendingThinking) {
@@ -188,6 +200,17 @@ export function useStreamBuffer(viewSessionId: string | null) {
         slot.cliThinkingRef.current = slot.cliThinking;
         slot.pendingThinking = '';
         mutated = true;
+      }
+      if (slot.pendingToolOutputs.size > 0) {
+        let nextTools = slot.cliTools;
+        for (const [toolCallId, delta] of slot.pendingToolOutputs.entries()) {
+          nextTools = appendToolOutputDelta(nextTools, { toolCallId, delta });
+        }
+        slot.pendingToolOutputs.clear();
+        if (nextTools !== slot.cliTools) {
+          slot.cliTools = nextTools;
+          mutated = true;
+        }
       }
       if (mutated) {
         publishSnapshots();
@@ -229,9 +252,11 @@ export function useStreamBuffer(viewSessionId: string | null) {
         cliThinking: '',
         cliTools: [],
         cliProcessNotes: [],
+        streamStatus: null,
         startedAt: performance.now(),
         pendingDelta: '',
         pendingThinking: '',
+        pendingToolOutputs: new Map(),
         rafId: null,
         error: null,
         abortController,
@@ -265,6 +290,10 @@ export function useStreamBuffer(viewSessionId: string | null) {
           slot.streamingCompanionName = name;
           publishSnapshots();
         },
+        setStatus: (ev: LocalCliStatusEvent | null) => {
+          slot.streamStatus = ev;
+          publishSnapshots();
+        },
         clearOptimisticUserText: () => {
           if (slot.optimisticUserText === null) return;
           slot.optimisticUserText = null;
@@ -278,6 +307,16 @@ export function useStreamBuffer(viewSessionId: string | null) {
         appendThinking: (delta: string) => {
           if (!delta) return;
           slot.pendingThinking += delta;
+          scheduleFlush(slot);
+        },
+        appendToolOutput: (ev: LocalCliToolOutputDeltaEvent) => {
+          if (!ev.toolCallId || !ev.delta) return;
+          const prev = slot.pendingToolOutputs.get(ev.toolCallId) ?? '';
+          const combined = prev + ev.delta;
+          slot.pendingToolOutputs.set(
+            ev.toolCallId,
+            combined.length > 2048 ? combined.slice(combined.length - 2048) : combined,
+          );
           scheduleFlush(slot);
         },
         upsertTool: (ev: CliToolCallEvent) => {
@@ -307,6 +346,8 @@ export function useStreamBuffer(viewSessionId: string | null) {
           }
           slot.pendingDelta = '';
           slot.pendingThinking = '';
+          slot.pendingToolOutputs.clear();
+          slot.streamStatus = null;
           slot.streamBuffer = '';
           slot.cliThinking = '';
           slot.cliThinkingRef.current = '';
@@ -332,7 +373,9 @@ export function useStreamBuffer(viewSessionId: string | null) {
           }
           slot.pendingDelta = '';
           slot.pendingThinking = '';
+          slot.pendingToolOutputs.clear();
           slot.streaming = false;
+          slot.streamStatus = null;
           slot.optimisticUserText = null;
           slot.streamBuffer = '';
           slot.cliThinking = '';
@@ -394,9 +437,11 @@ export function useStreamBuffer(viewSessionId: string | null) {
           cliThinking: '',
           cliTools: [],
           cliProcessNotes: [],
+          streamStatus: null,
           startedAt: null,
           pendingDelta: '',
           pendingThinking: '',
+          pendingToolOutputs: new Map(),
           rafId: null,
           error: err,
           abortController: new AbortController(),
@@ -451,6 +496,7 @@ export function useStreamBuffer(viewSessionId: string | null) {
     cliThinking: activeView.cliThinking,
     cliTools: activeView.cliTools,
     cliProcessNotes: activeView.cliProcessNotes,
+    streamStatus: activeView.streamStatus,
     streamElapsedSec,
     chatError: activeView.error,
     beginSessionStream,

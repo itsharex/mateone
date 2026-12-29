@@ -186,6 +186,12 @@ pub enum CliStreamEvent {
         cwd: String,
         pid: u32,
     },
+    Status {
+        stage: String,
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
     Thinking {
         delta: String,
     },
@@ -193,6 +199,10 @@ pub enum CliStreamEvent {
         tool_call_id: String,
         tool_name: String,
         input_preview: String,
+    },
+    ToolOutputDelta {
+        tool_call_id: String,
+        delta: String,
     },
     ToolResult {
         tool_call_id: String,

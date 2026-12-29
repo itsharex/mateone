@@ -4,7 +4,7 @@ import { ENTERPRISE_EVENT_NAME, type EnterpriseRealtimeEvent } from '../../lib/e
 import { apiRequest } from '../../lib/api';
 import { copyTextToClipboard } from '../../lib/clipboard';
 import { CONNECTION_CHANGED_EVENT, getConnectionConfig } from '../../lib/connection';
-import { cancelLocalCliTurn, discoverLocalModelsDualPlane, fetchWorkspaceTree, probeLocalServices, type LocalCliHarnessInfo } from '../../lib/localRuntime';
+import { cancelLocalCliTurn, discoverLocalModelsDualPlane, fetchWorkspaceTree, prewarmCodexAppServer, probeLocalServices, type LocalCliHarnessInfo } from '../../lib/localRuntime';
 import { markSessionUnread, shouldMarkSessionUnreadOnFinish } from '../../components/sidebarUnread';
 import { memoryApi, buildScopedMemoryContextBlock } from '../../lib/localMemoryStore';
 import { shouldUseLocalWorkspaceStore } from '../../lib/localWorkspaceStore';
@@ -309,6 +309,7 @@ export function WorkspaceIdeView({
     streamBuffer,
     cliThinking,
     cliTools, cliProcessNotes,
+    streamStatus,
     streamElapsedSec,
     chatError,
     beginSessionStream,
@@ -783,6 +784,29 @@ export function WorkspaceIdeView({
     }
   }, [localModels.length, locale, modelSelection, modelSourceOptions, selectedId, t]);
 
+  // Idle prewarm for Codex app-server so the next turn skips cold-spawn latency
+  useEffect(() => {
+    const trimmedRoot = workspaceRoot.trim();
+    if (!trimmedRoot || !modelsBootReady) return;
+    const isCodexSelected =
+      modelSelection.toLowerCase().includes('codex') ||
+      modelSourceOptions.some(
+        (opt) => opt.value === modelSelection && opt.value.toLowerCase().includes('codex'),
+      );
+    if (!isCodexSelected) return;
+    const timer = window.setTimeout(() => {
+      const pref = cliPrefsMap['codex'];
+      const credMode = resolveEffectiveCliCredentialMode('codex');
+      prewarmCodexAppServer({
+        cwd: trimmedRoot,
+        binaryPath: pref?.customBinaryPath?.trim() || undefined,
+        credentialMode: credMode,
+        baseUrl: credMode === 'bridge' ? getConnectionConfig().localBridgeUrl : undefined,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [modelSelection, workspaceRoot, modelsBootReady, cliPrefsMap, modelSourceOptions]);
+
   const describeSelectionLabel = (sel: string): string => {
     return modelSourceOptions.find((o) => o.value === sel)?.label ?? sel;
   };
@@ -1190,7 +1214,9 @@ export function WorkspaceIdeView({
             effCredentialMode: options?.credentialModeOverride ?? resolveEffectiveCliCredentialMode(activeCliKind), pref: cliPrefsMap[activeCliKind], signal: handle.abortController.signal,
             externalCliSessionRef, activeCliTurnIdRef: handle.activeCliTurnIdRef, cliThinkingRef: handle.cliThinkingRef,
             onThinking: handle.appendThinking,
+            onStatus: handle.setStatus,
             onToolCall: onTurnToolCall,
+            onToolOutputDelta: handle.appendToolOutput,
             onToolResult: handle.completeTool,
             onPermissionRequest: guardActiveView(eng.handlePermissionRequest),
             onPermissionResolved: guardActiveView(eng.handlePermissionResolved),
@@ -1664,6 +1690,7 @@ export function WorkspaceIdeView({
             renderArenaToolTimeline={(tools) => <LiveToolTimeline tools={tools} isZh={isZh} compact />}
             cliThinking={cliThinking}
             streamBuffer={streamBuffer}
+            streamStatus={streamStatus}
             streamElapsedSec={streamElapsedSec}
             livePermissionNode={
               eng.permissionCards.length > 0 ? (

@@ -8,6 +8,10 @@ import {
   isBinaryPreviewKind,
 } from '../filePreviewKind';
 import { formatToolCallDisplay } from '../toolCallDisplay';
+import { appendToolOutputDelta } from '../workspaceTypes';
+import localRuntimeSrc from '../../../lib/localRuntime.ts?raw';
+import msgComponentsSrc from '../WorkspaceMessageComponents.tsx?raw';
+import msgStreamSrc from '../WorkspaceMessageStream.tsx?raw';
 import persistedFoldSrc from '../PersistedToolCallsFold.tsx?raw';
 
 describe('codexInteractionPolish', () => {
@@ -89,5 +93,25 @@ describe('codexInteractionPolish', () => {
 
     const dlUrl = buildRawWorkspaceFileUrl('/repo', 'outputs/deck.pptx', 1, true);
     expect(dlUrl).toContain('download=true');
+  });
+
+  it('appends live tool output deltas with a bounded rolling tail', () => {
+    const base = [{ id: 'cmd_1', name: 'cargo test', status: 'running' as const }];
+    const step1 = appendToolOutputDelta(base, { toolCallId: 'cmd_1', delta: 'line1\n' });
+    expect(step1[0].liveOutput).toBe('line1\n');
+
+    const step2 = appendToolOutputDelta(step1, { toolCallId: 'cmd_1', delta: 'x'.repeat(2500) }, 2048);
+    expect(step2[0].liveOutput?.length).toBe(2048);
+
+    const ignored = appendToolOutputDelta(base, { toolCallId: 'unknown', delta: 'abc' });
+    expect(ignored).toBe(base);
+  });
+
+  it('wires Codex status, tool_output_delta, prewarm, and live rolling UI cleanly', () => {
+    expect(localRuntimeSrc).toContain("evType === 'status'");
+    expect(localRuntimeSrc).toContain("evType === 'tool_output_delta'");
+    expect(localRuntimeSrc).toContain('export function prewarmCodexAppServer');
+    expect(msgComponentsSrc).toContain('data-testid="live-tool-output-tail"');
+    expect(msgStreamSrc).toContain('data-testid="stream-phase-bar"');
   });
 });

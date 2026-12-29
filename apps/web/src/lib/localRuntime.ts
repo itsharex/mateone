@@ -1029,10 +1029,23 @@ export async function probeProviderDualPlane(params: {
   return { plane: 'backend', result };
 }
 
+export interface LocalCliStatusEvent {
+  stage: string;
+  message: string;
+  detail?: string | null;
+}
+
+export interface LocalCliToolOutputDeltaEvent {
+  toolCallId: string;
+  delta: string;
+}
+
 export interface LocalStreamTurnCallbacks {
   onStart?: (meta: { turnId: string; harness: string; binary: string; pid: number }) => void;
+  onStatus?: (ev: LocalCliStatusEvent) => void;
   onThinking?: (delta: string) => void;
   onToolCall?: (ev: { toolCallId: string; toolName: string; inputPreview: string }) => void;
+  onToolOutputDelta?: (ev: LocalCliToolOutputDeltaEvent) => void;
   onToolResult?: (ev: {
     toolCallId: string;
     toolName: string;
@@ -1060,6 +1073,40 @@ export interface LocalCliTurnSummary {
   resolvedModel?: string | null;
   durationMs: number;
   exitCode: number;
+}
+
+const prewarmCooldownByKey = new Map<string, number>();
+
+export function prewarmCodexAppServer(params: {
+  cwd: string;
+  binaryPath?: string;
+  credentialMode?: 'native' | 'bridge' | 'custom';
+  baseUrl?: string;
+  apiKey?: string;
+}): void {
+  if (typeof fetch !== 'function') return;
+  const cwd = params.cwd.trim();
+  if (!cwd) return;
+  const key = `${cwd}::${params.credentialMode ?? 'native'}::${params.baseUrl ?? ''}::${params.binaryPath ?? ''}`;
+  const now = Date.now();
+  const lastAt = prewarmCooldownByKey.get(key) ?? 0;
+  if (now - lastAt < 60_000) return;
+  prewarmCooldownByKey.set(key, now);
+
+  const cfg = getConnectionConfig();
+  void fetch(`${cfg.localRuntimeUrl}/v1/cli/codex/prewarm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cwd,
+      binaryPath: params.binaryPath?.trim() || undefined,
+      credentialMode: params.credentialMode ?? 'native',
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+    }),
+  }).catch(() => {
+    // Ignore offline/startup errors — next turn will spawn lazily.
+  });
 }
 
 export async function cancelLocalCliTurn(turnId: string): Promise<boolean> {
@@ -1174,6 +1221,12 @@ export async function streamLocalCliTurn(
             binary: String(payload.binary ?? ''),
             pid: Number(payload.pid ?? 0),
           });
+        } else if (evType === 'status' && typeof payload.message === 'string') {
+          callbacks.onStatus?.({
+            stage: String(payload.stage ?? 'info'),
+            message: payload.message,
+            detail: typeof payload.detail === 'string' ? payload.detail : null,
+          });
         } else if (evType === 'thinking' && typeof payload.delta === 'string') {
           callbacks.onThinking?.(payload.delta);
         } else if (evType === 'tool_call') {
@@ -1181,6 +1234,11 @@ export async function streamLocalCliTurn(
             toolCallId: String(payload.tool_call_id ?? ''),
             toolName: String(payload.tool_name ?? 'tool'),
             inputPreview: String(payload.input_preview ?? ''),
+          });
+        } else if (evType === 'tool_output_delta' && typeof payload.delta === 'string') {
+          callbacks.onToolOutputDelta?.({
+            toolCallId: String(payload.tool_call_id ?? payload.toolCallId ?? ''),
+            delta: payload.delta,
           });
         } else if (evType === 'tool_result') {
           callbacks.onToolResult?.({

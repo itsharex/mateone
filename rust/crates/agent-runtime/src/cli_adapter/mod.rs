@@ -299,8 +299,17 @@ async fn run_cli_turn_inner(
                 started,
             )
             .await;
-            if matches!(outcome, crate::codex_app_server::CodexRunOutcome::Finished) {
-                return;
+            match outcome {
+                crate::codex_app_server::CodexRunOutcome::Finished => return,
+                crate::codex_app_server::CodexRunOutcome::FallbackToExec(reason) => {
+                    let _ = tx
+                        .send(to_sse_event(&CliStreamEvent::Status {
+                            stage: "fallback_exec".to_string(),
+                            message: "Codex 常驻服务不可用，已切换标准模式继续…".to_string(),
+                            detail: Some(reason),
+                        }))
+                        .await;
+                }
             }
         }
 

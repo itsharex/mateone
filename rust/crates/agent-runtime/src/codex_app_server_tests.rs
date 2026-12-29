@@ -202,3 +202,72 @@
             })
         );
     }
+
+    #[test]
+    fn translates_live_command_output_deltas_and_mcp_progress() {
+        let mut st = CodexTurnTrackState::default();
+        let cmd_evs = translate_codex_app_server_notification(
+            "item/commandExecution/outputDelta",
+            &json!({ "itemId": "cmd_42", "delta": "Compiling crate...\n" }),
+            &mut st,
+        );
+        assert_eq!(
+            cmd_evs,
+            vec![CliStreamEvent::ToolOutputDelta {
+                tool_call_id: "cmd_42".into(),
+                delta: "Compiling crate...\n".into(),
+            }]
+        );
+
+        let mcp_evs = translate_codex_app_server_notification(
+            "item/mcpToolCall/progress",
+            &json!({ "itemId": "mcp_1", "message": "Scanning 120 rows..." }),
+            &mut st,
+        );
+        assert_eq!(
+            mcp_evs,
+            vec![CliStreamEvent::ToolOutputDelta {
+                tool_call_id: "mcp_1".into(),
+                delta: "Scanning 120 rows...\n".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn translates_retrying_error_and_mcp_startup_and_model_reroute_into_status_events() {
+        let mut st = CodexTurnTrackState::default();
+        let retry_evs = translate_codex_app_server_notification(
+            "error",
+            &json!({ "willRetry": true, "error": { "message": "429 rate limit" } }),
+            &mut st,
+        );
+        assert!(matches!(
+            retry_evs.first(),
+            Some(CliStreamEvent::Status { stage, detail: Some(d), .. })
+            if stage == "retrying" && d == "429 rate limit"
+        ));
+        assert!(st.turn_error.is_none());
+
+        let mcp_evs = translate_codex_app_server_notification(
+            "mcpServer/startupStatus/updated",
+            &json!({ "name": "mateone", "status": "starting" }),
+            &mut st,
+        );
+        assert!(matches!(
+            mcp_evs.first(),
+            Some(CliStreamEvent::Status { stage, message, .. })
+            if stage == "mcp_starting" && message.contains("mateone")
+        ));
+
+        let reroute_evs = translate_codex_app_server_notification(
+            "model/rerouted",
+            &json!({ "fromModel": "gpt-a", "toModel": "gpt-b", "reason": "highRisk" }),
+            &mut st,
+        );
+        assert_eq!(st.resolved_model.as_deref(), Some("gpt-b"));
+        assert!(matches!(
+            reroute_evs.first(),
+            Some(CliStreamEvent::Status { stage, message, .. })
+            if stage == "rerouted" && message.contains("gpt-b")
+        ));
+    }

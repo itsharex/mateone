@@ -173,6 +173,21 @@ export interface LiveToolItem {
   status: 'running' | 'done' | 'error';
   preview?: string;
   outputPreview?: string;
+  liveOutput?: string;
+}
+
+export function appendToolOutputDelta(
+  list: LiveToolItem[],
+  ev: { toolCallId: string; delta: string },
+  maxChars = 2048,
+): LiveToolItem[] {
+  if (!ev.toolCallId || !ev.delta) return list;
+  const idx = list.findIndex((item) => item.id === ev.toolCallId);
+  if (idx === -1) return list;
+  const prev = list[idx];
+  const combined = `${prev.liveOutput ?? ''}${ev.delta}`;
+  const trimmed = combined.length > maxChars ? combined.slice(combined.length - maxChars) : combined;
+  return list.map((item, i) => (i === idx ? { ...item, liveOutput: trimmed } : item));
 }
 
 export function upsertToolCall(

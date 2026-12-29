@@ -7,6 +7,7 @@ import { RichAnswerCard, ThinkingBlockCard } from '../../components/RichAnswerCa
 import type { SidebarBotSummary } from '../../components/UnifiedSidebar';
 import { UiSelect, type UiSelectOption } from '../../components/ui';
 import type { TurnChangeSetItem } from '../../lib/engineeringApi';
+import type { LocalCliStatusEvent } from '../../lib/localRuntime';
 import type { AttachedContextChip, BotSummary } from './composerPalette';
 import { MessageActionBar } from './MessageActionBar';
 import { MessageNavRail } from './MessageNavRail';
@@ -102,6 +103,7 @@ export interface WorkspaceMessageStreamProps<TTool extends { status: string; nam
   renderArenaToolTimeline: (tools: TTool[]) => ReactNode;
   cliThinking: string;
   streamBuffer: string;
+  streamStatus?: LocalCliStatusEvent | null;
   streamElapsedSec: number;
   livePermissionNode?: ReactNode;
   liveUsage?: { inputTokens: number; outputTokens: number };
@@ -171,6 +173,7 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
     renderArenaToolTimeline,
     cliThinking,
     streamBuffer,
+    streamStatus,
     streamElapsedSec,
     livePermissionNode,
     liveUsage,
@@ -560,15 +563,25 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
   }, [altUnansweredOptions, unansweredAlt]);
 
   const runningTool = [...cliTools].reverse().find((item) => item.status === 'running');
-  const phaseLabel = runningTool
-    ? t('stream.phaseRunningTool')
-    : cliThinking && !streamBuffer
-      ? t('stream.phaseReasoning')
-      : streamBuffer
-        ? t('stream.phaseGenerating')
-        : cliTools.length > 0
-          ? t('stream.phaseThinkingNext')
-          : t('stream.phaseConnecting');
+  const isRetryingStatus = streamStatus?.stage === 'retrying';
+  const phaseLabel = isRetryingStatus
+    ? streamStatus.message
+    : runningTool
+      ? t('stream.phaseRunningTool')
+      : cliThinking && !streamBuffer
+        ? t('stream.phaseReasoning')
+        : streamBuffer
+          ? t('stream.phaseGenerating')
+          : streamStatus?.message
+            ? streamStatus.message
+            : cliTools.length > 0
+              ? t('stream.phaseThinkingNext')
+              : t('stream.phaseConnecting');
+  const showSlowWaitHint =
+    !isRetryingStatus &&
+    !runningTool &&
+    !streamBuffer &&
+    streamElapsedSec >= 15;
 
   const scrollScanRafRef = useRef<number | null>(null);
   useEffect(
@@ -1231,7 +1244,8 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                   )}
                   {streamBuffer && <RichAnswerCard content={streamBuffer} isStreaming />}
                   <div
-                    className="flex items-center gap-2 pt-0.5 text-[11px]"
+                    data-testid="stream-phase-bar"
+                    className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]"
                     style={{ color: 'var(--mo-fg-muted)' }}
                   >
                     <span className="mo-bounce-dots" aria-hidden="true">
@@ -1240,14 +1254,26 @@ export function WorkspaceMessageStream<TTool extends { status: string; name: str
                       <span />
                     </span>
                     <span
-                      className="truncate font-medium"
-                      style={{ color: 'var(--mo-fg-secondary)' }}
+                      className={`truncate font-medium ${
+                        isRetryingStatus ? 'text-amber-600 dark:text-amber-400' : ''
+                      }`}
+                      style={isRetryingStatus ? undefined : { color: 'var(--mo-fg-secondary)' }}
                     >
                       {phaseLabel}
                     </span>
                     <span className="shrink-0 font-mono tabular-nums">
                       {streamElapsedSec.toFixed(1)}s
                     </span>
+                    {isRetryingStatus && streamStatus?.detail && (
+                      <span className="max-w-[260px] truncate opacity-75" title={streamStatus.detail}>
+                        · {streamStatus.detail}
+                      </span>
+                    )}
+                    {showSlowWaitHint && (
+                      <span className="text-[10.5px] opacity-75">
+                        · 模型深度思考中，首字较慢属正常，可随时停止或调低推理档位
+                      </span>
+                    )}
                     {liveUsage && (liveUsage.inputTokens > 0 || liveUsage.outputTokens > 0) && (
                       <span className="shrink-0 font-mono tabular-nums">
                         · {formatCompactTokens(liveUsage.inputTokens + liveUsage.outputTokens)} tok

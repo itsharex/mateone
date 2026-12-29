@@ -238,54 +238,77 @@ export function LiveToolTimeline({
             );
             const isError = tool.status === 'error';
             const isRunning = tool.status === 'running';
+            const liveTailLines =
+              isRunning && tool.liveOutput
+                ? tool.liveOutput
+                    .replace(/\r/g, '\n')
+                    .split('\n')
+                    .map((line) => line.trimEnd())
+                    .filter(Boolean)
+                    .slice(-3)
+                : [];
             return (
-              <button
-                key={`${tool.id}-${tIdx}`}
-                type="button"
-                onClick={() =>
-                  setInspecting({
-                    name: display.primary,
-                    rawName: tool.name,
-                    status: tool.status,
-                    input: tool.preview,
-                    output: tool.outputPreview,
-                  })
-                }
-                title={t('tools.inspectPayload')}
-                className="mo-hover group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[11.5px] transition-colors"
-              >
-                {isRunning ? (
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin" style={{ color: 'var(--mo-fg-primary)' }} />
-                ) : isError ? (
-                  runningCount > 0 ? (
-                    <AlertCircle className="h-3 w-3 shrink-0 text-amber-500/80" />
-                  ) : (
-                    <AlertCircle className="h-3 w-3 shrink-0" style={{ color: 'var(--mo-status-error)' }} />
-                  )
-                ) : (
-                  <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500/85" />
-                )}
-                {display.isCommand && (
-                  <span className="shrink-0 select-none font-mono text-[11px] opacity-50">$</span>
-                )}
-                <span
-                  className="min-w-0 flex-1 truncate font-mono text-[11.5px]"
-                  style={{
-                    color:
-                      isError && runningCount === 0
-                        ? 'var(--mo-status-error)'
-                        : isRunning
-                          ? 'var(--mo-fg-primary)'
-                          : 'var(--mo-fg-secondary)',
-                  }}
+              <div key={`${tool.id}-${tIdx}`} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInspecting({
+                      name: display.primary,
+                      rawName: tool.name,
+                      status: tool.status,
+                      input: tool.preview,
+                      output: tool.outputPreview || tool.liveOutput,
+                    })
+                  }
+                  title={t('tools.inspectPayload')}
+                  className="mo-hover group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[11.5px] transition-colors"
                 >
-                  {display.primary}
-                </span>
-                <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px] tabular-nums opacity-60">
-                  {isRunning && <span>{elapsedSec.toFixed(1)}s</span>}
-                  <Maximize2 className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-70" />
-                </span>
-              </button>
+                  {isRunning ? (
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" style={{ color: 'var(--mo-fg-primary)' }} />
+                  ) : isError ? (
+                    runningCount > 0 ? (
+                      <AlertCircle className="h-3 w-3 shrink-0 text-amber-500/80" />
+                    ) : (
+                      <AlertCircle className="h-3 w-3 shrink-0" style={{ color: 'var(--mo-status-error)' }} />
+                    )
+                  ) : (
+                    <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500/85" />
+                  )}
+                  {display.isCommand && (
+                    <span className="shrink-0 select-none font-mono text-[11px] opacity-50">$</span>
+                  )}
+                  <span
+                    className="min-w-0 flex-1 truncate font-mono text-[11.5px]"
+                    style={{
+                      color:
+                        isError && runningCount === 0
+                          ? 'var(--mo-status-error)'
+                          : isRunning
+                            ? 'var(--mo-fg-primary)'
+                            : 'var(--mo-fg-secondary)',
+                    }}
+                  >
+                    {display.primary}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px] tabular-nums opacity-60">
+                    {isRunning && <span>{elapsedSec.toFixed(1)}s</span>}
+                    <Maximize2 className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-70" />
+                  </span>
+                </button>
+                {liveTailLines.length > 0 && (
+                  <pre
+                    data-testid="live-tool-output-tail"
+                    className="ml-5 max-h-16 overflow-hidden whitespace-pre-wrap break-all rounded-md border px-2 py-1 font-mono text-[10.5px] leading-snug"
+                    style={{
+                      borderColor: 'var(--mo-border-default)',
+                      backgroundColor: 'var(--mo-bg-surface)',
+                      color: 'var(--mo-fg-muted)',
+                    }}
+                  >
+                    {liveTailLines.join('\n')}
+                  </pre>
+                )}
+              </div>
             );
           })}
         </div>

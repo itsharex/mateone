@@ -326,6 +326,7 @@ pub fn build_router(state: RuntimeAppState) -> Router {
         .route("/v1/harnesses", get(list_harnesses))
         .route("/v1/harnesses/local-cli", get(list_local_cli_harnesses))
         .route("/v1/cli/turns/stream", post(stream_local_cli_turn))
+        .route("/v1/cli/codex/prewarm", post(prewarm_local_codex))
         .route("/v1/cli/turns/{turn_id}/cancel", post(cancel_local_cli_turn))
         .route("/v1/sessions", get(list_sessions).post(create_session))
         .route("/v1/sessions/{id}", get(get_session))
@@ -604,6 +605,107 @@ pub(crate) fn apply_harness_bundle_to_cli_request(
         };
     }
     Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CodexPrewarmRequest {
+    cwd: String,
+    #[serde(default)]
+    binary_path: Option<String>,
+    #[serde(default)]
+    credential_mode: crate::cli_adapter::CliCredentialMode,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+}
+
+async fn prewarm_local_codex(
+    State(state): State<RuntimeAppState>,
+    Json(req): Json<CodexPrewarmRequest>,
+) -> impl IntoResponse {
+    let raw_cwd = req.cwd.trim();
+    let base_cwd = if raw_cwd.is_empty() || raw_cwd == "." {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    } else {
+        PathBuf::from(raw_cwd)
+    };
+    let canonical_cwd = match std::fs::canonicalize(&base_cwd) {
+        Ok(p) if p.is_dir() => p,
+        _ => {
+            return (
+                StatusCode::OK,
+                Json(serde_json::json!({ "status": "skipped", "reason": "cwd_unavailable" })),
+            );
+        }
+    };
+    let resolved_bin = req
+        .binary_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            crate::cli_adapter::find_binary_candidates(&["codex"])
+                .unwrap_or_else(|| "codex".to_string())
+        });
+    let dummy_req = crate::cli_adapter::CliTurnStreamRequest {
+        harness_kind: "codex".to_string(),
+        cwd: canonical_cwd.to_string_lossy().into_owned(),
+        prompt: String::new(),
+        session_id: None,
+        interactive_permissions: None,
+        model: None,
+        permission_mode: None,
+        resume_session_id: None,
+        credential_mode: req.credential_mode,
+        base_url: req.base_url.clone(),
+        api_key: req.api_key.clone(),
+        binary_path: Some(resolved_bin.clone()),
+        reasoning_effort: None,
+        system_prompt: None,
+        images: Vec::new(),
+    };
+    let key = crate::codex_app_server::CodexPoolKey::from_req(
+        &canonical_cwd,
+        &resolved_bin,
+        &dummy_req,
+    );
+    if state.active_cli_turns.codex_pool.has_warm(&key) {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({ "status": "already_warm" })),
+        );
+    }
+    let pool = state.active_cli_turns.codex_pool.clone();
+    tokio::spawn(async move {
+        let base_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let mut child_env = crate::cli_adapter::build_cli_env(
+            "codex",
+            req.credential_mode,
+            req.base_url.as_deref(),
+            req.api_key.as_deref(),
+            &base_env,
+        );
+        let mut extra_args = crate::cli_adapter::codex_custom_provider_config_args(
+            req.credential_mode,
+            req.base_url.as_deref(),
+        );
+        if let Some(target) = crate::cli_adapter::mcp_inject::probe_local_mcp_gateway().await {
+            extra_args.extend(crate::cli_adapter::mcp_inject::codex_mcp_config_args(
+                &target,
+                &mut child_env,
+            ));
+        }
+        let _ = pool
+            .prewarm_process(key, &canonical_cwd, child_env, extra_args)
+            .await;
+    });
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "status": "warming" })),
+    )
 }
 
 async fn stream_local_cli_turn(
